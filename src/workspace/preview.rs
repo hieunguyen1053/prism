@@ -538,9 +538,9 @@ impl Workspace {
                         s.child(if busy { "Compiling..." } else { "Recompile" })
                     })
                     .tooltip(tip(if busy {
-                        "Cancel compilation"
+                        "Cancel compilation".to_owned()
                     } else {
-                        "Recompile  ⌘↵"
+                        format!("Recompile  {}", crate::runtime::shortcut_label("↵"))
                     }))
                     .on_click(cx.listener(|s, _, w, cx| {
                         if s.build.job.is_some() {
@@ -784,7 +784,17 @@ impl Workspace {
                     .text_color(p.secondary)
                     .child(icon("file-text", 64.))
                     .child(label("PDF Preview", 18., 26.))
-                    .child(label("Press ⌘+Enter to compile your document", 14., 20.).text_center()),
+                    .child(
+                        label(
+                            format!(
+                                "Press {} to compile your document",
+                                crate::runtime::shortcut_label("Enter")
+                            ),
+                            14.,
+                            20.,
+                        )
+                        .text_center(),
+                    ),
             );
         }
         let scale = view.scale;
@@ -956,7 +966,10 @@ impl Workspace {
                         .shadow_md()
                         .text_size(px(12.))
                         .child(icon("scan", 14.))
-                        .child("Drag to capture   Esc or ⌘X to cancel")
+                        .child(format!(
+                            "Drag to capture   Esc or {}X to cancel",
+                            crate::runtime::shortcut_label("")
+                        ))
                         .on_click(cx.listener(|s, _, w, cx| s.toggle_capture(w, cx))),
                 ),
             );

@@ -557,9 +557,10 @@ impl Workspace {
         prefs.shot("legacy-login")?;
         prefs.click(915., 282.).await?;
         prefs
-            .until("local logout when Keychain has no record", |s, _| {
-                s.settings.chatgpt_account.is_none() && !s.prefs.busy
-            })
+            .until(
+                "local logout when the credential store has no record",
+                |s, _| s.settings.chatgpt_account.is_none() && !s.prefs.busy,
+            )
             .await?;
         ensure!(
             d.read(|_, cx| second.read(cx).settings.chatgpt_account.is_none())?,

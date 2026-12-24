@@ -46,12 +46,17 @@ fn record(root: &Path, reason: &str) -> Result<Option<String>> {
         }
         let path = project::project_path(root, &file.rel)?;
         let id = repo.blob_path(&path)?;
-        use std::os::unix::fs::PermissionsExt;
-        let mode = if fs::metadata(&path)?.permissions().mode() & 0o111 == 0 {
-            0o100644
-        } else {
-            0o100755
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            if fs::metadata(&path)?.permissions().mode() & 0o111 == 0 {
+                0o100644
+            } else {
+                0o100755
+            }
         };
+        #[cfg(windows)]
+        let mode = 0o100644;
         index.add(&IndexEntry {
             ctime: IndexTime::new(0, 0),
             mtime: IndexTime::new(0, 0),
@@ -233,10 +238,15 @@ pub fn restore(root: &Path, id: &str) -> Result<()> {
     for rel in current.keys().filter(|p| !wanted.contains_key(*p)) {
         deletes.push(project::project_path(root, rel)?);
     }
-    use std::os::unix::fs::PermissionsExt;
     for (file, oid, mode) in writes {
         project::atomic_write(&file, repo.find_blob(oid)?.content())?;
-        fs::set_permissions(file, fs::Permissions::from_mode(mode & 0o777))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(file, fs::Permissions::from_mode(mode & 0o777))?;
+        }
+        #[cfg(windows)]
+        let _ = (file, mode);
     }
     for path in deletes {
         fs::remove_file(&path).with_context(|| format!("Cannot restore {}", path.display()))?;

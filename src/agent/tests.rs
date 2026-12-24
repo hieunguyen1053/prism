@@ -151,6 +151,7 @@ fn interrupt_stalled_http_request() -> Result<()> {
 }
 
 #[test]
+#[cfg(not(target_os = "windows"))]
 fn scoped_tools_and_shell_are_read_only() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("project");
@@ -474,6 +475,7 @@ fn export_rejects_unsafe_paths_declines_and_stale_builds() -> Result<()> {
     fs::write(&source, "\\badprismcommand")?;
     assert!(!preview.current(&root)?);
     fs::write(root.join("old.pdf"), "author")?;
+    #[cfg(unix)]
     std::os::unix::fs::symlink(tmp.path().parent().unwrap(), root.join("linked"))?;
     let turn = new_turn(&root, "http://localhost:1/v1", "local", true);
     let (sender, rx) = async_channel::unbounded();
@@ -515,14 +517,18 @@ fn export_rejects_unsafe_paths_declines_and_stale_builds() -> Result<()> {
         }
         (prompts, compiles)
     });
-    for invalid in [
+    let mut invalid = vec![
         "/tmp/file.pdf",
         "../file.pdf",
-        "linked/out.pdf",
         "file.tex",
         ".hidden/file.pdf",
         "external_1/out.pdf",
-    ] {
+    ];
+    #[cfg(unix)]
+    invalid.push("linked/out.pdf");
+    #[cfg(windows)]
+    invalid.push("linked/out.pdf");
+    for invalid in invalid {
         assert!(run(&mut builds, invalid).is_err(), "{invalid}");
     }
     assert!(

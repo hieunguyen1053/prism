@@ -65,14 +65,44 @@ pub fn temporary_api(base: &str) -> bool {
     credentials::temporary(&key_id(base))
 }
 pub fn open_browser(url: &str) -> Result<()> {
-    use objc2_foundation::{NSString, NSURL};
-    let url =
-        NSURL::URLWithString(&NSString::from_str(url)).context("Invalid authorization URL")?;
+    let parsed = url::Url::parse(url).context("Invalid authorization URL")?;
     ensure!(
-        objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url),
-        "Cannot open system browser"
+        parsed.scheme() == "https",
+        "Authorization URL must use HTTPS"
     );
-    Ok(())
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSString, NSURL};
+        let url = NSURL::URLWithString(&NSString::from_str(parsed.as_str()))
+            .context("Invalid authorization URL")?;
+        ensure!(
+            objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url),
+            "Cannot open system browser"
+        );
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(parsed.as_str())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("Cannot open system browser (xdg-open is unavailable)")?;
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", parsed.as_str()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("Cannot open system browser")?;
+        Ok(())
+    }
 }
 fn key_id(base: &str) -> String {
     format!("api-key-{base}")
@@ -296,15 +326,26 @@ fn lock(name: &str, wait: bool) -> Result<std::fs::File> {
     lock_at(&crate::storage::home(), name, wait)
 }
 fn lock_at(home: &std::path::Path, name: &str, wait: bool) -> Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
+    let path = home.join(format!("{name}.lock"));
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)?
+    };
+    #[cfg(windows)]
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(home.join(format!("{name}.lock")))?;
+        .open(path)?;
     if wait {
         file.lock()?
     } else {
@@ -340,7 +381,7 @@ fn legacy_label_matches(account: &str, session: &Session) -> bool {
 }
 
 /// Builds with a single account used its display name as the active account
-/// and a fixed Keychain item. Do not treat that display name as a new ID.
+/// and a fixed system credential item. Do not treat that display name as a new ID.
 pub fn upgrade_account(store: &Store, settings: &mut Settings) -> Result<()> {
     if settings.chatgpt_session_only
         && let Some(id) = settings.chatgpt_account.clone()
@@ -366,7 +407,7 @@ pub fn upgrade_account(store: &Store, settings: &mut Settings) -> Result<()> {
         settings.disconnect_plan();
         store.set("preferences", settings)?;
         anyhow::bail!(
-            "Continue with ChatGPT to authorize this build. Prism could not access the previous Keychain item."
+            "Continue with ChatGPT to authorize this build. Prism could not access the previous system credential."
         );
     }
     result
@@ -397,7 +438,7 @@ fn upgrade_legacy(store: &Store, settings: &mut Settings) -> Result<()> {
                 && s.client_id != DYNAMIC
         });
     let Some(legacy) = legacy else {
-        // Do not delete an unrelated or unreadable Keychain entry. A fresh sign-in
+        // Do not delete an unrelated or unreadable credential. A fresh sign-in
         // remains possible when a prior installation's profile has been copied.
         settings.disconnect_plan();
         store.set("preferences", settings)?;

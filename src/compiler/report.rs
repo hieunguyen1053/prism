@@ -8,7 +8,6 @@ use std::{collections::HashSet, sync::LazyLock};
 /// The TeX file is part of the identity, even for roots with the same basename.
 /// Generated PDF and SyncTeX must not invalidate their own build.
 pub fn source_stamp(root: &Path, tex: &str, pdf: &str) -> Result<[u8; 32]> {
-    use std::os::unix::fs::MetadataExt;
     let mut hash = Sha256::new();
     hash.update(tex);
     let sync = Path::new(pdf).with_extension("synctex.gz");
@@ -21,15 +20,31 @@ pub fn source_stamp(root: &Path, tex: &str, pdf: &str) -> Result<[u8; 32]> {
         let meta = entry.metadata()?;
         hash.update([0]);
         hash.update(rel.as_os_str().as_encoded_bytes());
-        for value in [
-            meta.ino(),
-            meta.len(),
-            meta.mtime() as u64,
-            meta.mtime_nsec() as u64,
-            meta.ctime() as u64,
-            meta.ctime_nsec() as u64,
-        ] {
-            hash.update(value.to_le_bytes());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            for value in [
+                meta.ino(),
+                meta.len(),
+                meta.mtime() as u64,
+                meta.mtime_nsec() as u64,
+                meta.ctime() as u64,
+                meta.ctime_nsec() as u64,
+            ] {
+                hash.update(value.to_le_bytes());
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::time::UNIX_EPOCH;
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .unwrap_or_default();
+            hash.update(meta.len().to_le_bytes());
+            hash.update(modified.as_secs().to_le_bytes());
+            hash.update(modified.subsec_nanos().to_le_bytes());
         }
     }
     Ok(hash.finalize().into())

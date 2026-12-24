@@ -76,7 +76,7 @@ registry! {
     AskUserQuestion { question: String, options: Vec<String> }
         => "Ask the author a question. Provide a short list of choices or [] for free text.";
     Bash { command: String }
-        => "Request approval for one sandboxed read-only shell command. No writes or network. Use Prism tools for reading documents, editing, building, diagnostics and exporting.";
+        => "Request approval for one sandboxed shell command. It cannot write to the project or use the network. Linux commands have isolated temporary files. Use Prism tools for reading documents, editing, building, diagnostics and exporting.";
 }
 
 pub(super) fn permits(allowed: &[String], name: &str) -> bool {
@@ -84,7 +84,7 @@ pub(super) fn permits(allowed: &[String], name: &str) -> bool {
 }
 
 pub(super) fn list(allowed: &[String], responses: bool, plan: bool) -> Vec<Value> {
-    let items = definitions().into_iter().filter(|(name,_,_)| permits(allowed,name)).map(|(name, description, parameters)| {
+    let items = definitions().into_iter().filter(|(name,_,_)| permits(allowed,name) && (!cfg!(target_os = "windows") || *name != "Bash")).map(|(name, description, parameters)| {
         let mut function = json!({"name":name,"description":description,"parameters":parameters,"strict":true});
         if responses {
             function["type"] = json!("function");
@@ -153,12 +153,12 @@ mod tests {
     #[test]
     fn schemas_match_dispatch_and_tool_restrictions() -> Result<()> {
         let schemas = list(&[], true, false);
-        assert_eq!(
-            schemas
-                .iter()
-                .map(|s| s["name"].as_str().unwrap())
-                .collect::<Vec<_>>(),
-            [
+        let names = schemas
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        let expected = if cfg!(target_os = "windows") {
+            vec![
                 "Read",
                 "Write",
                 "Edit",
@@ -168,9 +168,22 @@ mod tests {
                 "ReadCompileErrors",
                 "ExportPDF",
                 "AskUserQuestion",
-                "Bash"
             ]
-        );
+        } else {
+            vec![
+                "Read",
+                "Write",
+                "Edit",
+                "Glob",
+                "Grep",
+                "Compile",
+                "ReadCompileErrors",
+                "ExportPDF",
+                "AskUserQuestion",
+                "Bash",
+            ]
+        };
+        assert_eq!(names, expected);
         for t in &schemas {
             let params = &t["parameters"];
             assert_eq!(params["type"], "object");

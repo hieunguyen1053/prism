@@ -8,17 +8,12 @@ use std::{
 use zeroize::Zeroizing;
 
 #[derive(Debug)]
-pub(super) struct Unavailable(i32);
+pub(super) struct Unavailable(String);
 impl fmt::Display for Unavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let what = match self.0 {
-            -25293 | -128 => "macOS did not allow access to this saved credential.",
-            -25308 | -25291 => "The login Keychain is unavailable.",
-            _ => "Prism could not access this Keychain item.",
-        };
         write!(
             f,
-            "{what} Reconnect this account in Settings → Integrations. (OSStatus {})",
+            "Could not access the system credential store: {}",
             self.0
         )
     }
@@ -30,7 +25,7 @@ static FIXTURES: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Defaul
 #[cfg(test)]
 thread_local! {pub(super)static DENIED:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
 
-// Only newly supplied credentials may live here, never a recovered Keychain item.
+// Only newly supplied credentials may live here, never a recovered system item.
 // The map dies with the application. No alternate credential file is written.
 static TEMPORARY: LazyLock<Mutex<HashMap<String, Zeroizing<String>>>> =
     LazyLock::new(Default::default);
@@ -44,23 +39,36 @@ pub fn secret(account: &str) -> Result<Option<String>> {
     }
     #[cfg(test)]
     if DENIED.get() {
-        return Err(Unavailable(-25293).into());
+        return Err(Unavailable("access was denied".into()).into());
     }
     #[cfg(any(test, feature = "visual-tests"))]
     if cfg!(test) || std::env::var_os("PRISM_HOME").is_some() {
         return Ok(FIXTURES.lock().unwrap().get(account).cloned());
     }
-    match security_framework::passwords::get_generic_password(SERVICE, account) {
-        Ok(bytes) => Ok(Some(String::from_utf8(bytes)?)),
-        Err(e) if e.code() == -25300 => Ok(None),
-        Err(e) => Err(Unavailable(e.code()).into()),
+    #[cfg(target_os = "macos")]
+    {
+        match security_framework::passwords::get_generic_password(SERVICE, account) {
+            Ok(bytes) => Ok(Some(String::from_utf8(bytes)?)),
+            Err(e) if e.code() == -25300 => Ok(None),
+            Err(e) => Err(Unavailable(format!("Keychain error {}", e.code())).into()),
+        }
+    }
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let entry =
+            keyring::Entry::new(SERVICE, account).map_err(|e| Unavailable(e.to_string()))?;
+        match entry.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(Unavailable(e.to_string()).into()),
+        }
     }
 }
 pub fn set_secret(account: &str, data: Option<&str>) -> Result<()> {
     TEMPORARY.lock().unwrap().remove(account);
     #[cfg(test)]
     if DENIED.get() {
-        return Err(Unavailable(-25293).into());
+        return Err(Unavailable("access was denied".into()).into());
     }
     #[cfg(any(test, feature = "visual-tests"))]
     if cfg!(test) || std::env::var_os("PRISM_HOME").is_some() {
@@ -72,15 +80,34 @@ pub fn set_secret(account: &str, data: Option<&str>) -> Result<()> {
         }
         return Ok(());
     }
-    if let Some(value) = data {
-        security_framework::passwords::set_generic_password(SERVICE, account, value.as_bytes())
-            .map_err(|e| Unavailable(e.code()))?;
-    } else if let Err(e) = security_framework::passwords::delete_generic_password(SERVICE, account)
-        && e.code() != -25300
+    #[cfg(target_os = "macos")]
     {
-        return Err(Unavailable(e.code()).into());
+        if let Some(value) = data {
+            security_framework::passwords::set_generic_password(SERVICE, account, value.as_bytes())
+                .map_err(|e| Unavailable(format!("Keychain error {}", e.code())))?;
+        } else if let Err(e) =
+            security_framework::passwords::delete_generic_password(SERVICE, account)
+            && e.code() != -25300
+        {
+            return Err(Unavailable(format!("Keychain error {}", e.code())).into());
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let entry =
+            keyring::Entry::new(SERVICE, account).map_err(|e| Unavailable(e.to_string()))?;
+        if let Some(value) = data {
+            entry
+                .set_password(value)
+                .map_err(|e| Unavailable(e.to_string()))
+        } else {
+            match entry.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(e) => Err(Unavailable(e.to_string()).into()),
+            }
+        }
+    }
 }
 pub fn store_new(account: &str, data: &str) -> Result<()> {
     if let Err(err) = set_secret(account, Some(data)) {

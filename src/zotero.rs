@@ -147,7 +147,7 @@ pub struct Connection {
 
 impl Connection {
     // Commit only after the UI confirms this request still belongs to the
-    // current account. Discarding a cancelled request leaves Keychain alone.
+    // current account. Discarding a cancelled request leaves the saved credential alone.
     pub fn save(self, settings: &mut Settings) -> Result<()> {
         auth::store_new(KEY, &self.key)?;
         settings.zotero_user = Some(self.user);

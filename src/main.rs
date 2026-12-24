@@ -61,10 +61,22 @@ fn main() {
         cx.on_action(|_: &Quit, cx| cx.quit())
             .on_action(move |_: &NewWindow, cx| open(new_store.clone(), None, cx));
         cx.bind_keys([
-            KeyBinding::new("cmd-q", Quit, None),
-            KeyBinding::new("cmd-shift-n", NewWindow, None),
-            KeyBinding::new("cmd-w", CloseWindow, None),
-            KeyBinding::new("cmd-,", ShowSettings, None),
+            KeyBinding::new(runtime::shortcut_static("cmd-q", "ctrl-q"), Quit, None),
+            KeyBinding::new(
+                runtime::shortcut_static("cmd-shift-n", "ctrl-shift-n"),
+                NewWindow,
+                None,
+            ),
+            KeyBinding::new(
+                runtime::shortcut_static("cmd-w", "ctrl-w"),
+                CloseWindow,
+                None,
+            ),
+            KeyBinding::new(
+                runtime::shortcut_static("cmd-,", "ctrl-,"),
+                ShowSettings,
+                None,
+            ),
         ]);
         cx.set_menus([
             Menu {

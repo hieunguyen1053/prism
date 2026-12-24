@@ -9,27 +9,85 @@ use std::{
     sync::Mutex,
 };
 
+pub const SHORTCUT_PREFIX: &str = if cfg!(target_os = "macos") {
+    "⌘"
+} else {
+    "Ctrl+"
+};
+
+pub const fn shortcut_static(mac: &'static str, other: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    }
+}
+
+pub fn shortcut_label(key: &str) -> String {
+    format!("{SHORTCUT_PREFIX}{key}")
+}
+
+pub fn platform_label() -> String {
+    let os = if cfg!(target_os = "macos") {
+        "macOS"
+    } else if cfg!(target_os = "windows") {
+        "Windows"
+    } else {
+        "Linux"
+    };
+    format!("{os} {}", std::env::consts::ARCH)
+}
+
 pub fn resources() -> PathBuf {
     // Never discover executables from a document's working directory.
     if let Ok(exe) = std::env::current_exe()
-        && let Some(mac) = exe.parent()
-        && mac.ends_with("Contents/MacOS")
+        && let Some(dir) = exe.parent()
     {
-        return mac.parent().unwrap().join("Resources");
+        #[cfg(target_os = "macos")]
+        if dir.ends_with("Contents/MacOS") {
+            return dir.parent().unwrap().join("Resources");
+        }
+        #[cfg(not(target_os = "macos"))]
+        if dir.join("resources").is_dir() {
+            return dir.join("resources");
+        }
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".work/vendor")
 }
 
 fn helper(name: &str) -> Result<Command> {
-    let exe = resources().join(name);
+    let exe_name = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    let exe = resources().join(exe_name);
     ensure!(
         exe.is_file(),
         "Missing {name}. Run scripts/prism bootstrap or reinstall Prism."
     );
     let mut cmd = Command::new(exe);
-    cmd.env_clear()
-        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-        .env("LANG", "en_US.UTF-8");
+    cmd.env_clear().env("LANG", "en_US.UTF-8");
+    #[cfg(windows)]
+    {
+        cmd.env("PATH", r"C:\Windows\System32;C:\Windows");
+        for var in [
+            "SYSTEMROOT",
+            "WINDIR",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "TEMP",
+            "TMP",
+            "USERNAME",
+        ] {
+            if let Some(value) = std::env::var_os(var) {
+                cmd.env(var, value);
+            }
+        }
+    }
+    #[cfg(unix)]
+    cmd.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
     for var in [
         "HOME",
         "TMPDIR",
@@ -52,7 +110,10 @@ pub fn tex_cache() -> Result<PathBuf> {
     let seed = resources().join("tex-cache");
     // The distribution seed only contains resources from tracked fixtures.
     // Keep packages requested by development projects in a separate cache.
-    let base = if cfg!(debug_assertions) && !resources().ends_with("Contents/Resources") {
+    let packaged = resources()
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("resources"));
+    let base = if cfg!(debug_assertions) && !packaged {
         resources()
             .parent()
             .context("Missing checkout")?

@@ -175,10 +175,68 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let src = CString::new(from.as_os_str().as_bytes())?;
+    let dst = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both C strings live for the length of the call.
+    let ok = unsafe { libc::renamex_np(src.as_ptr(), dst.as_ptr(), libc::RENAME_EXCL) };
+    if ok == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().into())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let src = CString::new(from.as_os_str().as_bytes())?;
+    let dst = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both C strings live for the length of the call.
+    let ok = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            src.as_ptr(),
+            libc::AT_FDCWD,
+            dst.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if ok == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().into())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
+    use std::{iter::once, os::windows::ffi::OsStrExt};
+    use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+    let src = from
+        .as_os_str()
+        .encode_wide()
+        .chain(once(0))
+        .collect::<Vec<_>>();
+    let dst = to
+        .as_os_str()
+        .encode_wide()
+        .chain(once(0))
+        .collect::<Vec<_>>();
+    // MoveFileW fails when a different destination already exists.
+    let ok = unsafe { MoveFileW(src.as_ptr(), dst.as_ptr()) };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().into())
+    }
+}
+
 /// Move a file or folder inside one project, even if a different application
 /// creates the destination between our validation and the rename.
 pub fn relocate(root: &Path, old: &str, new: &str) -> Result<()> {
-    use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let from = project_path(root, old)?;
     let to = project_path(root, new)?;
     ensure!(from.is_dir() || from.is_file(), "Item no longer exists");
@@ -195,16 +253,20 @@ pub fn relocate(root: &Path, old: &str, new: &str) -> Result<()> {
         !to.try_exists()? || case_only,
         "A file or folder with this name already exists"
     );
-    let src = CString::new(from.as_os_str().as_bytes())?;
-    let dst = CString::new(to.as_os_str().as_bytes())?;
-    // SAFETY: both C strings live for the length of the call. Darwin provides
-    // exclusive renames, including case changes on case-insensitive volumes.
-    let ok = unsafe { libc::renamex_np(src.as_ptr(), dst.as_ptr(), libc::RENAME_EXCL) };
-    if ok != 0 {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("Could not move {old} to {new}"));
+    #[cfg(target_os = "windows")]
+    if case_only {
+        // Windows treats the old and new spelling as the same destination.
+        // Use a unique sibling name for the two non-overwriting moves.
+        let temporary = from.with_file_name(format!(".prism-rename-{}.tmp", uuid::Uuid::new_v4()));
+        rename_no_replace(&from, &temporary)
+            .with_context(|| format!("Could not move {old} to {new}"))?;
+        if let Err(error) = rename_no_replace(&temporary, &to) {
+            let _ = rename_no_replace(&temporary, &from);
+            return Err(error).with_context(|| format!("Could not move {old} to {new}"));
+        }
+        return Ok(());
     }
-    Ok(())
+    rename_no_replace(&from, &to).with_context(|| format!("Could not move {old} to {new}"))
 }
 
 pub fn import(root: &Path, from: &Path, folder: &str) -> Result<String> {
@@ -431,6 +493,7 @@ mod tests {
         assert!(relocate(root, "first", "first/tree").is_err());
         assert!(relocate(root, "first/chapter.tex", "second/chapter.tex").is_err());
         assert!(relocate(root, "first/chapter.tex", "../outside").is_err());
+        #[cfg(unix)]
         std::os::unix::fs::symlink("second", root.join("link"))?;
         assert!(relocate(root, "first", "link/first").is_err());
         assert_eq!(
@@ -455,6 +518,7 @@ mod tests {
             b"% !TEX root = ../main.tex\n\\documentclass{x}",
         )?;
         atomic_write(&root.join(".prism/a.tex"), b"hidden")?;
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/tmp", root.join("link"))?;
         let files = scan(root)?;
         assert_eq!(files.len(), 3);
@@ -463,7 +527,10 @@ mod tests {
             tex_root(root, &files, "a/b.tex").as_deref(),
             Some("main.tex")
         );
-        for path in ["../x", "/etc/passwd", ".git/log", "link/test", "x/.PRISM/a"] {
+        let mut invalid = vec!["../x", "/etc/passwd", ".git/log", "x/.PRISM/a"];
+        #[cfg(unix)]
+        invalid.push("link/test");
+        for path in invalid {
             assert!(project_path(root, path).is_err());
         }
         Ok(())

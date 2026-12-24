@@ -110,14 +110,14 @@ impl Preferences {
         }
     }
 }
-fn heading(name: &'static str, desc: &'static str, p: Palette) -> Div {
+fn heading(name: impl Into<SharedString>, desc: impl Into<SharedString>, p: Palette) -> Div {
     col()
         .gap(px(4.))
         .flex_1()
         .child(title(name))
         .child(label(desc, 14., 20.).w_full().text_color(p.muted))
 }
-fn option_row(name: &'static str, desc: &'static str, p: Palette) -> Div {
+fn option_row(name: impl Into<SharedString>, desc: impl Into<SharedString>, p: Palette) -> Div {
     row()
         .gap(px(12.))
         .items_start()
@@ -206,7 +206,7 @@ impl SettingsWindow {
         &self,
         id: &'static str,
         name: &'static str,
-        desc: &'static str,
+        desc: impl Into<SharedString>,
         key: fn(&mut Settings) -> &mut bool,
         p: Palette,
         cx: &mut Context<Self>,
@@ -384,7 +384,12 @@ impl SettingsWindow {
             .child(self.toggle(
                 "pdf-zoom",
                 "PDF Zoom Shortcuts",
-                "Use ⌘+, ⌘− and ⌘0 to zoom the PDF when the viewer is focused.",
+                format!(
+                    "Use {}, {} and {} to zoom the PDF when the viewer is focused.",
+                    crate::runtime::shortcut_label(","),
+                    crate::runtime::shortcut_label("−"),
+                    crate::runtime::shortcut_label("0")
+                ),
                 |s| &mut s.pdf_zoom_shortcuts,
                 p,
                 cx,
@@ -626,7 +631,7 @@ impl SettingsWindow {
                         Err(e) => v.prefs.status = format!("{e:#}"),
                     },
                     Err(e) if plan_refresh && (auth::needs_reconnect(&e) || auth::needs_consent(&e)) => v.plan_error(&e, cx),
-                    Err(e) if signing_out => v.prefs.status = format!("Signed out in Prism. Could not clear Keychain or confirm revocation. Disconnect Prism in ChatGPT settings. {e:#}"),
+                    Err(e) if signing_out => v.prefs.status = format!("Signed out in Prism. Could not clear the system credential store or confirm revocation. Disconnect Prism in ChatGPT settings. {e:#}"),
                     Err(e) => v.prefs.status = format!("{e:#}"),
                 }
                 v.save_settings(cx);
@@ -691,7 +696,7 @@ impl SettingsWindow {
                 }
                 self.applied(Outcome::Catalog(models?, true, String::new()), w, cx)?;
                 if temporary {
-                    "Connected for this session only. macOS did not allow Keychain storage.".into()
+                    "Connected for this session only. Prism could not use the system credential store.".into()
                 } else {
                     "Connected to ChatGPT.".into()
                 }
@@ -711,7 +716,7 @@ impl SettingsWindow {
                 self.prefs.collections.clear();
                 set_input(&self.prefs.zotero_key, "", w, cx);
                 if self.settings.zotero_session_only {
-                    "Zotero connected for this session only. macOS did not allow Keychain storage."
+                    "Zotero connected for this session only. Prism could not use the system credential store."
                         .into()
                 } else {
                     "Zotero connected.".into()
@@ -775,7 +780,7 @@ impl SettingsWindow {
                 self.settings.provider = Provider::Compatible;
                 self.save_settings(cx);
                 self.prefs.status = if auth::temporary_api(&self.settings.base_url) {
-                    "Connected for this session only. macOS did not allow Keychain storage. Re-enter the API key after quitting.".into()
+                    "Connected for this session only. Prism could not use the system credential store. Re-enter the API key after quitting.".into()
                 } else {
                     "API configuration saved. Requests will use this endpoint.".into()
                 };
@@ -1071,7 +1076,7 @@ impl SettingsWindow {
             .child(row().gap(px(12.)).child(label("API key",13.,18.).w(px(74.))).child(spacer().child(field(&self.prefs.api_key,p)))
              .child(regular("reset-key","Forget key").on_click(cx.listener(|v,_,w,cx|{
                  match auth::forget_api(&v.settings.base_url){
-                    Ok(())=>{v.settings.api_session_only=false;v.save_settings(cx);v.prefs.status="Key removed from Keychain.".into();set_input(&v.prefs.api_key,"",w,cx);}
+                    Ok(())=>{v.settings.api_session_only=false;v.save_settings(cx);v.prefs.status="Key removed from the system credential store.".into();set_input(&v.prefs.api_key,"",w,cx);}
                     Err(e)=>v.prefs.status=format!("{e:#}")
                  }
                  cx.notify()
@@ -1079,7 +1084,7 @@ impl SettingsWindow {
             .child(row().gap(px(12.)).child(label("Model",13.,18.).w(px(74.))).child(spacer().child(field(&self.prefs.model,p)))
               .when(!self.api_choices(cx).is_empty(),|s|s.child(icon_btn("model-choices","chevron-down",p).on_click(cx.listener(|s,e:&ClickEvent,_,cx|s.menu("models",e.position(),cx)))))
               .child(regular("fetch","Fetch models").on_click(cx.listener(|v,_,w,cx|v.connection(Network::Models(value(&v.prefs.base,cx),value(&v.prefs.api_key,cx),None),w,cx)))))
-            .child(row().gap(px(12.)).child(label(if self.settings.api_session_only{"This key is held in memory for one session. Enter it again after quitting."}else{"Keys are stored in macOS Keychain. Leave blank to keep a saved key."},12.,16.).flex_1().text_color(p.muted))
+            .child(row().gap(px(12.)).child(label(if self.settings.api_session_only{"This key is held in memory for one session. Enter it again after quitting."}else{"Keys are stored in the system credential store. Leave blank to keep a saved key."},12.,16.).flex_1().text_color(p.muted))
               .child(primary("use-api","Save and use API").on_click(cx.listener(|v,_,w,cx|v.save_connection(w,cx)))));
         col()
             .w_full()

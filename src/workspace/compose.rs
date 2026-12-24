@@ -62,10 +62,7 @@ impl Transition {
         if mode != self.mode {
             self.mode = mode;
             self.from = self.height;
-            self.started = if cx.reduce_motion()
-                || objc2_app_kit::NSWorkspace::sharedWorkspace()
-                    .accessibilityDisplayShouldReduceMotion()
-            {
+            self.started = if cx.reduce_motion() || platform_reduce_motion() {
                 None
             } else {
                 Some(Instant::now())
@@ -83,6 +80,16 @@ impl Transition {
         self.height = target;
         target
     }
+}
+
+#[cfg(target_os = "macos")]
+fn platform_reduce_motion() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn platform_reduce_motion() -> bool {
+    false
 }
 
 // Keep layout measurements from GPUI, including soft wrapping and attachments.

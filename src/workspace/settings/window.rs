@@ -167,7 +167,7 @@ impl SettingsWindow {
         let mut settings: Settings = store.get("preferences");
         zotero::expire_session(&mut settings);
         // A project has already upgraded (or detached) its legacy profile.
-        // Opening preferences must not independently re-read that Keychain item.
+        // Opening preferences must not independently re-read that credential.
         let standalone = request.project.is_none()
             && cx
                 .try_global::<crate::OpenProjects>()
