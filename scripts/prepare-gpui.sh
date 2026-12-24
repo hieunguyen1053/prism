@@ -2,6 +2,9 @@
 # Make project-private copies. Never patch the Cargo registry or other checkouts.
 set -euo pipefail
 cd -P "$(dirname "$0")/.."
+# The local copies exist only to patch the macOS GPUI backend. Linux and
+# Windows use the matching crates.io platform implementations unchanged.
+[[ "$(uname -s)" == Darwin ]] || exit 0
 cache="${CARGO_HOME:-$HOME/.cargo}/registry/cache"
 overrides="$PWD/.work/gpui-src"
 [[ ! -L .work && ! -L "$overrides" ]] || exit 2

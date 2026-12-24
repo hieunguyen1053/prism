@@ -5,12 +5,13 @@ use crate::{
 };
 use edit::{Change, MAX_TEXT};
 use sha2::{Digest, Sha256};
+use std::path::Path;
+#[cfg(unix)]
 use std::{
     io::Read,
     os::unix::process::CommandExt,
-    path::Path,
     process::{Command, Stdio},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub(super) fn shortened(mut text: String) -> String {
@@ -93,6 +94,10 @@ impl Worker {
                 self.ask(q.question.clone(), q.options.clone(), QuestionKind::Author)?
             }
             Tool::Bash(b) => {
+                ensure!(
+                    !cfg!(target_os = "windows"),
+                    "Read-only shell commands are not available on Windows yet."
+                );
                 let command = &b.command;
                 ensure!(
                     !command.trim().is_empty() && command.len() <= 4096,
@@ -363,10 +368,11 @@ impl Worker {
     }
     /// Commands are opt-in for each invocation. Keep the shell read-only so
     /// every source modification still travels through the review protocol.
+    #[cfg(target_os = "macos")]
     pub(super) fn shell(&self, command: &str) -> Result<String> {
         let profile = include_str!("readonly.sb");
-        let mut child = Command::new("/usr/bin/sandbox-exec")
-            .arg("-D")
+        let mut cmd = Command::new("/usr/bin/sandbox-exec");
+        cmd.arg("-D")
             .arg(format!(
                 "PROJECT={}",
                 self.turn.root.canonicalize()?.display()
@@ -380,9 +386,64 @@ impl Worker {
             .current_dir(&self.turn.root)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()?;
+            .stderr(Stdio::piped());
+        self.capture_shell(cmd)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn shell(&self, command: &str) -> Result<String> {
+        let root = self.turn.root.canonicalize()?;
+        let mut cmd = Command::new("bwrap");
+        cmd.args([
+            "--die-with-parent",
+            "--new-session",
+            "--unshare-pid",
+            "--unshare-net",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--ro-bind",
+            "/etc",
+            "/etc",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+            "--dir",
+            "/project",
+            "--ro-bind",
+        ])
+        .arg(root)
+        .args([
+            "/project",
+            "--chdir",
+            "/project",
+            "--",
+            "/usr/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-c",
+            command,
+        ])
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .env("LANG", "C.UTF-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+        self.capture_shell(cmd)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn shell(&self, _command: &str) -> Result<String> {
+        bail!("Read-only shell commands are not available on Windows yet.");
+    }
+
+    #[cfg(unix)]
+    fn capture_shell(&self, mut command: Command) -> Result<String> {
+        let mut child = command.process_group(0).spawn()?;
         let start = Instant::now();
         fn capture(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
             std::thread::spawn(move || {

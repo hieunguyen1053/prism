@@ -1,0 +1,72 @@
+name: Desktop builds
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            artifact: prism-macos-arm64
+            assets: |
+              dist/Prism-macOS-arm64.zip
+              dist/Prism-macOS-arm64.zip.sha256
+          - os: ubuntu-24.04
+            artifact: prism-linux-x86_64
+            assets: |
+              dist/Prism-Linux-x86_64.tar.gz
+              dist/Prism-Linux-x86_64.tar.gz.sha256
+          - os: windows-2022
+            artifact: prism-windows-x64
+            assets: |
+              dist/Prism-Windows-x64.zip
+              dist/Prism-Windows-x64.zip.sha256
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libfontconfig-dev \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev \
+            libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan1 libdbus-1-dev bubblewrap
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - if: runner.os == 'Windows'
+        run: |
+          choco install llvm --yes --no-progress
+          "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
+      - if: runner.os == 'macOS'
+        run: |
+          if ! command -v uv >/dev/null 2>&1; then
+            brew install uv
+          fi
+      - if: runner.os == 'macOS'
+        run: scripts/prism check --locked --features visual-tests
+      - if: runner.os == 'Linux'
+        run: scripts/prism check --locked --features visual-tests
+      - if: runner.os == 'Windows'
+        run: .\scripts\prism.ps1 check --locked --features visual-tests
+      - if: runner.os == 'macOS'
+        run: scripts/prism package
+      - if: runner.os == 'Linux'
+        run: scripts/prism package
+      - if: runner.os == 'Windows'
+        run: .\scripts\prism.ps1 package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.assets }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

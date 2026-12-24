@@ -171,13 +171,8 @@ impl Workspace {
                 self.save_all(cx)?;
                 let file = project::project_path(&self.root, &old)?;
                 history::snapshot(&self.root, "[files] Before delete")?;
-                use objc2_foundation::{NSFileManager, NSString, NSURL};
-                let url = NSURL::fileURLWithPath(&NSString::from_str(
-                    file.to_str().context("Invalid file name")?,
-                ));
-                NSFileManager::defaultManager()
-                    .trashItemAtURL_resultingItemURL_error(&url, None)
-                    .map_err(|e| anyhow::anyhow!("Could not move to Trash: {e}"))?;
+                trash::delete(&file)
+                    .map_err(|e| anyhow::anyhow!("Could not move to the system Trash: {e}"))?;
                 self.load_files(cx);
                 for i in (0..self.tabs.len()).rev() {
                     if inside(&self.tabs[i].rel, &old) {
@@ -322,8 +317,9 @@ impl Workspace {
         }
         if dialog == &Dialog::Debug {
             let info = format!(
-                "Prism v{}   ·   macOS arm64\n{}\n{} files   ·   {} open tabs\n\n{}",
+                "Prism v{}   ·   {}\n{}\n{} files   ·   {} open tabs\n\n{}",
                 env!("CARGO_PKG_VERSION"),
+                crate::runtime::platform_label(),
                 self.root.display(),
                 self.files.len(),
                 self.tabs.len(),

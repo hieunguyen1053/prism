@@ -1,0 +1,119 @@
+name: Release desktop builds
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag against Cargo version
+        shell: bash
+        run: |
+          version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version v$version" >&2
+            exit 1
+          fi
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            artifact: prism-macos-arm64
+            assets: |
+              dist/Prism-macOS-arm64.zip
+              dist/Prism-macOS-arm64.zip.sha256
+          - os: ubuntu-24.04
+            artifact: prism-linux-x86_64
+            assets: |
+              dist/Prism-Linux-x86_64.tar.gz
+              dist/Prism-Linux-x86_64.tar.gz.sha256
+          - os: windows-2022
+            artifact: prism-windows-x64
+            assets: |
+              dist/Prism-Windows-x64.zip
+              dist/Prism-Windows-x64.zip.sha256
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install LLVM for bindgen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install llvm --yes --no-progress
+          "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libfontconfig-dev \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev \
+            libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan1 libdbus-1-dev
+
+      - name: Ensure uv is available
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v uv >/dev/null 2>&1; then
+            brew install uv
+          fi
+
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        run: .\scripts\prism.ps1 package
+
+      - name: Package macOS or Linux
+        if: runner.os != 'Windows'
+        run: scripts/prism package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.assets }}
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prism-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          mapfile -d '' assets < <(find release-assets -maxdepth 1 -type f -print0)
+          if [[ ${#assets[@]} -ne 6 ]]; then
+            echo "Expected six release files, found ${#assets[@]}" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "$TAG" --generate-notes
+          fi

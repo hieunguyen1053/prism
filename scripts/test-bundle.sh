@@ -8,7 +8,7 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --verify --strict --deep --verbose=2 "$app"
 [[ -s "$res/Prism.icns" && -x "$bin" && -s "$res/licenses/Dependencies.txt" ]]
 for exe in "$bin" "$res/tectonic" "$res/tex-fmt"; do
-  lipo -verify_arch arm64 "$exe"
+  lipo "$exe" -verify_arch arm64
   if otool -L "$exe" | tail -n +2 | grep -Ev '^[[:space:]]*(/System/Library/|/usr/lib/)'; then
     echo "Unexpected non-system library in $exe" >&2; exit 1
   fi

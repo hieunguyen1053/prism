@@ -8,7 +8,6 @@ use pdf_inspector::PdfClassification;
 use std::{
     fs::OpenOptions,
     io::{Cursor, Read},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
@@ -81,11 +80,7 @@ pub fn bytes(path: &Path) -> Result<Vec<u8>> {
     // A project can contain pipes. Opening one as a regular file would
     // otherwise block the reader even after the turn was cancelled.
     ensure!(path.symlink_metadata()?.is_file(), "Choose a regular file");
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .context("Cannot open document")?;
+    let file = open_regular_file(path).context("Cannot open document")?;
     let meta = file.metadata()?;
     ensure!(
         meta.is_file() && meta.len() <= FILE_LIMIT,
@@ -95,6 +90,35 @@ pub fn bytes(path: &Path) -> Result<Vec<u8>> {
     file.take(FILE_LIMIT + 1).read_to_end(&mut bytes)?;
     ensure!(bytes.len() as u64 <= FILE_LIMIT, "File exceeds 64 MB");
     Ok(bytes)
+}
+
+#[cfg(unix)]
+fn open_regular_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+#[cfg(windows)]
+fn open_regular_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Choose a regular file",
+        ));
+    }
+    Ok(file)
 }
 
 pub enum Document {

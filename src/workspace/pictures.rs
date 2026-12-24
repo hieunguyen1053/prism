@@ -38,10 +38,6 @@ use pdf::Region;
 use std::sync::LazyLock;
 
 pub(super) static EDITORS: LazyLock<Vec<ExternalEditor>> = LazyLock::new(|| {
-    let apps = [
-        Some(PathBuf::from("/Applications")),
-        dirs::home_dir().map(|p| p.join("Applications")),
-    ];
     [
         ("Cursor", "Cursor.app", "cursor"),
         ("VS Code", "Visual Studio Code.app", "code"),
@@ -50,21 +46,52 @@ pub(super) static EDITORS: LazyLock<Vec<ExternalEditor>> = LazyLock::new(|| {
     ]
     .into_iter()
     .filter_map(|(name, app, cli)| {
-        let bundle = apps
-            .iter()
-            .flatten()
-            .map(|dir| dir.join(app))
-            .find(|p| p.is_dir());
-        let path = bundle.or_else(|| {
-            std::env::split_paths(&std::env::var_os("PATH")?)
-                .filter(|p| p.is_absolute())
-                .map(|p| p.join(cli))
-                .find(|p| p.is_file())
-        })?;
+        let path = locate_editor(app, cli)?;
         Some(ExternalEditor { name, path })
     })
     .collect()
 });
+
+#[cfg(target_os = "macos")]
+fn locate_editor(app: &str, cli: &str) -> Option<PathBuf> {
+    let bundle = [
+        Some(PathBuf::from("/Applications")),
+        dirs::home_dir().map(|p| p.join("Applications")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join(app))
+    .find(|path| path.is_dir());
+    bundle.or_else(|| locate_on_path(cli))
+}
+
+#[cfg(target_os = "linux")]
+fn locate_editor(_app: &str, cli: &str) -> Option<PathBuf> {
+    locate_on_path(cli)
+}
+
+#[cfg(target_os = "windows")]
+fn locate_editor(app: &str, cli: &str) -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    let known = match cli {
+        "code" => local.map(|p| p.join("Programs/Microsoft VS Code/Code.exe")),
+        "cursor" => local.map(|p| p.join("Programs/Cursor/Cursor.exe")),
+        "zed" => local.map(|p| p.join("Programs/Zed/Zed.exe")),
+        "subl" => program_files.map(|p| p.join("Sublime Text/subl.exe")),
+        _ => None,
+    };
+    known
+        .filter(|path| path.is_file())
+        .or_else(|| locate_on_path(&format!("{cli}.exe")))
+}
+
+fn locate_on_path(name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join(name))
+        .find(|path| path.is_file())
+}
 pub(super) struct ExternalEditor {
     pub name: &'static str,
     path: PathBuf,
@@ -182,6 +209,7 @@ impl Workspace {
             let outcome = cx
                 .background_spawn(async move {
                     use std::process::{Command, Stdio};
+                    #[cfg(target_os = "macos")]
                     let mut launcher = if editor.path.is_dir() {
                         let mut c = Command::new("/usr/bin/open");
                         c.arg("-a").arg(&editor.path);
@@ -189,6 +217,8 @@ impl Workspace {
                     } else {
                         Command::new(&editor.path)
                     };
+                    #[cfg(not(target_os = "macos"))]
+                    let mut launcher = Command::new(&editor.path);
                     launcher
                         .args([root, file])
                         .stdin(Stdio::null())

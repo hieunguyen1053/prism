@@ -6,12 +6,14 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXED = (
-    ".cargo/config.toml", ".gitignore", "AGENTS.md", "Cargo.lock", "Cargo.toml",
-    "LICENSE", "README.md", "build.rs", "scripts/prism", "packaging/Info.plist",
+    ".cargo/config.toml", ".gitignore", ".github/FUNDING.yml",
+    ".github/workflows/desktop.yml", ".github/workflows/release.yml",
+    "AGENTS.md", "Cargo.lock", "Cargo.toml",
+    "LICENSE", "README.md", "build.rs", "scripts/prism", "scripts/prism.ps1", "packaging/Info.plist",
     "assets/Prism.icns", "assets/logitropic.svg", "assets/patterns.txt", "assets/templates/registry.json",
 )
 PATTERNS = (
-    "src/**/*.rs", "src/agent/*.sb", "patches/*.patch", "scripts/*.sh", "scripts/*.py",
+    "src/**/*.rs", "src/agent/*.sb", "patches/*.patch", "scripts/*.sh", "scripts/*.ps1", "scripts/*.py",
     "assets/fonts/*.ttf", "assets/templates/*.pdf", "tests/fixtures/*/main.tex",
     "tests/fixtures/*/*.bib", "tests/documents/*", "tests/tex-resources/*.tex", "tests/*.py", "licenses/*.txt",
 )

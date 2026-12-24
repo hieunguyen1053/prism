@@ -109,7 +109,7 @@ pub struct Workspace {
     image_focus: FocusHandle,
     _shortcuts: Subscription,
     files: Vec<Entry>,
-    _watcher: Option<notify::FsEventWatcher>,
+    _watcher: Option<notify::RecommendedWatcher>,
     tabs: Vec<Tab>,
     active: Option<usize>,
     build: BuildState,

@@ -420,7 +420,7 @@ impl Workspace {
                     })),
                 )
             });
-        for (keep, label) in [(true, "Keep All  ⌘Y"), (false, "Undo All  ⌘N")] {
+        for (keep, key) in [(true, "Y"), (false, "N")] {
             let c = if keep {
                 rgb(if p.dark { 0x86efac } else { 0x15803d })
             } else {
@@ -434,7 +434,13 @@ impl Workspace {
                     .text_color(c)
                     .bg(Hsla::from(c).opacity(0.10))
                     .child(icon(if keep { "check" } else { "x" }, 13.))
-                    .when(self.editor_width > 362., |d| d.child(label))
+                    .when(self.editor_width > 362., |d| {
+                        d.child(format!(
+                            "{}  {}",
+                            if keep { "Keep All" } else { "Undo All" },
+                            crate::runtime::shortcut_label(key)
+                        ))
+                    })
                     .on_click(cx.listener(move |s, _, w, cx| s.decide_review(None, keep, w, cx))),
             );
         }

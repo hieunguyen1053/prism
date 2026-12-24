@@ -102,7 +102,12 @@ impl Picker {
                     .unwrap_or_else(|| store.home.clone())
                     .join("Prism")
             });
-        let query = cx.new(|cx| InputState::new(w, cx).placeholder("Search templates...  ⌘K"));
+        let query = cx.new(|cx| {
+            InputState::new(w, cx).placeholder(format!(
+                "Search templates...  {}",
+                crate::runtime::shortcut_label("K")
+            ))
+        });
         let name = cx.new(|cx| {
             InputState::new(w, cx)
                 .default_value(project::random_name())
@@ -331,7 +336,8 @@ impl Picker {
             Self::expect_size(d, (432., height)).await?;
         }
         eprintln!("✓ Compact project picker → scrollable recent list → shrink on removal");
-        d.key("cmd-,").await?;
+        d.key(crate::runtime::shortcut_static("cmd-,", "ctrl-,"))
+            .await?;
         d.until("Settings from the project chooser", |_, cx| {
             settings::current(cx).is_some() && cx.windows().len() == 2
         })
@@ -371,7 +377,7 @@ impl Picker {
         d.frame().await?;
         Self::check_brand(d, false).await?;
         d.shot("picker")?;
-        prefs.dispatch_key("cmd-w")?;
+        prefs.dispatch_key(crate::runtime::shortcut_static("cmd-w", "ctrl-w"))?;
         d.until("Return to the project chooser", |s, cx| {
             s.step == Step::Picker && settings::current(cx).is_none() && cx.windows().len() == 1
         })
@@ -392,7 +398,8 @@ impl Picker {
         d.click(125., 222.).await?;
         d.click(110., 190.).await?;
         ensure!(d.read(|s, _| s.step == Step::Gallery)?, "Template gallery");
-        d.key("cmd-k").await?;
+        d.key(crate::runtime::shortcut_static("cmd-k", "ctrl-k"))
+            .await?;
         d.type_text("paper").await?;
         ensure!(
             d.read(|s, cx| s.query.read(cx).value() == "paper")?,
