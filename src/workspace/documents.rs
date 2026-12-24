@@ -456,7 +456,7 @@ impl Workspace {
         &self,
         w: &Window,
         cx: &mut Context<Self>,
-    ) -> Result<notify::FsEventWatcher> {
+    ) -> Result<notify::RecommendedWatcher> {
         use notify::{RecursiveMode, Watcher};
         let (sender, events) = async_channel::bounded(1);
         let root = self.root.clone();

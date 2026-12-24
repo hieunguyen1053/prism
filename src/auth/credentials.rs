@@ -100,7 +100,8 @@ pub fn set_secret(account: &str, data: Option<&str>) -> Result<()> {
         if let Some(value) = data {
             entry
                 .set_password(value)
-                .map_err(|e| Unavailable(e.to_string()))
+                .map_err(|e| Unavailable(e.to_string()))?;
+            Ok(())
         } else {
             match entry.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
