@@ -55,6 +55,12 @@ pub(super) fn new_turn(root: &std::path::Path, base: &str, model: &str, response
         allowed: vec![],
     }
 }
+
+#[test]
+fn runtime_check_accepts_platform_tool_registry() -> Result<()> {
+    check_runtime()
+}
+
 #[test]
 fn native_agent_multistep_and_resume() -> Result<()> {
     let (_server, base) = fixture()?;

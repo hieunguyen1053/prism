@@ -284,8 +284,11 @@ pub fn start(turn: Turn) -> (Running, Receiver<Event>) {
 
 pub fn check_runtime() -> Result<()> {
     let registry = tools::list(&[], true, false);
+    // Windows intentionally omits the Bash tool from the public registry.
+    let expected_tools = if cfg!(target_os = "windows") { 9 } else { 10 };
     ensure!(
-        registry.len() == 10 && registry.iter().all(|t| t["parameters"]["type"] == "object"),
+        registry.len() == expected_tools
+            && registry.iter().all(|t| t["parameters"]["type"] == "object"),
         "Invalid tool registry"
     );
     let mut frames = stream::Frames::default();
