@@ -1,0 +1,320 @@
+//! A regular GPUI window with an AppKit title bar and its own focus tree.
+use super::*;
+use gpui_component::Root;
+
+#[derive(Clone)]
+pub(super) struct ProjectTarget {
+    pub root: PathBuf,
+    pub window: AnyWindowHandle,
+    pub view: WeakEntity<Workspace>,
+}
+
+#[derive(Default)]
+struct Request {
+    project: Option<ProjectTarget>,
+    tab: Option<usize>,
+    message: Option<String>,
+}
+
+#[derive(Default)]
+struct Registry {
+    open: Option<(AnyWindowHandle, WeakEntity<SettingsWindow>)>,
+    pending: Option<Request>,
+    tab: usize,
+}
+impl Global for Registry {}
+
+pub(crate) fn current(cx: &App) -> Option<(AnyWindowHandle, WeakEntity<SettingsWindow>)> {
+    let (handle, view) = cx.try_global::<Registry>()?.open.as_ref()?;
+    view.upgrade().map(|_| (*handle, view.clone()))
+}
+
+pub(crate) fn open_from_picker(store: Store, w: &mut Window, cx: &mut App) {
+    show(store, Request::default(), w, cx)
+}
+
+impl Workspace {
+    pub(crate) fn open_settings(
+        &mut self,
+        tab: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = None;
+        let request = Request {
+            project: Some(ProjectTarget {
+                root: self.root.clone(),
+                window: w.window_handle(),
+                view: cx.weak_entity(),
+            }),
+            tab,
+            message: self.settings_error.take(),
+        };
+        show(self.store.clone(), request, w, cx);
+        cx.notify();
+    }
+}
+
+fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
+    let testing = cfg!(feature = "visual-tests") && std::env::var_os("PRISM_SCREENSHOT").is_some();
+    if let Some((handle, view)) = current(cx)
+        && handle
+            .update(cx, |_, w, cx| {
+                let _ = view.update(cx, |s, cx| s.receive(&request, cx));
+                if !testing {
+                    w.activate_window();
+                }
+            })
+            .is_ok()
+    {
+        return;
+    }
+
+    // AppKit window creation is asynchronous. Merge repeated requests while
+    // the first window is opening so a double click cannot open a second one.
+    let registry = cx.default_global::<Registry>();
+    if let Some(pending) = &mut registry.pending {
+        pending.project = request.project;
+        pending.tab = request.tab.or(pending.tab);
+        if request.message.is_some() {
+            pending.message = request.message;
+        }
+        return;
+    }
+    registry.pending = Some(request);
+    let display = parent.display(cx);
+    let display_id = display.as_ref().map(|d| d.id());
+    let mut dimensions = size(px(1000.), px(696.));
+    if !testing && let Some(display) = display {
+        let available = display.visible_bounds().size;
+        dimensions.width = dimensions
+            .width
+            .min((available.width - px(48.)).max(px(792.)));
+        dimensions.height = dimensions
+            .height
+            .min((available.height - px(76.)).max(px(520.)));
+    }
+    let options = WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some("Prism Settings".into()),
+            appears_transparent: false,
+            traffic_light_position: None,
+        }),
+        window_bounds: Some(WindowBounds::centered(display_id, dimensions, cx)),
+        window_min_size: Some(size(px(792.), px(520.))),
+        display_id,
+        app_id: Some("com.logitropic.prism".into()),
+        use_display_p3: false,
+        focus: !testing,
+        show: !testing,
+        ..Default::default()
+    };
+
+    let task = cx.open_window(options, move |w, cx| {
+        let request = cx
+            .default_global::<Registry>()
+            .pending
+            .take()
+            .unwrap_or_default();
+        let view = cx.new(|cx| SettingsWindow::new(store, request, w, cx));
+        cx.default_global::<Registry>().open = Some((w.window_handle(), view.downgrade()));
+        let root = cx.new(|cx| Root::new(view, w, cx));
+        #[cfg(feature = "visual-tests")]
+        if settings_scene().is_some() {
+            capture(w, cx);
+        }
+        root
+    });
+    cx.spawn(async move |cx| {
+        if let Err(error) = task.await {
+            cx.update(|cx| {
+                let pending = cx.default_global::<Registry>().pending.take();
+                let message = format!("Could not open Settings. {error:#}");
+                if let Some(target) = pending.and_then(|r| r.project) {
+                    let _ = target.view.update(cx, |s, cx| s.error(message, cx));
+                } else {
+                    eprintln!("{message}");
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+#[cfg(feature = "visual-tests")]
+pub(crate) fn settings_scene() -> Option<usize> {
+    match scene().as_str() {
+        "settings" => Some(0),
+        "pdf-settings" => Some(1),
+        "files-settings" => Some(2),
+        "integrations" | "agent-settings" => Some(3),
+        _ => None,
+    }
+}
+
+pub(crate) struct SettingsWindow {
+    pub(in crate::workspace) settings: Settings,
+    pub(super) store: Store,
+    pub(in crate::workspace) prefs: Preferences,
+    pub(super) project: Option<ProjectTarget>,
+    pub(super) menu: Option<(&'static str, Point<Pixels>)>,
+    pub(super) focus: FocusHandle,
+    _shortcuts: Subscription,
+}
+
+impl SettingsWindow {
+    fn new(store: Store, request: Request, w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut settings: Settings = store.get("preferences");
+        zotero::expire_session(&mut settings);
+        // A project has already upgraded (or detached) its legacy profile.
+        // Opening preferences must not independently re-read that Keychain item.
+        let standalone = request.project.is_none()
+            && cx
+                .try_global::<crate::OpenProjects>()
+                .is_none_or(|projects| {
+                    projects
+                        .ready
+                        .values()
+                        .all(|(_, view)| view.upgrade().is_none())
+                });
+        let mut prefs = Preferences::new(&settings, w, cx);
+        prefs.tab = cx.default_global::<Registry>().tab;
+        if standalone && let Err(e) = auth::upgrade_account(&store, &mut settings) {
+            prefs.status = format!("Could not restore ChatGPT. {e:#}");
+        }
+        prefs.confirm_login = settings.provider == Provider::ChatGPT
+            && settings.chatgpt_account.is_some()
+            && !settings.chatgpt_seen;
+        let focus = cx.focus_handle();
+        focus.focus(w, cx);
+        Palette::for_theme(&settings.theme, w).apply(w, cx);
+        cx.observe_global_in::<SettingsUpdate>(w, Self::sync_settings)
+            .detach();
+        cx.observe_window_appearance(w, |s, w, cx| {
+            s.p(w).apply(w, cx);
+            cx.notify();
+        })
+        .detach();
+        let handle = w.window_handle();
+        let view = cx.weak_entity();
+        let shortcuts = cx.intercept_keystrokes(move |event, w, cx| {
+            if w.window_handle() != handle
+                || event.input_preference == InputPreference::CharacterInput
+            {
+                return;
+            }
+            let key = event.keystroke.key.as_str();
+            let _ = view.update(cx, |s, cx| {
+                if s.prefs.confirm_login && matches!(key, "escape" | "enter") {
+                    s.finish_welcome(cx);
+                } else if key == "escape" {
+                    if s.menu.take().is_some() {
+                        cx.notify();
+                    } else {
+                        w.remove_window();
+                    }
+                } else {
+                    return;
+                }
+                cx.stop_propagation();
+            });
+        });
+        let mut view = Self {
+            settings,
+            store,
+            prefs,
+            project: None,
+            menu: None,
+            focus,
+            _shortcuts: shortcuts,
+        };
+        view.receive(&request, cx);
+        view
+    }
+
+    fn receive(&mut self, request: &Request, cx: &mut Context<Self>) {
+        if self.project.as_ref().map(|v| v.window) != request.project.as_ref().map(|v| v.window) {
+            // A completed sync must never write into a different project.
+            if self.prefs.zotero_request && self.prefs.busy {
+                self.prefs.cancel.store(true, Ordering::Relaxed);
+                self.prefs.cancel = Default::default();
+                self.prefs.busy = false;
+                self.prefs.status = "Project changed. Zotero operation cancelled.".into();
+            }
+            self.project = request.project.clone();
+        }
+        if let Some(message) = &request.message {
+            self.prefs.status.clone_from(message);
+        }
+        if let Some(tab) = request.tab {
+            self.select_tab(tab, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn select_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
+        self.prefs.tab = tab;
+        cx.default_global::<Registry>().tab = tab;
+        self.menu = None;
+        cx.notify();
+    }
+
+    pub(super) fn p(&self, w: &Window) -> Palette {
+        Palette::for_theme(&self.settings.theme, w)
+    }
+
+    pub(super) fn menu(&mut self, key: &'static str, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.menu = (!self.menu.is_some_and(|(name, _)| name == key)).then_some((key, at));
+        cx.notify();
+    }
+
+    fn dropdown(
+        &self,
+        key: &'static str,
+        at: Point<Pixels>,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let menu = col()
+            .occlude()
+            .rounded(px(13.))
+            .bg(p.card)
+            .text_color(p.text)
+            .border_1()
+            .border_color(p.border)
+            .p(px(5.))
+            .shadow(panel_shadows().to_vec())
+            .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                s.menu = None;
+                cx.notify();
+            }));
+        let (menu, count, width) = self.setting_options(menu, key, p, cx);
+        dialog::position_menu(menu, count, width, at, w)
+    }
+}
+
+impl Render for SettingsWindow {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p(w);
+        let mut root = col()
+            .relative()
+            .size_full()
+            .bg(p.app)
+            .font_family(FONT)
+            .text_color(p.text)
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .track_focus(&self.focus)
+            .on_action(|_: &crate::CloseWindow, w, _| w.remove_window())
+            .on_action(|_: &crate::ShowSettings, _, _| {})
+            .child(self.render_settings(p, w, cx));
+        if let Some((key, at)) = self.menu {
+            root = root.child(self.dropdown(key, at, p, w, cx));
+        }
+        if self.prefs.confirm_login {
+            root = root.child(self.plan_welcome(p, cx));
+        }
+        root
+    }
+}

@@ -1,0 +1,1366 @@
+#[cfg(feature = "visual-tests")]
+mod exercise;
+
+use super::*;
+use crate::{
+    conversation::{self, Attachment, Conversation, Role, Slash, Summary},
+    storage::Provider,
+};
+use dialog::menu_item;
+use gpui_component::text::TextView;
+use std::{cell::Cell, rc::Rc, time::Instant};
+
+const MAX_CHAT_WIDTH: f32 = 960.;
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ChatMode {
+    #[default]
+    Minimal,
+    Regular,
+    Maximum,
+}
+
+impl ChatMode {
+    fn conversation_height(self, available: Pixels, input: Pixels) -> Pixels {
+        let room = (available - input).max(px(0.));
+        match self {
+            Self::Minimal => px(0.),
+            Self::Regular => (available * 0.45 - input).max(px(96.)).min(room),
+            Self::Maximum => room,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Transition {
+    mode: ChatMode,
+    started: Option<Instant>,
+    from: Pixels,
+    height: Pixels,
+    reading_offset: Option<Pixels>,
+}
+
+impl Transition {
+    // A taller viewport can clamp an older message's offset to the end. Keep
+    // the original position until the reader scrolls or sends a new message.
+    fn preserve_scroll(&mut self, scroll: &ScrollHandle) {
+        let at = scroll.offset();
+        let end = -scroll.max_offset().y;
+        if let Some(saved) = self.reading_offset
+            && (saved.max(end) - at.y).abs() <= px(1.)
+        {
+            scroll.set_offset(point(at.x, saved));
+        } else if at.y - end <= px(1.) {
+            self.reading_offset = None;
+            scroll.scroll_to_bottom();
+        } else {
+            self.reading_offset = Some(at.y);
+        }
+    }
+
+    fn update(&mut self, mode: ChatMode, target: Pixels, w: &Window, cx: &App) -> Pixels {
+        if mode != self.mode {
+            self.mode = mode;
+            self.from = self.height;
+            self.started = if cx.reduce_motion()
+                || objc2_app_kit::NSWorkspace::sharedWorkspace()
+                    .accessibilityDisplayShouldReduceMotion()
+            {
+                None
+            } else {
+                Some(Instant::now())
+            };
+        }
+        if let Some(start) = self.started {
+            let t = start.elapsed().as_secs_f32() / 0.2;
+            if t < 1. && !cx.reduce_motion() {
+                self.height = target + (self.from - target) * (1. - t).powi(3);
+                w.request_animation_frame();
+                return self.height;
+            }
+            self.started = None;
+        }
+        self.height = target;
+        target
+    }
+}
+
+// Keep layout measurements from GPUI, including soft wrapping and attachments.
+#[derive(Default)]
+pub(super) struct ChatLayout {
+    pub available: Cell<Bounds<Pixels>>,
+    pub input: Cell<Bounds<Pixels>>,
+    #[cfg(feature = "visual-tests")]
+    pub controls: Cell<[Bounds<Pixels>; 3]>,
+    #[cfg(feature = "visual-tests")]
+    pub frame: Cell<Bounds<Pixels>>,
+    #[cfg(feature = "visual-tests")]
+    pub answer: Cell<Point<Pixels>>,
+}
+
+pub(super) struct Chat {
+    pub mode: ChatMode,
+    pub layout: Rc<ChatLayout>,
+    transition: Transition,
+    pub input: Entity<TextareaState>,
+    pub sessions: Vec<Summary>,
+    pub current: Conversation,
+    pub pins: Vec<Attachment>,
+    pub pending_pins: usize,
+    pin_generation: u64,
+    pub commands: Vec<Slash>,
+    pub extra_dirs: Vec<PathBuf>,
+    pub scroll: ScrollHandle,
+    pub open_tool: HashSet<usize>,
+    pub error: String,
+    pub running: Option<crate::agent::Running>,
+    pub question: Option<crate::agent::Question>,
+    pub revision: u64,
+    pub review: crate::review::Review,
+    pub initial: Option<String>,
+    focused: bool,
+    suggest: bool,
+    suggest_index: usize,
+}
+impl Chat {
+    pub fn new(
+        root: &Path,
+        store: &Store,
+        prompt: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
+        let input = cx.new(|cx| TextareaState::new(w, cx).soft_wrap(true).auto_grow(1, 7));
+        cx.subscribe(&input, |s, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                s.chat.suggest = true;
+                s.chat.suggest_index = 0;
+            }
+            cx.notify();
+        })
+        .detach();
+        Self {
+            mode: ChatMode::Minimal,
+            layout: Default::default(),
+            transition: Default::default(),
+            input,
+            current: Default::default(),
+            sessions: Conversation::list(root, store).unwrap_or_default(),
+            pins: vec![],
+            pending_pins: 0,
+            pin_generation: 0,
+            commands: conversation::commands(root, dirs::home_dir()),
+            extra_dirs: vec![],
+            scroll: Default::default(),
+            open_tool: Default::default(),
+            error: String::new(),
+            running: None,
+            question: None,
+            revision: 0,
+            review: store.get(&format!("review:{}", root.display())),
+            initial: prompt,
+            focused: false,
+            suggest: false,
+            suggest_index: 0,
+        }
+    }
+    pub fn follow_latest(&mut self) {
+        self.transition.reading_offset = None;
+        self.scroll.scroll_to_bottom();
+    }
+
+    pub fn show_conversation(&mut self) {
+        if self.mode == ChatMode::Minimal {
+            self.mode = ChatMode::Regular;
+        }
+    }
+    pub(super) fn dock_height(&self) -> Pixels {
+        let available = self.layout.available.get().size.height;
+        let input = self.layout.input.get().size.height;
+        let history = self.mode.conversation_height(available, input);
+        (input + history + px(2. * FRAME_GAP))
+            .min(available)
+            .max(px(0.))
+    }
+
+    #[cfg(feature = "visual-tests")]
+    pub fn animating(&self) -> bool {
+        self.transition.mode != self.mode || self.transition.started.is_some()
+    }
+
+    pub fn busy(&self) -> bool {
+        self.running.is_some()
+    }
+    pub fn title(&self, i: usize) -> String {
+        self.sessions
+            .get(i)
+            .map(|c| c.title.clone())
+            .unwrap_or_default()
+    }
+    pub fn draft(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
+    }
+    pub fn set(&mut self, s: String, w: &mut Window, cx: &mut App) {
+        let len = s.len();
+        self.input.update(cx, |f, cx| {
+            f.set_value(s, w, cx);
+            f.set_selected_range(len..len, cx);
+        });
+        self.suggest = false;
+    }
+    pub fn clear(&mut self, w: &mut Window, cx: &mut App) {
+        self.current = Conversation::default();
+        self.extra_dirs.clear();
+        self.open_tool.clear();
+        self.pins.clear();
+        self.pending_pins = 0;
+        self.pin_generation += 1;
+        self.error.clear();
+        self.set(String::new(), w, cx);
+        self.scroll = ScrollHandle::new();
+        self.transition.reading_offset = None;
+    }
+    pub fn models(&self, settings: &Settings) -> Vec<(String, String)> {
+        let mut options: Vec<_> = if settings.provider == Provider::ChatGPT {
+            settings.plan_models.clone()
+        } else {
+            settings
+                .models
+                .iter()
+                .map(|m| (m.clone(), m.clone()))
+                .collect()
+        };
+        let id = settings.current_model();
+        if !id.is_empty() && !options.iter().any(|(m, _)| m == id) {
+            options.push((id.into(), id.into()));
+        }
+        options.sort_by_key(|(m, _)| !settings.favorites.contains(m));
+        options
+    }
+}
+struct Completion {
+    label: String,
+    desc: String,
+    replace: Range<usize>,
+    command: bool,
+}
+impl Workspace {
+    pub(super) fn save_chat(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = self.chat.current.save(&self.root, &self.store) {
+            self.error(e, cx);
+        }
+        self.list_sessions(cx);
+    }
+    fn list_sessions(&mut self, cx: &mut Context<Self>) {
+        match Conversation::list(&self.root, &self.store) {
+            Ok(sessions) => self.chat.sessions = sessions,
+            Err(e) => self.error(e, cx),
+        }
+        cx.notify()
+    }
+    pub(super) fn focus_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.chat.input.update(cx, |f, cx| f.focus(w, cx));
+        cx.notify()
+    }
+    pub(super) fn expand_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.find.selection = None;
+        self.chat.mode = ChatMode::Maximum;
+        self.tools.compare = None;
+        self.reset_find(cx);
+        self.focus_chat(w, cx);
+    }
+    fn collapse_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.mode == ChatMode::Maximum {
+            self.chat.mode = ChatMode::Regular;
+            cx.notify();
+            return;
+        }
+        self.chat.mode = ChatMode::Minimal;
+        if let Some(editor) = self.active_editor() {
+            editor.update(cx, |e, cx| e.focus(w, cx))
+        } else {
+            self.focus.focus(w, cx)
+        }
+        cx.notify()
+    }
+    pub(super) fn new_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.busy() {
+            self.msg("Stop the current reply first.", false, cx);
+            return;
+        }
+        self.chat.clear(w, cx);
+        self.expand_chat(w, cx);
+    }
+    fn resume_chat(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.chat.sessions.get(i) else {
+            return;
+        };
+        if self.chat.busy() {
+            self.msg("Stop the current reply first.", false, cx);
+            return;
+        }
+        match Conversation::load(&session.id, &self.root, &self.store) {
+            Ok(transcript) => {
+                self.chat.clear(w, cx);
+                self.chat.current = transcript;
+                self.expand_chat(w, cx);
+                self.chat.follow_latest();
+            }
+            Err(e) => self.error(e, cx),
+        }
+    }
+    pub(super) fn rename_chat(&mut self, i: usize, name: &str, cx: &mut Context<Self>) {
+        let Some(session) = self.chat.sessions.get(i) else {
+            return;
+        };
+        if let Err(e) = Conversation::rename(&session.id, &self.root, &self.store, name) {
+            self.error(e, cx);
+            return;
+        }
+        if session.id == self.chat.current.id {
+            self.chat.current.title = name.into();
+        }
+        self.list_sessions(cx)
+    }
+    pub(super) fn delete_chat(
+        &mut self,
+        i: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        ensure!(!self.chat.busy(), "Stop the current reply first.");
+        let session = self.chat.sessions.get(i).context("No such session")?;
+        Conversation::delete(&session.id, &self.root, &self.store)?;
+        if self.chat.current.id == session.id {
+            self.chat.clear(w, cx);
+        }
+        self.list_sessions(cx);
+        Ok(())
+    }
+    pub(super) fn chat_list(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        if self.chat.sessions.is_empty() {
+            return center()
+                .flex_1()
+                .text_color(p.muted)
+                .child("No conversations yet");
+        }
+        let mut list = col()
+            .id("chats-list")
+            .flex_1()
+            .overflow_y_scroll()
+            .gap(px(2.))
+            .px(px(24.));
+        for (i, session) in self.chat.sessions.iter().enumerate() {
+            let active = self.chat.current.id == session.id;
+            list = list.child(
+                row()
+                    .id(("session", i))
+                    .h(px(52.))
+                    .px(px(8.))
+                    .flex_shrink_0()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .rounded(px(8.))
+                    .text_color(p.muted)
+                    .when(active, |s| s.bg(p.active))
+                    .hover(move |s| s.bg(p.hover))
+                    .child(icon("message-circle", 14.))
+                    .child(
+                        col()
+                            .flex_1()
+                            .p(px(4.))
+                            .child(label(session.title.clone(), 14., 20.).truncate())
+                            .child(label(session.ago(), 12., 16.)),
+                    )
+                    .when(active, |s| s.child(icon("check", 16.).text_color(p.text)))
+                    .on_click(cx.listener(move |s, _, w, cx| s.resume_chat(i, w, cx)))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                            if !s.chat.busy() {
+                                s.menu(Popup::Chat(i), e.position, cx)
+                            }
+                        }),
+                    ),
+            );
+        }
+        col().flex_1().child(list)
+    }
+    pub(super) fn pin_text(&mut self, name: String, content: String, cx: &mut Context<Self>) {
+        self.chat.pins.push(Attachment::text(name, content));
+        cx.notify()
+    }
+    fn add_pin(&mut self, mut pin: Attachment, cx: &mut Context<Self>) {
+        let used = self
+            .chat
+            .pins
+            .iter()
+            .map(Attachment::image_bytes)
+            .sum::<usize>();
+        if used + pin.image_bytes() > crate::reader::MAX_IMAGES {
+            if pin.inline.is_empty() {
+                self.error(
+                    anyhow::anyhow!(
+                        "Images exceed 24 MB. Remove an attachment or send separately."
+                    ),
+                    cx,
+                );
+                return;
+            }
+            // A PDF can always be opened by its project path or file reference.
+            pin.inline = Default::default();
+            pin.text.push_str(" Request a page range.");
+        }
+        self.chat.pins.push(pin);
+    }
+    pub(super) fn pin_image(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        match Attachment::image(name, &bytes) {
+            Ok(image) => self.add_pin(image, cx),
+            Err(e) => self.error(e, cx),
+        }
+        self.chat.show_conversation();
+        cx.notify()
+    }
+    pub(super) fn attach_chat(
+        &mut self,
+        paths: Vec<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_chat(w, cx);
+        for path in paths {
+            let label = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            self.queue_attachment(label, path, None, cx);
+        }
+    }
+    fn queue_attachment(
+        &mut self,
+        label: String,
+        path: PathBuf,
+        rel: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.chat.pending_pins += 1;
+        let generation = self.chat.pin_generation;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { Attachment::file(label, &path, rel.as_deref()) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if generation != s.chat.pin_generation {
+                    return;
+                }
+                s.chat.pending_pins -= 1;
+                match result {
+                    Ok(pin) => s.add_pin(pin, cx),
+                    Err(e) => s.error(e, cx),
+                }
+                cx.notify()
+            });
+        })
+        .detach();
+    }
+    pub(super) fn prompt(&mut self, suggest: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.expand_chat(w, cx);
+        if !suggest.is_empty() {
+            self.chat.set(suggest.into(), w, cx);
+            self.submit_chat(w, cx);
+        }
+    }
+    fn completions(&self, cx: &App) -> Vec<Completion> {
+        if !self.chat.suggest {
+            return vec![];
+        }
+        let draft = self.chat.draft(cx);
+        if let Some(filter) = draft.strip_prefix('/')
+            && !filter.contains(char::is_whitespace)
+        {
+            let q = filter.to_lowercase();
+            return self
+                .chat
+                .commands
+                .iter()
+                .filter(|cmd| {
+                    cmd.name.to_lowercase().contains(&q) || cmd.desc.to_lowercase().contains(&q)
+                })
+                .take(8)
+                .map(|cmd| Completion {
+                    label: format!("/{}", cmd.name),
+                    desc: cmd.desc.clone(),
+                    replace: 0..draft.len(),
+                    command: true,
+                })
+                .collect();
+        }
+        let cursor = self.chat.input.read(cx).cursor();
+        let Some(before) = draft.get(..cursor) else {
+            return vec![];
+        };
+        let token = before.rsplit(char::is_whitespace).next().unwrap_or("");
+        let Some(query) = token.strip_prefix('@') else {
+            return vec![];
+        };
+        let query = query.to_lowercase();
+        self.files
+            .iter()
+            .filter(|e| e.kind != Kind::Folder && e.rel.to_lowercase().contains(&query))
+            .take(8)
+            .map(|e| Completion {
+                label: e.rel.clone(),
+                desc: String::new(),
+                replace: cursor - token.len()..cursor,
+                command: false,
+            })
+            .collect()
+    }
+    fn select_completion(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(item) = self.completions(cx).into_iter().nth(i) {
+            let mut draft = self.chat.draft(cx);
+            if item.command {
+                draft = format!("{} ", item.label);
+            } else {
+                let name = format!("${}", item.label);
+                if let Some(t) = self
+                    .tabs
+                    .iter()
+                    .find(|t| t.rel == item.label && t.editor.is_some())
+                {
+                    self.chat
+                        .pins
+                        .push(Attachment::text(name, t.syntax.text.clone()));
+                } else {
+                    match project::project_path(&self.root, &item.label) {
+                        Ok(path) => self.queue_attachment(name, path, Some(item.label), cx),
+                        Err(e) => {
+                            self.error(e, cx);
+                            return;
+                        }
+                    }
+                }
+                draft.replace_range(item.replace, "");
+            }
+            self.chat.set(draft, w, cx);
+            self.focus_chat(w, cx);
+        }
+    }
+    pub(super) fn chat_key(
+        &mut self,
+        e: &KeystrokeEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = e.keystroke.key.as_str();
+        let m = e.keystroke.modifiers;
+        let focused = self.chat.input.focus_handle(cx).is_focused(w);
+        if focused {
+            if key == "v"
+                && (m.platform || m.control)
+                && let Some(c) = cx.read_from_clipboard()
+            {
+                let mut handled = false;
+                for entry in c.entries() {
+                    match entry {
+                        ClipboardEntry::ExternalPaths(paths) => {
+                            self.attach_chat(paths.0.to_vec(), w, cx);
+                            handled = true;
+                        }
+                        ClipboardEntry::Image(img) => {
+                            self.pin_image("Pasted image".into(), img.bytes.clone(), cx);
+                            handled = true;
+                        }
+                        _ => {}
+                    }
+                }
+                return handled;
+            }
+            let n = self.completions(cx).len();
+            if n > 0 {
+                let i = self.chat.suggest_index.min(n - 1);
+                match key {
+                    "down" => self.chat.suggest_index = (i + 1) % n,
+                    "up" => self.chat.suggest_index = (i + n - 1) % n,
+                    "tab" | "enter" => self.select_completion(i, w, cx),
+                    "escape" => self.chat.suggest = false,
+                    _ => return false,
+                }
+                return true;
+            }
+            if key == "enter" && !m.shift && !m.alt {
+                self.submit_chat(w, cx);
+                return true;
+            }
+            if key == "backspace" && self.chat.draft(cx).is_empty() && !self.chat.pins.is_empty() {
+                self.chat.pins.pop();
+                return true;
+            }
+        }
+        if key == "escape" {
+            if self.chat.busy() {
+                self.stop_agent(cx);
+                return true;
+            }
+            if self.chat.mode != ChatMode::Minimal {
+                self.collapse_chat(w, cx);
+                return true;
+            }
+        }
+        if (m.platform || m.control) && matches!(key, "y" | "n") && !self.chat.review.is_empty() {
+            self.decide_review(None, key == "y", w, cx);
+            return true;
+        }
+        false
+    }
+}
+
+const EFFORT: [(&str, &str); 5] = [
+    ("low", "Low"),
+    ("medium", "Medium"),
+    ("high", "High"),
+    ("xhigh", "Extra high"),
+    ("default", "Default"),
+];
+impl Workspace {
+    pub(super) fn chat_menu(
+        &self,
+        mut menu: Div,
+        kind: &Popup,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> (Div, usize, f32) {
+        if let Popup::Chat(i) = kind {
+            let i = *i;
+            menu = menu
+                .child(menu_item("rename-chat", "pencil", "Rename", p).on_click(
+                    cx.listener(move |s, _, w, cx| s.modal(Dialog::RenameChat(i), w, cx)),
+                ))
+                .child(
+                    menu_item("delete-chat", "trash", "Delete", p)
+                        .text_color(rgb(0xdc2626))
+                        .on_click(
+                            cx.listener(move |s, _, w, cx| s.modal(Dialog::DeleteChat(i), w, cx)),
+                        ),
+                );
+            return (menu, 2, 154.);
+        }
+        menu = menu.child(
+            label("Reasoning effort", 11., 21.)
+                .text_color(p.muted)
+                .px(px(10.)),
+        );
+        for (id, name) in EFFORT {
+            let active = self.settings.effort == id;
+            menu = menu.child(
+                menu_item(id, if active { "check" } else { "" }, name, p)
+                    .when(!active, |s| s.pl(px(33.)))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.settings.effort = id.into();
+                        s.save_settings(cx);
+                        s.menu = None;
+                        cx.notify()
+                    })),
+            );
+        }
+        let models = self.chat.models(&self.settings);
+        let mut list = col()
+            .id("model-choices")
+            .max_h(px(180.))
+            .overflow_y_scroll();
+        for (i, (id, label)) in models.iter().enumerate() {
+            let selected = self.settings.current_model() == id;
+            let starred = self.settings.favorites.contains(id);
+            let id = id.clone();
+            let star = id.clone();
+            list = list.child(
+                menu_item(
+                    ("choose-model", i),
+                    if selected { "check" } else { "" },
+                    label.clone(),
+                    p,
+                )
+                .flex_shrink_0()
+                .when(!selected, |s| s.pl(px(33.)))
+                .child(
+                    icon_btn(("favorite", i), "star", p)
+                        .size(px(22.))
+                        .when(starred, |s| s.text_color(rgb(0xeab308)))
+                        .tooltip(tip(if starred {
+                            "Remove favorite"
+                        } else {
+                            "Add favorite"
+                        }))
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            cx.stop_propagation();
+                            if starred {
+                                s.settings.favorites.retain(|m| m != &star);
+                            } else {
+                                s.settings.favorites.push(star.clone());
+                            }
+                            s.save_settings(cx);
+                            cx.notify()
+                        })),
+                )
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    match s.settings.provider {
+                        Provider::ChatGPT => s.settings.chatgpt_model = id.clone(),
+                        Provider::Compatible => {
+                            s.settings.model = id.clone();
+                        }
+                    }
+                    s.save_settings(cx);
+                    s.menu = None;
+                    cx.notify()
+                })),
+            );
+        }
+        menu = menu
+            .child(div().h(px(1.)).bg(p.border).my(px(4.)))
+            .child(
+                label(
+                    if self.settings.provider == Provider::ChatGPT {
+                        "ChatGPT models"
+                    } else {
+                        "API models"
+                    },
+                    11.,
+                    21.,
+                )
+                .text_color(p.muted)
+                .px(px(10.)),
+            )
+            .child(list)
+            .child(
+                menu_item("chat-settings", "settings", "Manage connections", p).on_click(
+                    cx.listener(|v, _, w, cx| {
+                        v.open_settings(Some(3), w, cx);
+                    }),
+                ),
+            );
+        (menu, 8 + models.len().min(6), 252.)
+    }
+    fn input_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let busy = self.chat.busy();
+        let empty = self.chat.pending_pins > 0 || self.chat.draft(cx).trim().is_empty();
+        let mut card = col().relative().w_full().flex_shrink_0();
+        if self.chat.pending_pins > 0 || !self.chat.pins.is_empty() {
+            let mut chips = row()
+                .id("chat-pins")
+                .overflow_x_scroll()
+                .pt(px(10.))
+                .px(px(12.))
+                .gap(px(5.))
+                .w_full()
+                .flex_shrink_0();
+            for (i, pin) in self.chat.pins.iter().enumerate() {
+                chips =
+                    chips.child(
+                        row()
+                            .gap(px(5.))
+                            .rounded(px(7.))
+                            .bg(p.hover)
+                            .px(px(6.))
+                            .h(px(26.))
+                            .max_w(px(226.))
+                            .flex_shrink_0()
+                            .child(
+                                icon(
+                                    if pin.image.is_some() {
+                                        "image"
+                                    } else {
+                                        "paperclip"
+                                    },
+                                    12.,
+                                )
+                                .text_color(p.muted),
+                            )
+                            .child(label(pin.label.clone(), 12., 16.).truncate())
+                            .child(icon_btn(("unpin", i), "x", p).size(px(16.)).on_click(
+                                cx.listener(move |s, _, _, cx| {
+                                    if i < s.chat.pins.len() {
+                                        s.chat.pins.remove(i);
+                                    }
+                                    cx.notify()
+                                }),
+                            )),
+                    );
+            }
+            if self.chat.pending_pins > 0 {
+                chips = chips.child(label("Reading attachments…", 12., 26.).text_color(p.muted));
+            }
+            card = card.child(chips);
+        }
+        let effort = EFFORT
+            .iter()
+            .find(|(id, _)| *id == self.settings.effort)
+            .map(|(_, label)| *label)
+            .unwrap_or("High");
+        let used = self.chat.current.tokens;
+        let limit = self.chat.current.limit;
+        let usage = if limit > 0 {
+            format!("{used} / {limit} tokens")
+        } else {
+            format!("{used} tokens used")
+        };
+        let percent = if limit > 0 {
+            format!("{}%", (used as f64 * 100. / limit as f64).round() as u64)
+        } else if used > 0 {
+            format!("{used}")
+        } else {
+            "0%".to_string()
+        };
+        let model = self.settings.current_model();
+        let plan = self.settings.provider == Provider::ChatGPT;
+        let visible_model = if plan {
+            self.settings
+                .plan_models
+                .iter()
+                .find(|(id, _)| id == model)
+                .map(|(_, name)| name.as_str())
+                .unwrap_or(model)
+        } else {
+            model
+        };
+        let picker_name = if !visible_model.is_empty() && self.editor_width >= 435. {
+            format!("{visible_model} · {effort}")
+        } else {
+            format!("Effort: {effort}")
+        };
+        let model_tip = if model.is_empty() {
+            "Model & effort".to_string()
+        } else {
+            format!("Model · {model}")
+        };
+        let mut footer = row()
+            .px(px(8.))
+            .pt(px(6.))
+            .pb(px(10.))
+            .w_full()
+            .h(px(46.))
+            .flex_shrink_0()
+            .child(
+                button("model-picker")
+                    .h(px(24.))
+                    .px(px(8.))
+                    .gap(px(6.))
+                    .rounded(px(8.))
+                    .text_color(rgb(if p.dark { 0xa1a1aa } else { 0x71717a }))
+                    .hover(move |s| s.bg(p.hover).text_color(p.text))
+                    .tooltip(tip(model_tip))
+                    .child(label(picker_name, 12., 16.).truncate().max_w(px(
+                        (self.editor_width - if plan { 444. } else { 252. }).clamp(85., 265.),
+                    )))
+                    .child(icon("chevron-down", 12.))
+                    .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
+                        s.menu(Popup::Model, e.position(), cx)
+                    })),
+            );
+        if plan && self.settings.chatgpt_account.is_some() {
+            footer = footer.child(
+                button("chat-usage")
+                    .h(px(24.))
+                    .px(px(6.))
+                    .text_size(px(11.))
+                    .text_color(p.secondary)
+                    .when(self.editor_width < 350., |s| s.child(icon("gauge", 14.)))
+                    .when(self.editor_width >= 350., |s| {
+                        s.child(if self.editor_width > 500. {
+                            "Using ChatGPT plan"
+                        } else {
+                            "ChatGPT"
+                        })
+                    })
+                    .tooltip(tip("Manage usage"))
+                    .when(self.editor_width > 574., |d| {
+                        d.child(label("Manage usage", 11., 15.).text_color(rgb(BLUE)))
+                    })
+                    .on_click(|_, _, cx| cx.open_url(crate::auth::USAGE)),
+            );
+        }
+        footer = footer
+            .child(spacer())
+            .child(
+                row()
+                    .id("context-window")
+                    .h(px(28.))
+                    .px(px(if self.editor_width < 350. { 4. } else { 10. }))
+                    .gap(px(6.))
+                    .text_color(p.muted)
+                    .when(self.editor_width >= 300., |s| {
+                        s.child(label(percent, 13., 20.))
+                    })
+                    .child(
+                        div()
+                            .size(px(14.))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(p.muted.opacity(0.30)),
+                    )
+                    .tooltip(tip(usage)),
+            )
+            .child(
+                button("send")
+                    .ml(px(4.))
+                    .mr(px(2.))
+                    .size(px(30.))
+                    .bg(if empty && !busy {
+                        rgb(if p.dark { 0x858585 } else { 0x979797 }).into()
+                    } else {
+                        p.btn
+                    })
+                    .text_color(p.btn_text)
+                    .tooltip(tip(if busy { "Stop" } else { "Send" }))
+                    .when(empty && !busy, |s| s.cursor_default())
+                    .child(icon(if busy { "square" } else { "arrow-up" }, 16.))
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        if busy {
+                            s.stop_agent(cx)
+                        } else if !empty {
+                            s.submit_chat(w, cx)
+                        }
+                    })),
+            );
+        #[cfg(feature = "visual-tests")]
+        let footer = footer.on_children_prepainted({
+            let layout = self.chat.layout.clone();
+            move |bounds, _, _| {
+                let mut controls = layout.controls.get();
+                controls[1] = bounds[0];
+                controls[2] = *bounds.last().unwrap();
+                layout.controls.set(controls);
+            }
+        });
+        card = card
+            .child(
+                col()
+                    .relative()
+                    .w_full()
+                    .min_h(px(48.))
+                    .px(px(6.))
+                    .pt(px(4.))
+                    .flex_shrink_0()
+                    .when(self.chat.draft(cx).is_empty(), |d| {
+                        d.child(
+                            label("Ask me anything (/ for commands, @ to mention)", 14., 20.)
+                                .text_color(rgb(if p.dark { 0x999aa2 } else { 0x74746f }))
+                                .absolute()
+                                .left(px(16.))
+                                .top(px(12.))
+                                .right(px(16.))
+                                .truncate(),
+                        )
+                    })
+                    .child(
+                        Textarea::new(&self.chat.input)
+                            .w_full()
+                            .appearance(false)
+                            .bordered(false)
+                            .text_size(px(14.))
+                            .line_height(px(20.)),
+                    ),
+            )
+            .child(footer);
+        #[cfg(feature = "visual-tests")]
+        let card = card.on_children_prepainted({
+            let layout = self.chat.layout.clone();
+            let text_index = usize::from(self.chat.pending_pins > 0 || !self.chat.pins.is_empty());
+            move |bounds, _, _| {
+                let mut controls = layout.controls.get();
+                controls[0] = bounds[text_index];
+                layout.controls.set(controls);
+            }
+        });
+        card
+    }
+    pub(super) fn dock(&mut self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
+        let layout = self.chat.layout.clone();
+        let focused = self.chat.input.focus_handle(cx).is_focused(w);
+        if focused && !self.chat.focused && !self.chat.current.messages.is_empty() {
+            self.chat.show_conversation();
+        }
+        self.chat.focused = focused;
+        let mode = self.chat.mode;
+        let available = layout.available.get().size.height;
+        let input = layout.input.get().size.height;
+        let target = mode.conversation_height(available, input);
+        let old_height = self.chat.transition.height;
+        let height = self.chat.transition.update(mode, target, w, cx);
+        if old_height != height {
+            self.chat.transition.preserve_scroll(&self.chat.scroll);
+        }
+
+        let regular = ChatMode::Regular.conversation_height(available, input);
+        let maximum = ChatMode::Maximum.conversation_height(available, input);
+        let cover = if maximum > regular {
+            (f32::from(height - regular) / f32::from(maximum - regular)).clamp(0., 1.)
+        } else if mode == ChatMode::Maximum {
+            1.
+        } else {
+            0.
+        };
+        // The two fills meet flush. Below one corner radius use the
+        // composer's rounded shape for the whole surface during collapse.
+        let split = height >= px(PANEL_RADIUS);
+        let mut frame = col()
+            .relative()
+            .w_full()
+            .when(mode != ChatMode::Maximum, |s| s.max_w(px(MAX_CHAT_WIDTH)))
+            .flex_shrink_0()
+            .max_h_full()
+            .occlude()
+            .when(!split, |s| s.bg(p.composer).rounded(px(PANEL_RADIUS)));
+        if height > px(0.) {
+            let mut conversation = col()
+                .w_full()
+                .h(height)
+                .when(split, |s| s.bg(p.conversation).rounded_t(px(PANEL_RADIUS)))
+                .overflow_hidden()
+                .child(self.chat_header(mode == ChatMode::Maximum, p, cx))
+                .child(self.messages(p, cx));
+            if let Some(question) = &self.chat.question {
+                conversation = conversation.child(
+                    col()
+                        .id("chat-question")
+                        .w_full()
+                        .max_h((height - px(41.)).max(px(0.)))
+                        .overflow_y_scroll()
+                        .child(self.question_card(question, p, cx)),
+                );
+            }
+            frame = frame.child(conversation);
+        }
+        let mut input_card = self
+            .input_card(p, cx)
+            .when(split, |s| s.bg(p.composer).rounded_b(px(PANEL_RADIUS)));
+        let options = self.completions(cx);
+        if !options.is_empty() {
+            let mut list = col()
+                .occlude()
+                .w_full()
+                .p(px(4.))
+                .bg(p.side)
+                .absolute()
+                .bottom(relative(1.))
+                .mb(px(4.))
+                .rounded(px(PANEL_RADIUS));
+            for (i, choice) in options.iter().enumerate() {
+                list = list.child(
+                    menu_item(
+                        ("complete", i),
+                        if choice.command {
+                            "terminal"
+                        } else {
+                            "file-text"
+                        },
+                        choice.label.clone(),
+                        p,
+                    )
+                    .when(i == self.chat.suggest_index, |d| d.bg(p.active))
+                    .when(!choice.desc.is_empty(), |d| {
+                        d.child(
+                            label(choice.desc.clone(), 12., 17.)
+                                .text_color(p.muted)
+                                .truncate()
+                                .max_w(relative(0.6)),
+                        )
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |s, _, w, cx| {
+                            s.select_completion(i, w, cx);
+                            w.prevent_default();
+                            cx.stop_propagation()
+                        }),
+                    ),
+                );
+            }
+            input_card = input_card.child(list);
+        }
+        let measured = layout.clone();
+        frame = frame
+            .child(input_card)
+            // Draw one outline over both fills without changing the input's bounds.
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(PANEL_RADIUS))
+                    .border(hairline(w))
+                    .border_color(p.chat_border),
+            )
+            .on_children_prepainted(move |children, w, _| {
+                let input = children[children.len() - 2];
+                if measured.input.replace(input).size != input.size {
+                    w.request_animation_frame();
+                }
+            });
+        // Only this wrapper positions the composer. The conversation grows upward.
+        #[cfg(feature = "visual-tests")]
+        let bounds = layout.clone();
+        let dock = col()
+            .absolute()
+            .inset(px(FRAME_GAP))
+            .justify_end()
+            .items_center()
+            .when(cover > 0., |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .inset(px(-FRAME_GAP))
+                        .occlude()
+                        .bg(p.code.opacity(cover)),
+                )
+            })
+            .child(
+                canvas(
+                    move |bounds, w, _| {
+                        if layout.available.replace(bounds).size != bounds.size {
+                            w.request_animation_frame();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+                .size_full(),
+            )
+            .child(frame);
+        #[cfg(feature = "visual-tests")]
+        let dock = dock.on_children_prepainted(move |children, _, _| {
+            bounds.frame.set(*children.last().unwrap());
+        });
+        dock
+    }
+    fn chat_header(&self, full: bool, p: Palette, cx: &mut Context<Self>) -> Div {
+        row()
+            .w_full()
+            .h(px(41.))
+            .px(px(8.))
+            .flex_shrink_0()
+            .justify_between()
+            .child(
+                button(if full {
+                    "back-to-editor"
+                } else {
+                    "collapse-chat"
+                })
+                .size(px(28.))
+                .rounded(px(6.))
+                .text_color(rgb(0x71717a))
+                .child(icon("minimize-2", 16.))
+                .hover(move |s| s.bg(p.hover))
+                .tooltip(tip(if full {
+                    "Reduce chat"
+                } else {
+                    "Collapse chat drawer"
+                }))
+                .on_click(cx.listener(|s, _, w, cx| s.collapse_chat(w, cx))),
+            )
+            .when(full, |d| {
+                d.child(label("Chat", 12., 16.).text_color(rgb(0x71717a)))
+                    .child(div().size(px(28.)))
+            })
+            .when(!full, |d| {
+                d.child(
+                    icon_btn("maximize-chat", "maximize-2", p)
+                        .size(px(28.))
+                        .tooltip(tip("Open full chat mode"))
+                        .on_click(cx.listener(|s, _, w, cx| s.expand_chat(w, cx))),
+                )
+            })
+    }
+    fn messages(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let chat = &self.chat;
+        let mut panel = col().flex_1().w_full();
+        if !chat.error.is_empty() {
+            panel = panel.child(
+                row()
+                    .gap(px(4.))
+                    .rounded(px(8.))
+                    .mx(px(12.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .bg(rgba(0xef444418))
+                    .text_color(rgb(if p.dark { 0xfca5a5 } else { 0xb91c1c }))
+                    .child(label(chat.error.clone(), 12., 17.).flex_1().line_clamp(6))
+                    .when(
+                        self.settings.provider == Provider::ChatGPT
+                            && chat.error.contains("Manage usage"),
+                        |d| {
+                            d.child(
+                                button("plan-limit")
+                                    .h(px(28.))
+                                    .px(px(10.))
+                                    .text_size(px(12.))
+                                    .bg(p.btn)
+                                    .text_color(p.btn_text)
+                                    .child("Manage usage")
+                                    .on_click(|_, _, cx| cx.open_url(crate::auth::USAGE)),
+                            )
+                        },
+                    )
+                    .child(icon_btn("clear-chat-error", "x", p).size(px(20.)).on_click(
+                        cx.listener(|s, _, _, cx| {
+                            s.chat.error.clear();
+                            cx.notify()
+                        }),
+                    )),
+            );
+        }
+        if chat.current.messages.is_empty() && !chat.busy() {
+            return panel.child(
+                center()
+                    .flex_1()
+                    .text_color(p.muted)
+                    .child("Ask OpenAI about your LaTeX document…"),
+            );
+        }
+        let mut messages = col()
+            .id("messages")
+            .track_scroll(&chat.scroll)
+            .overflow_y_scroll()
+            .flex_1()
+            .w_full()
+            .py(px(16.))
+            .gap(px(14.))
+            .px(px(16.));
+        for (i, m) in chat.current.messages.iter().enumerate() {
+            let mut content = col().w_full().flex_shrink_0().gap(px(6.));
+            match m.role {
+                Role::User | Role::Answer => {
+                    content = content.items_end();
+                    for context in &m.context {
+                        content = content.child(
+                            row()
+                                .gap(px(6.))
+                                .rounded(px(6.))
+                                .text_color(p.muted)
+                                .child(icon("paperclip", 12.))
+                                .child(label(context.label.clone(), 12., 18.).truncate()),
+                        );
+                    }
+                    content = content.child(
+                        label(m.text.clone(), 14., 21.)
+                            .max_w(relative(0.88))
+                            .px(px(14.))
+                            .py(px(10.))
+                            .rounded(px(18.))
+                            .bg(p.hover),
+                    );
+                }
+                Role::Assistant | Role::Question => {
+                    let message = m.text.clone();
+                    content = content
+                        .child(
+                            TextView::markdown(("reply", i), message.clone())
+                                .w_full()
+                                .selectable(true)
+                                .on_link_click(|url, _, _, cx| {
+                                    if url.starts_with("https://") || url.starts_with("http://") {
+                                        cx.open_url(url)
+                                    }
+                                }),
+                        )
+                        .child(
+                            icon_btn(("copy-reply", i), "copy", p)
+                                .size(px(24.))
+                                .tooltip(tip("Copy"))
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        message.clone(),
+                                    ))
+                                }),
+                        );
+                }
+                Role::Tool => {
+                    let open = chat.open_tool.contains(&i);
+                    content = content.child(
+                        row()
+                            .id(("step", i))
+                            .gap(px(8.))
+                            .cursor_pointer()
+                            .text_color(p.muted)
+                            .child(icon("terminal", 13.))
+                            .child(label(m.text.clone(), 13., 19.).flex_1().truncate())
+                            .child(icon(
+                                if open {
+                                    "chevron-down"
+                                } else {
+                                    "chevron-right"
+                                },
+                                13.,
+                            ))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                if !s.chat.open_tool.insert(i) {
+                                    s.chat.open_tool.remove(&i);
+                                }
+                                cx.notify()
+                            })),
+                    );
+                    if open {
+                        content = content.child(
+                            col()
+                                .id(("step-content", i))
+                                .max_h(px(172.))
+                                .overflow_y_scroll()
+                                .bg(p.hover)
+                                .rounded(px(8.))
+                                .p(px(8.))
+                                .child(label(m.detail.clone(), 12., 18.).font_family(MONO)),
+                        );
+                    }
+                }
+                Role::Status => {
+                    content = content.child(label(m.text.clone(), 13., 18.).text_color(p.muted))
+                }
+            }
+            messages = messages.child(content);
+        }
+        if chat.busy() && chat.question.is_none() {
+            messages = messages.child(
+                row()
+                    .w_full()
+                    .gap(px(7.))
+                    .text_color(p.muted)
+                    .child(icon("loader-circle", 13.))
+                    .child(label("Working…", 13., 18.)),
+            );
+        }
+        panel.child(messages)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ChatMode, px};
+
+    #[test]
+    fn only_history_consumes_the_remaining_height() {
+        let available = px(800.);
+        for input in [px(94.), px(156.), px(246.)] {
+            assert_eq!(
+                ChatMode::Minimal.conversation_height(available, input),
+                px(0.)
+            );
+            assert_eq!(
+                ChatMode::Regular.conversation_height(available, input) + input,
+                px(360.)
+            );
+            assert_eq!(
+                ChatMode::Maximum.conversation_height(available, input) + input,
+                available
+            );
+        }
+        assert_eq!(
+            ChatMode::Regular.conversation_height(px(290.), px(246.)),
+            px(44.)
+        );
+        assert_eq!(
+            ChatMode::Maximum.conversation_height(px(160.), px(246.)),
+            px(0.)
+        );
+    }
+}

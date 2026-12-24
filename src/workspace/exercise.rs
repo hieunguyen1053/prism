@@ -1,0 +1,685 @@
+use super::*;
+use crate::exercise::{Driver, sandbox};
+
+impl Workspace {
+    pub(super) fn start_exercise(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let dir = sandbox().expect("Test sandbox");
+        assert_eq!(self.root, dir.join("projects/sample"));
+        let endpoint = fs::read_to_string(dir.join("url")).unwrap();
+        let url = url::Url::parse(endpoint.trim()).unwrap();
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
+        assert_eq!(url.scheme(), "http");
+        self.settings.base_url = endpoint.trim().into();
+        self.settings.model = "fixture".into();
+        self.settings.models = vec!["fixture".into(), "cancel".into(), "resume".into()];
+        self.save_settings(cx);
+        cx.spawn_in(w, async move |this, cx| {
+            let mut d = Driver::new(this, cx);
+            let result = Self::exercise(&mut d).await;
+            if result.is_err() {
+                let _ = d.read(|s, _| {
+                    eprintln!(
+                        "panel={:?} menu={:?} dialog={:?} error={:?} build={:?} chat={:?}",
+                        s.panel,
+                        s.menu,
+                        s.dialog,
+                        s.notice.as_ref().map(|n| &n.message),
+                        s.build.error,
+                        s.chat.error
+                    )
+                });
+            }
+            d.finish(result)
+        })
+        .detach();
+    }
+    async fn exercise(d: &mut Driver<'_, Self>) -> Result<()> {
+        let root = sandbox()?.join("projects/sample");
+        let main = root.join("main.tex");
+        let skeleton = fs::read_to_string(&main)?;
+        ensure!(
+            skeleton == project::REGISTRY.templates[0].skeleton(),
+            "Project skeleton"
+        );
+        let original = include_str!("../../tests/fixtures/paper-standard/main.tex");
+        d.until("initial Tectonic run", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.build.error.is_none() && !s.preview.data.is_empty())?,
+            "Missing initial PDF"
+        );
+        ensure!(root.join("main.synctex.gz").is_file(), "Missing SyncTeX");
+        d.frame().await?;
+        d.change(|s, w, cx| s.replace(0..skeleton.len(), original.into(), Some(0..0), w, cx))?;
+        d.key("cmd-enter").await?;
+        d.until("recompile full paper", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.build.error.is_none() && !s.preview.data.is_empty())?,
+            "Full example PDF"
+        );
+        d.frame().await?;
+        d.change(|s, w, cx| {
+            s.settings.theme = "Light".into();
+            s.p(w).apply(w, cx);
+            s.restyle(w, cx);
+        })?;
+        d.frame().await?;
+        Self::check_panel_inset(d)?;
+        d.shot("workspace")?;
+        d.click(100., 73.).await?;
+        ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
+        d.click(42., 72.).await?;
+        d.click(70., 205.).await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().is_some_and(|t| t.kind == Kind::Bib))?,
+            "BibTeX tab"
+        );
+        d.key("cmd-p").await?;
+        ensure!(
+            d.read(|s, _| s.dialog == Some(Dialog::Search))?,
+            "File search"
+        );
+        d.type_text("main.tex").await?;
+        d.key("enter").await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().is_some_and(|t| t.rel == "main.tex"))?,
+            "Open main.tex via quick search"
+        );
+        fs::create_dir(root.join("sources"))?;
+        d.change(|s, _, cx| {
+            s.load_files(cx);
+            cx.notify()
+        })?;
+        d.frame().await?;
+        d.drag((79., 246.), (67., 132.)).await?;
+        ensure!(
+            root.join("sources/references.bib").is_file()
+                && d.read(|s, _| s.tabs.iter().any(|t| t.rel == "sources/references.bib"))?,
+            "Move open file into folder"
+        );
+        d.drag((95., 169.), (93., 410.)).await?;
+        ensure!(
+            root.join("references.bib").is_file()
+                && d.read(|s, _| s.tabs.iter().any(|t| t.rel == "references.bib"))?,
+            "Move back to root"
+        );
+        fs::remove_dir(root.join("sources"))?;
+        d.change(|s, _, cx| {
+            s.load_files(cx);
+            cx.notify()
+        })?;
+        d.frame().await?;
+        eprintln!("✓ sidebar drag to folder and back, retaining open tab");
+        d.click(415., 285.).await?;
+        d.type_text("xyz").await?;
+        ensure!(
+            d.read(|s, _| s
+                .active_tab()
+                .is_some_and(|t| t.dirty && t.syntax.text.contains("xyz")))?,
+            "Text editor input"
+        );
+        d.key("cmd-s").await?;
+        ensure!(
+            fs::read_to_string(&main)?.contains("xyz"),
+            "Save changes via keyboard"
+        );
+        d.key("cmd-z").await?;
+        d.key("cmd-s").await?;
+        ensure!(fs::read_to_string(&main)? == original, "Undo editor input");
+        d.key("cmd-f").await?;
+        d.type_text("abstract").await?;
+        ensure!(
+            d.read(|s, cx| s.find.visible
+                && s.active_editor()
+                    .is_some_and(|e| e.read(cx).selected_range().len() == 8))?,
+            "Editor find"
+        );
+        d.shot("find")?;
+        d.key("escape").await?;
+        eprintln!("✓ compile → files → search → edit/save/undo → find");
+        d.drag((353., 459.), (459., 459.)).await?;
+        ensure!(
+            d.read(|s, cx| s.find.selection.is_some()
+                && s.selected_text(cx)
+                    .is_some_and(|(label, _)| label.starts_with("@main.tex")))?,
+            "Mouse selection toolbar"
+        );
+        d.shot("selection")?;
+        d.click(506., 492.).await?;
+        d.type_text("shorten").await?;
+        ensure!(
+            d.read(|s, cx| value(&s.selection_input, cx) == "shorten")?,
+            "Selection prompt input"
+        );
+        d.key("escape").await?;
+        ensure!(
+            d.read(|s, cx| s.find.selection.is_none() && value(&s.selection_input, cx).is_empty())?,
+            "Selection dismissal"
+        );
+        d.drag((1043., 286.), (1110., 286.)).await?;
+        let (pos, label, source) = d
+            .read(|s, _| s.preview.toolbar_anchor())?
+            .context("PDF text selection")?;
+        ensure!(
+            label.contains("main.tex") && source.is_some(),
+            "Resolve selected PDF text to source, got {label}"
+        );
+        d.shot("reader-selection")?;
+        d.click(f32::from(pos.x).min(1104.) + 55., f32::from(pos.y) + 105.)
+            .await?;
+        ensure!(
+            d.read(|s, cx| s.preview.toolbar_anchor().is_none()
+                && s.active_editor()
+                    .is_some_and(|e| e.read(cx).cursor_position().line > 0))?,
+            "Navigate selected PDF text to editor"
+        );
+        eprintln!("✓ Text and PDF selection → inline prompt → return to TeX source");
+
+        d.key("cmd-=").await?;
+        ensure!(
+            d.read(|s, _| s.settings.app_zoom == 1.1)?,
+            "Zoom application"
+        );
+        d.motion(475., 250., None).await?;
+        d.key("cmd-0").await?;
+        ensure!(
+            d.read(|s, _| s.settings.app_zoom == 1.)?,
+            "Reset application zoom"
+        );
+        d.motion(1150., 150., None).await?;
+        d.key("cmd-=").await?;
+        ensure!(
+            d.read(|s, _| s.settings.app_zoom == 1.1)?,
+            "Hovering PDF should not steal editor shortcuts"
+        );
+        d.key("cmd-0").await?;
+        d.click(1150., 150.).await?;
+        d.key("cmd-=").await?;
+        ensure!(
+            d.read(|s, _| matches!(s.preview.zoom, preview::Zoom::Percent(_)))?,
+            "Zoom PDF"
+        );
+        d.key("cmd-0").await?;
+        ensure!(
+            d.read(|s, _| matches!(s.preview.zoom, preview::Zoom::Percent(1.)))?,
+            "100% PDF reset"
+        );
+        d.key("cmd-x").await?;
+        ensure!(d.read(|s, _| s.preview.capture)?, "Capture mode");
+        d.drag((1060., 140.), (1250., 225.)).await?;
+        d.until("captured PDF image", |s, _| s.chat.pins.len() == 1)
+            .await?;
+        d.shot("capture")?;
+        d.key("escape").await?;
+        d.change(|s, _, cx| {
+            s.chat.pins.clear();
+            s.chat.mode = ChatMode::Minimal;
+            cx.notify();
+        })?;
+        d.frame().await?;
+        d.change(|s, w, cx| {
+            s.settings.theme = "Dark".into();
+            s.preview.scroll.set_offset(Point::default());
+            s.p(w).apply(w, cx);
+            s.restyle(w, cx);
+        })?;
+        d.frame().await?;
+        Self::check_panel_inset(d)?;
+        d.click(895., 42.).await?;
+        ensure!(d.read(|s, _| s.panel == Panel::Info)?, "Tools");
+        Self::check_chat_border(d)?;
+        for (x, tab) in [
+            (1012., Panel::Info),
+            (1160., Panel::Version),
+            (1310., Panel::Log),
+        ] {
+            d.click(x, 41.).await?;
+            ensure!(d.read(|s, _| s.panel == tab)?, "Switch tools tab");
+            let sample = d.cx.update(|w, _| w.render_to_image())??;
+            let pixel = sample.get_pixel(sample.width() * 83 / 100, sample.height() * 89 / 100);
+            ensure!(
+                pixel.0[..3].iter().all(|c| *c < 60),
+                "Tools should follow the dark theme"
+            );
+        }
+        d.click(895., 42.).await?;
+        ensure!(d.read(|s, _| s.panel == Panel::Pdf)?, "Return to PDF");
+        let (scale, sample) =
+            d.cx.update(|w, _| (w.scale_factor(), w.render_to_image()))?;
+        let sample = sample?;
+        let at = |x: f32, y: f32| {
+            sample.get_pixel((x * scale).round() as u32, (y * scale).round() as u32)
+        };
+        // Sample the toolbar, Recompile button and margin above the first page.
+        for (x, y) in [(1080., 40.), (994., 30.), (1160., 78.)] {
+            ensure!(
+                at(x, y).0[..3].iter().all(|c| *c < 70),
+                "Light PDF panel control or margin at {x},{y}"
+            );
+        }
+        ensure!(
+            at(1160., 115.).0[..3].iter().all(|c| *c > 240),
+            "Dark theme should preserve white PDF paper"
+        );
+        d.shot("dark-preview")?;
+        d.click(1359., 40.).await?;
+        ensure!(
+            d.read(|s, _| s.history_popover())?,
+            "History must keep the PDF visible"
+        );
+        d.shot("dark-history")?;
+        let sample = d.cx.update(|w, _| w.render_to_image())??;
+        let pixel = sample.get_pixel(sample.width() * 93 / 100, sample.height() * 9 / 100);
+        ensure!(
+            pixel.0[..3].iter().all(|c| *c < 60),
+            "History popover inherited PDF colors"
+        );
+        d.click(1359., 40.).await?;
+        ensure!(d.read(|s, _| s.menu.is_none())?, "Toggle PDF history off");
+        d.click(1359., 40.).await?;
+        d.down(1098., 115., MouseButton::Right, 1).await?;
+        d.up(1098., 115., MouseButton::Right, 1)?;
+        d.frame().await?;
+        ensure!(
+            d.read(|s, _| matches!(s.menu, Some((Popup::Version(_), _))))?,
+            "Version context menu"
+        );
+        d.key("escape").await?;
+        ensure!(
+            d.read(|s, _| s.menu.is_none() && s.panel == Panel::Pdf)?,
+            "Close version context menu"
+        );
+        eprintln!("✓ dark panels and PDF toolbar, white PDF paper, version context menu");
+        d.change(|s, w, cx| {
+            s.settings.theme = "Light".into();
+            s.p(w).apply(w, cx);
+            s.restyle(w, cx);
+        })?;
+        d.frame().await?;
+        d.click(72., 867.).await?;
+        d.until("Open a native Settings window", |s, cx| {
+            s.dialog.is_none() && settings::current(cx).is_some() && cx.windows().len() == 2
+        })
+        .await?;
+        let (handle, view) = d.read(|_, cx| settings::current(cx))?.unwrap();
+        ensure!(
+            handle != d.cx.window_handle(),
+            "Settings must use a separate window"
+        );
+        let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
+        let mut prefs = Driver::new(view, &mut settings_cx);
+        prefs.frame().await?;
+        prefs.shot("settings-window")?;
+        d.shot("settings-parent")?;
+        let sample = d.cx.update(|w, _| w.render_to_image())??;
+        let paper = sample.get_pixel(sample.width() * 84 / 100, sample.height() * 14 / 100);
+        ensure!(
+            paper.0[..3].iter().all(|v| *v > 248),
+            "Opening Settings dimmed the parent PDF"
+        );
+        d.key("cmd-,").await?;
+        ensure!(
+            d.read(|s, cx| s.dialog.is_none()
+                && cx.windows().len() == 2
+                && settings::current(cx).is_some_and(|(h, _)| h == handle))?,
+            "Repeated Settings must reuse the window"
+        );
+        for size in [17, 14] {
+            prefs.click(918., 230.).await?;
+            prefs.key("cmd-a").await?;
+            prefs.type_text(&size.to_string()).await?;
+            prefs.key("enter").await?;
+            d.until("Live font size change in editor", |s, _| {
+                s.settings.font_size == size
+            })
+            .await?;
+        }
+        prefs.click(76., 65.).await?;
+        ensure!(
+            prefs.read(|v, _| v.prefs.tab == 1)?,
+            "PDF Viewer settings tab"
+        );
+        prefs.click(950., 86.).await?;
+        d.until("PDF dark mode in project", |s, _| s.settings.invert_pdf)
+            .await?;
+        prefs.click(950., 86.).await?;
+        d.until("PDF light mode in project", |s, _| !s.settings.invert_pdf)
+            .await?;
+        d.click(106., 70.).await?;
+        ensure!(
+            d.read(|s, cx| s.side == Side::Chats
+                && s.dialog.is_none()
+                && settings::current(cx).is_some())?,
+            "Project is interactive while Settings is open"
+        );
+        d.click(42., 70.).await?;
+        prefs.dispatch_key("cmd-w")?;
+        d.until("Close only Settings", |s, cx| {
+            s.dialog.is_none() && settings::current(cx).is_none() && cx.windows().len() == 1
+        })
+        .await?;
+        d.key("cmd-,").await?;
+        d.until("Reopen Settings via shortcut", |_, cx| {
+            settings::current(cx).is_some()
+        })
+        .await?;
+        let (handle, view) = d.read(|_, cx| settings::current(cx))?.unwrap();
+        let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
+        let mut prefs = Driver::new(view, &mut settings_cx);
+        prefs.frame().await?;
+        ensure!(
+            prefs.read(|v, _| v.prefs.tab == 1)?,
+            "Keep selected settings tab"
+        );
+        prefs.dispatch_key("escape")?;
+        d.until("Dismiss native Settings", |_, cx| {
+            settings::current(cx).is_none()
+        })
+        .await?;
+        eprintln!(
+            "✓ native Settings window → live preferences → interactive project → reuse and close"
+        );
+        d.drag((281., 375.), (310., 375.)).await?;
+        ensure!(
+            d.read(|s, _| (s.sidebar_width - 309.).abs() < 2.)?,
+            "Move splitter"
+        );
+        d.down(310., 375., MouseButton::Left, 2).await?;
+        d.up(310., 375., MouseButton::Left, 2)?;
+        d.frame().await?;
+        ensure!(d.read(|s, _| s.sidebar_width == 280.)?, "Reset splitter");
+        eprintln!("✓ zoom → PDF capture → tools/settings → resizing");
+        Self::exercise_files(d).await?;
+
+        d.click(427., 794.).await?;
+        d.type_text("update document").await?;
+        ensure!(
+            d.read(|s, cx| s.chat.draft(cx) == "update document")?,
+            "Composer input"
+        );
+        d.key("enter").await?;
+        for command in [false, true] {
+            d.until("tool prompt", |s, _| {
+                s.chat.question.is_some() || !s.chat.busy()
+            })
+            .await?;
+            ensure!(
+                d.read(|s, _| s
+                    .chat
+                    .question
+                    .as_ref()
+                    .is_some_and(|q| (q.kind == crate::agent::QuestionKind::Shell) == command))?,
+                "Missing prompt"
+            );
+            d.until("question layout", |s, _| !s.chat.animating())
+                .await?;
+            d.frame().await?;
+            d.shot(if command { "command" } else { "question" })?;
+            let answer = d.read(|s, _| s.chat.layout.answer.get())?;
+            d.click(answer.x.into(), answer.y.into()).await?;
+            ensure!(
+                d.read(|s, _| s
+                    .chat
+                    .question
+                    .as_ref()
+                    .is_none_or(|q| (q.kind == crate::agent::QuestionKind::Shell) != command))?,
+                "Answer button"
+            );
+        }
+        d.until("agent completion", |s, _| !s.chat.busy()).await?;
+        ensure!(
+            d.read(|s, _| s.chat.error.is_empty()
+                && s.chat.review.files.len() == 2
+                && s.chat.current.tokens == 28
+                && s.build
+                    .report
+                    .as_ref()
+                    .is_some_and(|r| r.artifact.is_some())
+                && s.chat
+                    .current
+                    .messages
+                    .iter()
+                    .any(|m| m.text.starts_with("Compile  ")))?,
+            "End of assistant turn"
+        );
+        ensure!(
+            fs::read_to_string(&main)?.contains("\\title{Prism}"),
+            "Assistant changed title"
+        );
+        d.shot("answer")?;
+        Self::exercise_composer(d).await?;
+        ensure!(
+            d.read(|s, _| s.chat.mode == ChatMode::Minimal
+                && s.active_tab().is_some_and(|t| t.merge.is_some()))?,
+            "Inline review visible, chat collapsed"
+        );
+        d.shot("review")?;
+        d.key("cmd-n").await?;
+        ensure!(fs::read_to_string(&main)? == original, "Undo applied title");
+        d.key("cmd-n").await?;
+        ensure!(!root.join("note.txt").exists(), "Undo created note");
+        d.until("final successful compile", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.chat.review.is_empty()
+                && s.build.error.is_none()
+                && s.chat.sessions.len() == 1)?,
+            "Review resolved and chat saved"
+        );
+        d.change(|s, w, cx| {
+            let edit = crate::review::Proposal {
+                path: "main.tex".into(),
+                tool: "Edit".into(),
+                before: Some(original.into()),
+                after: original
+                    .replace("Title", "Revised title")
+                    .replace("Introduction", "Motivation"),
+            };
+            s.chat.review.apply(&s.root, edit)?;
+            s.refresh_project(w, cx);
+            s.open_tab("main.tex".into(), w, cx);
+            Ok::<_, anyhow::Error>(())
+        })??;
+        d.frame().await?;
+        // Start from the first change regardless of the restored cursor position.
+        d.click(407., 85.).await?;
+        d.click(857., 100.).await?;
+        ensure!(
+            d.read(|s, cx| s
+                .active_editor()
+                .is_some_and(|e| e.read(cx).cursor_position().line == 22))?,
+            "Navigate to the second proposed change"
+        );
+        d.click(910., 100.).await?;
+        ensure!(
+            fs::read_to_string(&main)? == original.replace("Title", "Revised title"),
+            "Reject individual change"
+        );
+        d.click(888., 100.).await?;
+        ensure!(
+            d.read(|s, _| s.chat.review.is_empty())?
+                && fs::read_to_string(&main)? == original.replace("Title", "Revised title"),
+            "Keep individual change"
+        );
+        eprintln!("✓ Rust agent → permission prompts → tool edits → undo → session history");
+        Self::exercise_document_tools(d, &root).await?;
+        let other = sandbox()?.join("projects/second");
+        fs::create_dir(&other)?;
+        fs::write(other.join("a.bib"), "before")?;
+        fs::write(other.join("b.bib"), "alternate")?;
+        d.change(|s, _, cx| {
+            crate::open(s.store.clone(), Some((other.clone(), None)), cx);
+            crate::open(s.store.clone(), Some((other.join("b.bib"), None)), cx);
+        })?;
+        d.until("open new window", |_, cx| {
+            cx.global::<crate::OpenProjects>()
+                .ready
+                .contains_key(&other)
+        })
+        .await?;
+        let second = d
+            .read(|_, cx| cx.global::<crate::OpenProjects>().ready[&other].1.upgrade())?
+            .context("Second project closed early")?;
+        d.frame().await?;
+        ensure!(
+            d.read(|_, cx| second
+                .read(cx)
+                .active_tab()
+                .is_some_and(|t| t.rel == "b.bib")
+                && cx.global::<crate::OpenProjects>().ready.len() == 2
+                && cx.windows().len() == 2)?,
+            "Opening an additional file should reuse the same project window"
+        );
+        d.change(|s, w, cx| {
+            s.settings.provider = crate::storage::Provider::ChatGPT;
+            s.settings.chatgpt_account = Some("old@prism.test".into());
+            s.settings.chatgpt_model = "old-model".into();
+            s.settings.chatgpt_seen = true;
+            s.save_settings(cx);
+            s.open_settings(Some(3), w, cx);
+        })?;
+        d.until("Open Integrations", |_, cx| settings::current(cx).is_some())
+            .await?;
+        let (handle, view) = d.read(|_, cx| settings::current(cx))?.unwrap();
+        let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
+        let mut prefs = Driver::new(view, &mut settings_cx);
+        prefs.change(|s, _, cx| {
+            s.prefs.status.clear();
+            s.prefs.busy = true;
+            cx.notify()
+        })?;
+        prefs.frame().await?;
+        ensure!(
+            d.read(|_, cx| second.read(cx).settings.chatgpt_account.is_some())?,
+            "Second window sync before sign out"
+        );
+        prefs.shot("legacy-login")?;
+        prefs.click(915., 282.).await?;
+        prefs
+            .until("local logout when Keychain has no record", |s, _| {
+                s.settings.chatgpt_account.is_none() && !s.prefs.busy
+            })
+            .await?;
+        ensure!(
+            d.read(|_, cx| second.read(cx).settings.chatgpt_account.is_none())?,
+            "Sign out in second window"
+        );
+        d.change(|_, _, cx| {
+            second.update(cx, |s, cx| {
+                s.settings.sidebar = 0.2;
+                s.save_settings(cx)
+            })
+        })?;
+        d.frame().await?;
+        eprintln!("✓ Open With reuses the existing project → sign out in both windows → resize");
+        ensure!(
+            d.read(|s, _| {
+                let stored = s.store.get::<Settings>("preferences");
+                stored.provider == crate::storage::Provider::ChatGPT
+                    && stored.chatgpt_account.is_none()
+                    && stored.chatgpt_model.is_empty()
+            })? && prefs.read(|s, _| s.prefs.status.contains("Signed out"))?,
+            "Logout persisted without switching to API"
+        );
+        prefs.change(|s, w, cx| {
+            s.prefs.status.clear();
+            s.settings.models.clear();
+            set_input(&s.prefs.base, s.settings.base_url.clone(), w, cx);
+            set_input(&s.prefs.model, "", w, cx);
+            cx.notify();
+        })?;
+        prefs.frame().await?;
+        prefs.click(916., 536.).await?;
+        prefs
+            .until("API model list", |s, cx| {
+                !s.prefs.busy && s.api_choices(cx).len() == 2 && s.settings.models.is_empty()
+            })
+            .await?;
+        ensure!(
+            prefs.read(|s, cx| value(&s.prefs.model, cx) == "fixture"
+                && s.settings.provider == crate::storage::Provider::ChatGPT)?,
+            "Fetching must not switch billing"
+        );
+        prefs.shot("api-models")?;
+        eprintln!(
+            "✓ local sign out with legacy profile → API catalog → no automatic billing fallback"
+        );
+        prefs.dispatch_key("cmd-w")?;
+        d.until("Close integrations", |_, cx| {
+            settings::current(cx).is_none()
+        })
+        .await?;
+        let picture = root.join("example.png");
+        image::RgbaImage::from_fn(300, 210, |x, y| image::Rgba([x as u8, y as u8, 128, 255]))
+            .save(&picture)?;
+        d.change(|s, w, cx| {
+            s.load_files(cx);
+            s.open_tab("example.png".into(), w, cx);
+        })?;
+        d.frame().await?;
+        d.click(465., 200.).await?;
+        d.key("cmd-=").await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().image_zoom == 1.25 && s.settings.app_zoom == 1.)?,
+            "Local image zoom"
+        );
+        d.key("cmd-0").await?;
+        let crop_button = if pictures::EDITORS.is_empty() {
+            893.
+        } else {
+            861.
+        };
+        d.click(crop_button, 42.).await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().crop.is_some())?,
+            "Start image crop"
+        );
+        d.key("escape").await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().crop.is_none())?,
+            "Cancel image crop"
+        );
+        d.click(crop_button, 42.).await?;
+        d.drag((420., 158.), (700., 330.)).await?;
+        d.drag((550., 250.), (570., 270.)).await?;
+        d.drag((720., 350.), (762., 368.)).await?;
+        d.shot("crop")?;
+        let rect = d.read(|s, _| s.active_tab().unwrap().crop.unwrap())?;
+        ensure!(
+            rect.w > 149. && rect.w < 158. && rect.h > 86. && rect.h < 95.,
+            "Resize image crop, got {rect:?}"
+        );
+        d.click(544., 395.).await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().crop.is_none())?,
+            "Apply image crop"
+        );
+        let (width, height) = image::image_dimensions(&picture)?;
+        ensure!(
+            (150..=159).contains(&width) && (87..=96).contains(&height),
+            "New image dimensions {width}×{height}"
+        );
+        eprintln!("✓ Image toolbar → zoom → cancel → move → resize → apply crop");
+        Ok(())
+    }
+
+    fn check_panel_inset(d: &mut Driver<'_, Self>) -> Result<()> {
+        let (sidebar, editor) = d.read(|s, _| (s.sidebar_width, s.editor_width))?;
+        let (scale, image) =
+            d.cx.update(|w, _| (w.scale_factor(), w.render_to_image()))?;
+        let image = image?;
+        let device = |value: f32| (value * scale).round() as u32;
+        let split = device(sidebar + editor);
+        let panel = device(sidebar + editor + FRAME_GAP);
+        let y = device(2. * FRAME_GAP + 48. + 16.);
+        let gutter = image.get_pixel(split + device(FRAME_GAP / 2.), y);
+        let edge = image.get_pixel(panel + device(2.), y);
+        let next = image.get_pixel(panel + device(3.), y);
+        ensure!(
+            gutter != edge && edge == next,
+            "Right panel needs an 8 pt fill gutter and no perimeter stroke"
+        );
+        Ok(())
+    }
+}

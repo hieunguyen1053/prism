@@ -1,0 +1,802 @@
+use super::*;
+#[cfg(feature = "visual-tests")]
+mod exercise;
+
+pub(super) struct Tab {
+    pub rel: String,
+    pub kind: Kind,
+    pub editor: Option<Entity<EditorState>>,
+    pub syntax: latex::Syntax,
+    colors: Option<gpui_component::input::TextDecorationCollection>,
+    pub matches: Option<gpui_component::input::TextDecorationCollection>,
+    pub large: bool,
+    pub dirty: bool,
+    pub image: Option<Arc<Image>>,
+    pub inline: Option<Preview>,
+    pub document: Option<std::rc::Rc<std::cell::OnceCell<SharedString>>>,
+    pub image_zoom: f32,
+    pub crop: Option<pdf::Region>,
+    pub image_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    pub image_size: Option<(f32, f32)>,
+    pub crop_from: Option<pictures::CropDrag>,
+    pub saved: String,
+    pub merge: Option<merge::Merge>,
+    crlf: bool,
+}
+impl Tab {
+    pub(super) fn write(&mut self, root: &Path, force: bool) -> Result<()> {
+        if !self.dirty || !self.kind.is_text() {
+            return Ok(());
+        }
+        let dest = project::project_path(root, &self.rel)?;
+        let text = if self.crlf {
+            self.syntax.text.replace('\n', "\r\n")
+        } else {
+            self.syntax.text.clone()
+        };
+        if !force {
+            let existing = fs::read_to_string(&dest)
+                .with_context(|| format!("{} was moved or removed", self.rel))?;
+            ensure!(
+                existing == self.saved || existing == text,
+                "{} has changed on disk",
+                self.rel
+            );
+        }
+        project::atomic_write(&dest, text.as_bytes())?;
+        self.saved = text;
+        self.dirty = false;
+        Ok(())
+    }
+}
+impl Workspace {
+    pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
+        match project::scan(&self.root) {
+            Ok(files) => self.files = files,
+            Err(e) => self.error(e, cx),
+        }
+    }
+    pub(super) fn active_tab(&self) -> Option<&Tab> {
+        self.active.and_then(|i| self.tabs.get(i))
+    }
+    pub(super) fn active_editor(&self) -> Option<Entity<EditorState>> {
+        self.active_tab()?.editor.clone()
+    }
+    pub(super) fn record(&mut self, reason: &str, cx: &mut Context<Self>) {
+        let root = self.root.clone();
+        let reason = reason.to_string();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { history::snapshot(&root, &reason) })
+                .await;
+            let _ = this.update(cx, |v, cx| match result {
+                Err(e) => v.error(e, cx),
+                Ok(Some(_)) if v.panel == Panel::Version || v.history_popover() => {
+                    v.reload_history(cx)
+                }
+                _ => {}
+            });
+        })
+        .detach();
+    }
+    pub(super) fn open_tab(&mut self, rel: String, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.tabs.iter().position(|t| t.rel == rel) {
+            self.switch_tab(i, w, cx);
+            return;
+        }
+        let large = self.files.iter().any(|f| f.rel == rel && f.large());
+        match self.read_tab(rel, large, w, cx) {
+            Ok(tab) => {
+                self.tabs.push(tab);
+                self.switch_tab(self.tabs.len() - 1, w, cx)
+            }
+            Err(e) => self.error(e, cx),
+        }
+    }
+    pub(super) fn confirm_large(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.active {
+            match self.read_tab(self.tabs[i].rel.clone(), false, w, cx) {
+                Ok(tab) => {
+                    self.tabs[i] = tab;
+                    self.switch_tab(i, w, cx)
+                }
+                Err(e) => self.error(e, cx),
+            }
+        }
+    }
+    pub(super) fn recovery_key(&self, rel: &str) -> String {
+        format!("draft:{}:{}", self.root.display(), rel)
+    }
+    pub(super) fn read_tab(
+        &self,
+        rel: String,
+        large: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Tab> {
+        let path = project::project_path(&self.root, &rel)?;
+        ensure!(path.is_file(), "Missing file {rel}");
+        let kind = Kind::from_name(&rel).context("Unsupported file")?;
+        let mut image = None;
+        let mut editor = None;
+        let mut colors = None;
+        let mut inline = None;
+        let mut document = None;
+        let mut raw = String::new();
+        let mut crlf = false;
+        let mut syntax = latex::Syntax::new(kind, String::new());
+        let mut dirty = false;
+        if !large {
+            match kind {
+                Kind::Image => {
+                    let mut bytes = fs::read(&path)?;
+                    let format = match path
+                        .extension()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .as_str()
+                    {
+                        "svg" => ImageFormat::Svg,
+                        "bmp" => ImageFormat::Bmp,
+                        "tif" | "tiff" => {
+                            bytes = crate::reader::png(&bytes)?;
+                            ImageFormat::Png
+                        }
+                        "webp" => ImageFormat::Webp,
+                        "jpg" | "jpeg" => ImageFormat::Jpeg,
+                        "gif" => ImageFormat::Gif,
+                        _ => ImageFormat::Png,
+                    };
+                    image = Some(Arc::new(Image::from_bytes(format, bytes)));
+                }
+                Kind::Document => {
+                    let content = std::rc::Rc::new(std::cell::OnceCell::new());
+                    document = Some(content.clone());
+                    cx.spawn(async move |this, cx| {
+                        let result = cx.background_spawn(async move {
+                            use crate::reader::{self, Document};
+                            let doc = Document::parse(&path, reader::bytes(&path)?)?;
+                            let Document::Markdown(mut text) = doc else {
+                                anyhow::bail!("File content does not match this document format");
+                            };
+                            if text.len() > reader::MAX_RESULT {
+                                text.truncate(text.floor_char_boundary(reader::MAX_RESULT));
+                                text.push_str("\n\n*Preview truncated. Use Read with offset and limit to continue.*");
+                            }
+                            Ok::<_,anyhow::Error>(text)
+                        }).await;
+                        let _ = content.set(result.unwrap_or_else(|e| format!("Preview unavailable. {e}")).into());
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    }).detach();
+                }
+                Kind::Pdf => {
+                    let mut preview = Preview::new(w, cx);
+                    preview.load(fs::read(&path)?, rel.clone(), SyncMap::default(), w, cx)?;
+                    inline = Some(preview);
+                }
+                _ => {
+                    raw = project::read(&self.root, &rel)?;
+                    crlf = raw.contains("\r\n");
+                    let mut text = raw.replace("\r\n", "\n");
+                    if let Some((prior, draft)) = self
+                        .store
+                        .get::<Option<(String, String)>>(&self.recovery_key(&rel))
+                        && draft != text
+                    {
+                        // Keep the original disk base. When an external edit caused
+                        // the failed save, restoring the draft must still conflict.
+                        raw = prior;
+                        crlf = raw.contains("\r\n");
+                        text = draft;
+                        dirty = true;
+                    }
+                    syntax.update(text.clone());
+                    let decorations = syntax.decorations(self.p(w).dark);
+                    let wrap = !self.settings.nowrap;
+                    let e = cx.new(|cx| {
+                        EditorState::new(w, cx)
+                            .line_number(true)
+                            .soft_wrap(wrap)
+                            .scroll_beyond_last_line(Some(10))
+                            .searchable(false)
+                            .default_value(text)
+                    });
+                    colors = Some(
+                        e.update(cx, |s, cx| s.create_decorations_collection(decorations, cx)),
+                    );
+                    cx.subscribe_in(&e, w, |s, editor, ev: &InputEvent, w, cx| match ev {
+                        InputEvent::Change => s.changed(editor, w, cx),
+                        InputEvent::Blur if s.dialog.is_none() => s.delayed_save(cx),
+                        _ => {}
+                    })
+                    .detach();
+                    cx.observe(&e, |s, editor, cx| {
+                        if s.active_tab().is_some_and(|t| {
+                            t.editor.as_ref() == Some(&editor) && t.merge.is_some()
+                        }) {
+                            cx.notify();
+                        }
+                    })
+                    .detach();
+                    editor = Some(e);
+                }
+            }
+        }
+        let image_size = image
+            .as_ref()
+            .and_then(|i| {
+                image::ImageReader::new(std::io::Cursor::new(i.bytes()))
+                    .with_guessed_format()
+                    .ok()?
+                    .into_dimensions()
+                    .ok()
+            })
+            .map(|(w, h)| (w as f32, h as f32));
+        Ok(Tab {
+            merge: None,
+            colors,
+            matches: None,
+            image_size,
+            image_bounds: Default::default(),
+            crop_from: None,
+            rel,
+            kind,
+            large,
+            dirty,
+            image,
+            editor,
+            inline,
+            document,
+            syntax,
+            saved: raw,
+            crlf,
+            image_zoom: 1.,
+            crop: None,
+        })
+    }
+    pub(super) fn switch_tab(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        self.reset_find(cx);
+        self.active = Some(i);
+        self.find.selection = None;
+        self.find.hover = None;
+        if self.chat.mode == ChatMode::Maximum {
+            self.chat.mode = ChatMode::Minimal;
+        }
+        let rel = &self.tabs[i].rel;
+        for dir in Path::new(rel).ancestors().skip(1) {
+            self.open_dirs.insert(dir.to_string_lossy().into());
+        }
+        if let Some(editor) = self.active_editor() {
+            editor.update(cx, |e, cx| e.focus(w, cx))
+        } else {
+            self.focus.focus(w, cx)
+        }
+        if self.tabs[i].kind == Kind::Tex && !self.build.root.is_empty() {
+            let root = project::tex_root(&self.root, &self.files, rel);
+            if root.as_ref() != Some(&self.build.root) {
+                self.start_preview(w, cx)
+            }
+        }
+        cx.notify()
+    }
+    pub(super) fn close_tab(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        if let Err(e) = self.save(i, cx) {
+            self.error(e, cx);
+            return;
+        }
+        self.remove_tab(i, w, cx)
+    }
+    pub(super) fn remove_tab(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let mut t = self.tabs.remove(i);
+        if let Some(ref mut preview) = t.inline {
+            preview.clear(w, cx)
+        }
+        if let Some(img) = t.image {
+            img.remove_asset(cx);
+        }
+        self.active = match self.active {
+            Some(_) if self.tabs.is_empty() => None,
+            Some(a) if a > i => Some(a - 1),
+            Some(a) => Some(a.min(self.tabs.len() - 1)),
+            _ => None,
+        };
+        if let Some(next) = self.active {
+            self.switch_tab(next, w, cx)
+        } else {
+            self.focus.focus(w, cx);
+            cx.notify()
+        }
+    }
+    pub(super) fn restyle(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let p = self.p(w);
+        for t in &self.tabs {
+            if let Some(editor) = &t.editor {
+                editor.update(cx, |s, cx| {
+                    s.set_soft_wrap(!self.settings.nowrap, w, cx);
+                });
+                if let Some(colors) = &t.colors {
+                    colors.set(t.syntax.decorations(p.dark), cx)
+                }
+            }
+        }
+        cx.notify()
+    }
+    pub(super) fn changed(
+        &mut self,
+        editor: &Entity<EditorState>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dark = self.p(w).dark;
+        let Some(t) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.editor.as_ref() == Some(editor))
+        else {
+            return;
+        };
+        let text = editor.read(cx).value().to_string();
+        if t.syntax.text == text {
+            return;
+        }
+        t.dirty = if t.crlf {
+            t.saved.replace("\r\n", "\n") != text
+        } else {
+            t.saved != text
+        };
+        t.syntax.update(text);
+        let dec = t.syntax.decorations(dark);
+        if let Some(colors) = &t.colors {
+            colors.set(dec, cx)
+        }
+        let builds = matches!(t.kind, Kind::Tex | Kind::Style | Kind::Bib);
+        if !t.dirty {
+            let rel = t.rel.clone();
+            let _ = self.store.set(&self.recovery_key(&rel), &());
+        }
+        if self.find.visible {
+            self.mark_matches(cx);
+        }
+        self.delayed_save(cx);
+        if self.panel == Panel::Info {
+            self.update_metrics();
+        }
+        if builds && self.settings.realtime {
+            self.build.auto_seq += 1;
+            let seq = self.build.auto_seq;
+            cx.spawn_in(w, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                let _ = this.update_in(cx, |v, w, cx| {
+                    if v.build.auto_seq == seq && v.settings.realtime {
+                        v.compile(false, w, cx)
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify()
+    }
+    fn delayed_save(&mut self, cx: &mut Context<Self>) {
+        self.save_seq += 1;
+        let seq = self.save_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.save_seq == seq
+                    && let Err(e) = s.save_all(cx)
+                {
+                    s.error(e, cx)
+                }
+            });
+        })
+        .detach();
+    }
+    fn save(&mut self, i: usize, cx: &mut Context<Self>) -> Result<()> {
+        if !self.tabs[i].dirty {
+            return Ok(());
+        }
+        if let Err(e) = self.tabs[i].write(&self.root, false) {
+            let t = &self.tabs[i];
+            let rel = t.rel.clone();
+            let _ = self
+                .store
+                .set(&self.recovery_key(&rel), &(&t.saved, &t.syntax.text));
+            if self.dialog.is_none() {
+                self.dialog = Some(Dialog::Conflict(rel));
+            }
+            cx.notify();
+            return Err(e);
+        }
+        self.store.set(&self.recovery_key(&self.tabs[i].rel), &())?;
+        cx.notify();
+        Ok(())
+    }
+    pub(super) fn save_all(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        for i in 0..self.tabs.len() {
+            self.save(i, cx)?;
+        }
+        Ok(())
+    }
+    pub(super) fn archive_draft(&self, t: &Tab) -> Result<()> {
+        let recovery = self.store.home.join("Recovery").join(format!(
+            "{}-{}",
+            uuid::Uuid::new_v4(),
+            basename(&t.rel)
+        ));
+        project::atomic_write(&recovery, t.syntax.text.as_bytes())
+    }
+    pub(super) fn persist_on_quit(&mut self, cx: &mut Context<Self>) {
+        self.build.job = None;
+        for i in 0..self.tabs.len() {
+            if self.save(i, cx).is_err() {
+                let t = &self.tabs[i];
+                let _ = self.archive_draft(t);
+            }
+        }
+    }
+    pub(super) fn manual_save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.auto_format {
+            self.format(w, cx);
+        }
+        match self.save_all(cx) {
+            Ok(()) => self.record("[manual] Manual save", cx),
+            Err(e) => self.error(e, cx),
+        }
+    }
+    pub(super) fn watch_project(
+        &self,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Result<notify::FsEventWatcher> {
+        use notify::{RecursiveMode, Watcher};
+        let (sender, events) = async_channel::bounded(1);
+        let root = self.root.clone();
+        let mut watcher =
+            notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+                let relevant = result.is_ok_and(|event| {
+                    !event.kind.is_access()
+                        && event.paths.iter().any(|path| {
+                            path.strip_prefix(&root).is_ok_and(|rel| {
+                                rel.iter().all(|part| {
+                                    !part.to_string_lossy().starts_with('.')
+                                        && part != "node_modules"
+                                })
+                            })
+                        })
+                });
+                if relevant {
+                    let _ = sender.try_send(());
+                }
+            })?;
+        watcher.watch(&self.root, RecursiveMode::Recursive)?;
+        let root = self.root.clone();
+        cx.spawn_in(w, async move |this, cx| {
+            while events.recv().await.is_ok() {
+                // Coalesce the temporary file, rename, PDF and SyncTeX events of a build.
+                cx.background_executor()
+                    .timer(Duration::from_millis(170))
+                    .await;
+                let _ = events.try_recv();
+                let path = root.clone();
+                let result = cx
+                    .background_spawn(async move { project::scan(&path) })
+                    .await;
+                if this
+                    .update_in(cx, |s, w, cx| {
+                        if !s.quitting
+                            && let Ok(entries) = result
+                            && entries != s.files
+                        {
+                            s.update_files(entries, w, cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Ok(watcher)
+    }
+    pub(super) fn refresh_project(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        match project::scan(&self.root) {
+            Ok(entries) => self.update_files(entries, w, cx),
+            Err(e) => self.error(e, cx),
+        }
+    }
+    fn update_files(&mut self, entries: Vec<Entry>, w: &mut Window, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.files, entries);
+        let mut rebuild = false;
+        for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            if t.dirty || t.large || t.crop.is_some() {
+                continue;
+            }
+            let Some(entry) = self
+                .files
+                .iter()
+                .find(|f| f.rel == t.rel && f.kind == t.kind)
+            else {
+                continue;
+            };
+            if t.kind.is_text() {
+                // Our own autosave and the common disk case leave undo/selection intact.
+                if !project::read(&self.root, &t.rel).is_ok_and(|text| text != t.saved) {
+                    continue;
+                }
+            } else if old.iter().find(|f| f.rel == t.rel) == Some(entry) {
+                continue;
+            }
+            let caret = t.editor.as_ref().map(|e| {
+                (
+                    e.read(cx).cursor_position(),
+                    e.read(cx).scroll_offset(),
+                    e.focus_handle(cx).is_focused(w),
+                )
+            });
+            let Ok(mut tab) = self.read_tab(t.rel.clone(), entry.large(), w, cx) else {
+                continue;
+            };
+            if let (Some((position, scroll, focused)), Some(editor)) = (caret, &tab.editor) {
+                // A new review starts at its first edit, regardless of where
+                // the author was reading before the agent changed this file.
+                let review = self
+                    .chat
+                    .review
+                    .for_file(&t.rel)
+                    .filter(|_| t.merge.is_none());
+                let first = review.and_then(|proposal| {
+                    proposal.hunks().first().map(|h| h.line.saturating_sub(1))
+                });
+                editor.update(cx, |s, cx| {
+                    if let Some(line) = first {
+                        s.set_cursor_position(
+                            gpui_component::input::Position::new(line as u32, 0),
+                            w,
+                            cx,
+                        );
+                    } else {
+                        s.set_cursor_position(position, w, cx);
+                        s.set_scroll_offset(scroll, cx);
+                    }
+                    if focused {
+                        s.focus(w, cx)
+                    }
+                });
+            }
+            rebuild |= matches!(tab.kind, Kind::Tex | Kind::Style | Kind::Bib);
+            tab.image_zoom = t.image_zoom;
+            let mut previous = std::mem::replace(&mut self.tabs[i], tab);
+            if let Some(img) = previous.image.take() {
+                img.remove_asset(cx);
+            }
+            if let Some(pdf) = previous.inline.as_mut() {
+                pdf.clear(w, cx);
+            }
+            if self.active == Some(i) {
+                self.find.selection = None;
+                self.find.hover = None;
+                if self.find.visible {
+                    self.mark_matches(cx);
+                }
+            }
+        }
+        if self.panel == Panel::Info {
+            self.update_metrics();
+        }
+        if rebuild
+            && self.settings.realtime
+            && !self.chat.busy()
+            && self.chat.review.is_empty()
+            && self.build.job.is_none()
+            && !self.tabs.iter().any(|t| t.dirty)
+        {
+            self.compile(false, w, cx);
+        }
+        cx.notify()
+    }
+    pub(super) fn start_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let name = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");
+        if let Some(root) = project::tex_root(&self.root, &self.files, name) {
+            self.build.root = root.clone();
+            let pdf = Path::new(basename(&root))
+                .with_extension("pdf")
+                .to_string_lossy()
+                .into_owned();
+            if let Ok(path) = project::project_path(&self.root, &pdf)
+                && let Ok(data) = fs::read(&path)
+            {
+                let _ = self.preview.load(
+                    data,
+                    pdf,
+                    SyncMap::load(&self.root, &root).unwrap_or_default(),
+                    w,
+                    cx,
+                );
+            }
+            self.compile(false, w, cx);
+        }
+    }
+    pub(super) fn compile(&mut self, manual: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if let Err(e) = self.begin_build(manual, None, w, cx) {
+            self.error(e, cx);
+        }
+    }
+
+    pub(super) fn agent_build(
+        &mut self,
+        mode: crate::agent::BuildMode,
+        tx: crate::agent::BuildReply,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::agent::BuildMode;
+        let answer = match mode {
+            BuildMode::Compile => match self.begin_build(false, Some(tx.clone()), w, cx) {
+                Ok(()) => return,
+                Err(e) => Err(e),
+            },
+            BuildMode::Diagnostics => {
+                if self.build.job.is_some() {
+                    Err(anyhow::anyhow!("Compilation is still running"))
+                } else {
+                    Ok(self.build.report.clone())
+                }
+            }
+            BuildMode::Current => {
+                let active = self
+                    .active_tab()
+                    .map(|t| t.rel.as_str())
+                    .unwrap_or_default();
+                let tex = project::tex_root(&self.root, &self.files, active);
+                Ok(self.build.report.clone().filter(|r| {
+                    self.build.job.is_none()
+                        && !self.tabs.iter().any(|t| t.dirty)
+                        && tex.as_ref() == Some(&r.tex)
+                }))
+            }
+        };
+        let _ = tx.send(answer);
+    }
+
+    fn begin_build(
+        &mut self,
+        manual: bool,
+        reply: Option<crate::agent::BuildReply>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.build.auto_seq += 1;
+        if self.settings.auto_format && manual {
+            self.format(w, cx)
+        }
+        self.save_all(cx)?;
+        let active = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");
+        let root = project::tex_root(&self.root, &self.files, active)
+            .context("No LaTeX file found in this project")?;
+        if let Some(old) = self.build.agent_reply.take() {
+            let _ = old.send(Err(anyhow::anyhow!(
+                "Compilation superseded by a newer build"
+            )));
+        }
+        self.build.agent_reply = reply;
+        self.build.report = None;
+        self.build.elapsed = None;
+        let started = std::time::Instant::now();
+        self.tools.compare = None;
+        self.record("[compile] Pre-compile", cx);
+        self.build.seq += 1;
+        let seq = self.build.seq;
+        self.build.job = None;
+        self.build.error = None;
+        self.build.logs.clear();
+        self.build.root = root.clone();
+        let (job, rx) = compiler::Job::start(self.root.clone(), root);
+        self.build.job = Some(job);
+        cx.spawn_in(w, async move |this, cx| {
+            while let Ok(msg) = rx.recv().await {
+                let messages = std::iter::once(msg)
+                    .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+                    .collect::<Vec<_>>();
+                if this
+                    .update_in(cx, |v, w, cx| {
+                        if seq != v.build.seq {
+                            return false;
+                        }
+                        for msg in messages {
+                            match msg {
+                                compiler::Message::Line(line) => v.build.logs.push(line),
+                                compiler::Message::Done(result) => {
+                                    v.build.job = None;
+                                    let mut artifact = None;
+                                    let load = result.and_then(|output| {
+                                        v.build.root = output.tex;
+                                        v.build.elapsed = Some(output.elapsed);
+                                        v.preview.load(
+                                            output.data,
+                                            output.pdf.clone(),
+                                            output.map,
+                                            w,
+                                            cx,
+                                        )?;
+                                        artifact = Some(compiler::Artifact {
+                                            name: output.pdf,
+                                            stamp: output.stamp,
+                                            data: v.preview.data.clone(),
+                                        });
+                                        Ok(())
+                                    });
+                                    if let Err(e) = load {
+                                        v.build.error = Some(format!("{e:#}"));
+                                        v.build.logs.push(format!("Error: {e:#}"));
+                                        if manual {
+                                            v.error(e, cx);
+                                        }
+                                    } else {
+                                        v.load_files(cx);
+                                    }
+                                    v.build.report = Some(compiler::Report {
+                                        id: seq,
+                                        tex: v.build.root.clone(),
+                                        elapsed: v
+                                            .build
+                                            .elapsed
+                                            .unwrap_or_else(|| started.elapsed()),
+                                        issues: compiler::diagnostics(&v.build.logs),
+                                        artifact,
+                                    });
+                                    if let Some(tx) = v.build.agent_reply.take() {
+                                        let _ = tx.send(Ok(v.build.report.clone()));
+                                    }
+                                }
+                            }
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .ok()
+                    != Some(true)
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+        Ok(())
+    }
+    pub(super) fn interrupt_build(&mut self, cx: &mut Context<Self>) {
+        self.build.job = None;
+        self.build.seq += 1;
+        self.build.report = None;
+        if let Some(tx) = self.build.agent_reply.take() {
+            let _ = tx.send(Err(anyhow::anyhow!("Compilation cancelled")));
+        }
+        self.build.logs.push("Compilation cancelled".into());
+        cx.notify()
+    }
+    pub(super) fn jump(&mut self, rel: &str, line: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab(rel.to_string(), w, cx);
+        if self.active_tab().is_some_and(|t| t.rel == rel)
+            && let Some(e) = self.active_editor()
+        {
+            e.update(cx, |s, cx| {
+                s.set_cursor_position(
+                    gpui_component::input::Position::new(line.saturating_sub(1) as u32, 0),
+                    w,
+                    cx,
+                )
+            });
+        }
+    }
+}

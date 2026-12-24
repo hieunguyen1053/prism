@@ -1,0 +1,811 @@
+mod assistant;
+mod compose;
+mod dialog;
+mod documents;
+mod editor;
+#[cfg(feature = "visual-tests")]
+mod exercise;
+mod merge;
+mod pictures;
+mod preview;
+mod selection;
+pub(crate) mod settings;
+mod sidebar;
+mod tools;
+
+use crate::{
+    compiler, history, latex, pdf,
+    project::{self, Entry, Kind, basename},
+    storage::{Settings, Store},
+    synctex::SyncMap,
+    ui::*,
+};
+use anyhow::{Context as _, Result, ensure};
+use compose::{Chat, ChatMode};
+use documents::Tab;
+use editor::Find;
+use gpui::{prelude::*, *};
+use gpui_component::input::{
+    Editor, EditorState, GutterStyle, Input, InputEvent, InputState, Textarea, TextareaState,
+};
+use preview::Preview;
+use std::{
+    collections::HashSet,
+    fs,
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tools::Tools;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Side {
+    Files,
+    Chats,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Panel {
+    Pdf,
+    Info,
+    Version,
+    Log,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Resize {
+    Side,
+    Editor,
+    Outline,
+}
+#[derive(Clone, Debug, PartialEq)]
+enum Popup {
+    Add(String),
+    NewChat,
+    ImageZoom,
+    OpenEditor,
+    File(String),
+    Zoom(bool),
+    Model,
+    Editor,
+    Chat(usize),
+    History,
+    Version(String),
+}
+#[derive(Clone, Debug, PartialEq)]
+enum Dialog {
+    New(String, bool),
+    Rename(String),
+    Delete(String),
+    Search,
+    Debug,
+    Label(String),
+    Restore(String),
+    RenameChat(usize),
+    DeleteChat(usize),
+    Conflict(String),
+}
+#[derive(Default)]
+struct BuildState {
+    job: Option<compiler::Job>,
+    report: Option<compiler::Report>,
+    agent_reply: Option<crate::agent::BuildReply>,
+    seq: u64,
+    logs: Vec<String>,
+    error: Option<String>,
+    root: String,
+    elapsed: Option<Duration>,
+    auto_seq: u64,
+}
+struct Notice {
+    message: String,
+    error: bool,
+    id: u64,
+}
+pub struct Workspace {
+    root: PathBuf,
+    store: Store,
+    settings: Settings,
+    focus: FocusHandle,
+    image_focus: FocusHandle,
+    _shortcuts: Subscription,
+    files: Vec<Entry>,
+    _watcher: Option<notify::FsEventWatcher>,
+    tabs: Vec<Tab>,
+    active: Option<usize>,
+    build: BuildState,
+    preview: Preview,
+    panel: Panel,
+    tools: Tools,
+    side: Side,
+    open_dirs: HashSet<String>,
+    outline: bool,
+    outline_height: f32,
+    resize: Option<Resize>,
+    menu: Option<(Popup, Point<Pixels>)>,
+    dialog: Option<Dialog>,
+    entry: Entity<InputState>,
+    search: Entity<InputState>,
+    search_index: usize,
+    find: Find,
+    selection_input: Entity<InputState>,
+    chat: Chat,
+    settings_error: Option<String>,
+    notice: Option<Notice>,
+    next_notice: u64,
+    sidebar_width: f32,
+    editor_width: f32,
+    quitting: bool,
+    save_seq: u64,
+}
+fn input(placeholder: &str, w: &mut Window, cx: &mut App) -> Entity<InputState> {
+    cx.new(|cx| InputState::new(w, cx).placeholder(placeholder.to_owned()))
+}
+fn value(field: &Entity<InputState>, cx: &App) -> String {
+    field.read(cx).value().to_string()
+}
+fn set_input(field: &Entity<InputState>, s: impl Into<SharedString>, w: &mut Window, cx: &mut App) {
+    field.update(cx, |f, cx| f.set_value(s.into(), w, cx));
+}
+fn focus_input(field: &Entity<InputState>, w: &mut Window, cx: &mut App) {
+    field.update(cx, |f, cx| f.focus(w, cx));
+}
+
+impl Workspace {
+    pub(super) fn directory(&self) -> &Path {
+        &self.root
+    }
+    pub(super) fn open_request(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        if path.is_file()
+            && let Ok(rel) = path.strip_prefix(&self.root)
+        {
+            self.load_files(cx);
+            self.open_tab(rel.to_string_lossy().into_owned(), w, cx);
+        }
+    }
+    pub fn new(
+        path: PathBuf,
+        prompt: Option<String>,
+        store: Store,
+        mut settings: Settings,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        #[cfg(prism_native_gpui)]
+        w.set_content_zoom(settings.app_zoom, cx);
+        let path = path.canonicalize().unwrap_or(path);
+        let (root, requested) = if path.is_file() {
+            (
+                path.parent().unwrap().to_path_buf(),
+                path.file_name().map(|s| s.to_string_lossy().into_owned()),
+            )
+        } else {
+            (path, None)
+        };
+        let focus = cx.focus_handle();
+        focus.focus(w, cx);
+        w.set_window_title(&format!(
+            "{} - Prism",
+            root.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        let _ = store.remember(root.clone());
+        let entry = input("Name", w, cx);
+        let search = input("Search files...", w, cx);
+        cx.subscribe_in(&entry, w, |s, _, ev: &InputEvent, w, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                s.submit_dialog(w, cx)
+            }
+            cx.notify()
+        })
+        .detach();
+        cx.subscribe_in(&search, w, |s, _, ev: &InputEvent, w, cx| {
+            if matches!(ev, InputEvent::Change) {
+                s.search_index = 0;
+            }
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                s.submit_dialog(w, cx)
+            }
+            cx.notify()
+        })
+        .detach();
+        let selection_input = input("Enter prompt...", w, cx);
+        cx.subscribe_in(&selection_input, w, |s, _, e: &InputEvent, w, cx| {
+            if matches!(e, InputEvent::PressEnter { shift: false, .. }) {
+                s.send_selection(false, w, cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        crate::zotero::expire_session(&mut settings);
+        let settings_error = crate::auth::upgrade_account(&store, &mut settings)
+            .err()
+            .map(|e| format!("Could not restore ChatGPT. {e:#}"));
+        // GPUI dispatches bound actions before ordinary key listeners. Intercept only
+        // this window's shortcuts, while leaving normal editing and IME input intact.
+        let handle = w.window_handle();
+        let view = cx.weak_entity();
+        let shortcuts = cx.intercept_keystrokes(move |e, w, cx| {
+            if w.window_handle() == handle && e.input_preference != InputPreference::CharacterInput
+            {
+                let _ = view.update(cx, |s, cx| s.key(e, w, cx));
+            }
+        });
+        cx.observe_global_in::<settings::SettingsUpdate>(w, Self::sync_settings)
+            .detach();
+        let mut this = Self {
+            _shortcuts: shortcuts,
+            image_focus: cx.focus_handle(),
+            chat: Chat::new(&root, &store, prompt, w, cx),
+            preview: Preview::new(w, cx),
+            root,
+            store,
+            settings,
+            focus,
+            files: vec![],
+            _watcher: None,
+            tabs: vec![],
+            active: None,
+            build: BuildState::default(),
+            panel: Panel::Pdf,
+            tools: Tools::default(),
+            side: Side::Files,
+            open_dirs: HashSet::new(),
+            outline: true,
+            outline_height: 0.,
+            resize: None,
+            menu: None,
+            dialog: None,
+            entry,
+            search,
+            search_index: 0,
+            find: Find::new(w, cx),
+            selection_input,
+            settings_error,
+            notice: None,
+            next_notice: 0,
+            sidebar_width: 280.,
+            editor_width: split_width(pane_space(1400., 280.), 0.595),
+            quitting: false,
+            save_seq: 0,
+        };
+        #[cfg(feature = "visual-tests")]
+        if matches!(
+            scene().as_str(),
+            "dark" | "dark-tools" | "dark-drawer" | "dark-chat" | "history" | "log" | "search"
+        ) {
+            this.settings.theme = "Dark".into();
+            Palette::for_theme("Dark", w).apply(w, cx);
+        }
+        this._watcher = this.watch_project(w, cx).ok();
+        this.load_files(cx);
+        let first = requested.or_else(|| project::initial(&this.files));
+        if let Some(file) = first {
+            this.open_tab(file, w, cx);
+        }
+        this.record("[init] Project opened", cx);
+        this.start_preview(w, cx);
+        this.refresh_plan(w, cx);
+        if this.settings.provider == crate::storage::Provider::ChatGPT
+            && this.settings.chatgpt_account.is_some()
+            && !this.settings.chatgpt_seen
+        {
+            this.open_settings(Some(3), w, cx);
+        }
+        let entity = cx.weak_entity();
+        w.on_window_should_close(cx, move |w, cx| {
+            entity.update(cx, |v, cx| v.close(w, cx)).unwrap_or(true)
+        });
+        cx.on_app_quit(|v, cx| {
+            v.quitting = true;
+            v.persist_on_quit(cx);
+            async {}
+        })
+        .detach();
+        cx.observe_window_activation(w, |v, w, cx| {
+            if w.is_window_active() {
+                v.refresh_project(w, cx)
+            }
+        })
+        .detach();
+        cx.observe_window_appearance(w, |v, w, cx| {
+            Palette::for_theme(&v.settings.theme, w).apply(w, cx);
+            v.restyle(w, cx)
+        })
+        .detach();
+        #[cfg(feature = "visual-tests")]
+        match scene().as_str() {
+            "exercise" if this.root.ends_with("projects/sample") => this.start_exercise(w, cx),
+            "chat" | "dark-chat" => {
+                this.chat.mode = ChatMode::Maximum;
+                this.focus_chat(w, cx);
+            }
+            "drawer" | "dark-drawer" => {
+                this.chat.mode = ChatMode::Regular;
+                this.focus_chat(w, cx);
+            }
+            "sessions" => this.side = Side::Chats,
+            "tools" | "dark-tools" => this.show_panel(Panel::Info, cx),
+            "version" | "history" => this.show_panel(Panel::Version, cx),
+            "warnings" | "log" => this.show_panel(Panel::Log, cx),
+            "search" | "search-light" => this.modal(Dialog::Search, w, cx),
+            _ if settings::settings_scene().is_some() => {
+                this.open_settings(settings::settings_scene(), w, cx)
+            }
+            _ => {}
+        }
+        if let Some(text) = this.chat.initial.take() {
+            cx.spawn_in(w, async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(125))
+                    .await;
+                let _ = this.update_in(cx, |s, w, cx| s.prompt(&text, w, cx));
+            })
+            .detach();
+        }
+        this
+    }
+    fn font_scale(&self) -> f32 {
+        if cfg!(prism_native_gpui) {
+            1.0
+        } else {
+            self.settings.app_zoom
+        }
+    }
+    fn p(&self, w: &Window) -> Palette {
+        Palette::for_theme(&self.settings.theme, w)
+    }
+    fn msg(&mut self, msg: impl Into<String>, error: bool, cx: &mut Context<Self>) {
+        self.next_notice += 1;
+        let id = self.next_notice;
+        self.notice = Some(Notice {
+            message: msg.into(),
+            error,
+            id,
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(if error { 8 } else { 3 }))
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if v.notice.as_ref().is_some_and(|m| m.id == id) {
+                    v.notice = None;
+                    cx.notify()
+                }
+            });
+        })
+        .detach();
+    }
+    fn error(&mut self, e: impl std::fmt::Display, cx: &mut Context<Self>) {
+        self.msg(format!("{e:#}"), true, cx);
+    }
+    fn close(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.quitting {
+            return true;
+        }
+        if let Err(e) = self.save_all(cx) {
+            self.error(e, cx);
+            return false;
+        }
+        self.quitting = true;
+        self.build.job = None;
+        let settings = settings::current(cx).map(|(handle, _)| handle);
+        if cx
+            .windows()
+            .iter()
+            .filter(|w| Some(**w) != settings)
+            .count()
+            <= 1
+        {
+            crate::open(self.store.clone(), None, cx);
+        }
+        true
+    }
+    fn menu(&mut self, menu: Popup, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.menu = if self.menu.as_ref().is_some_and(|(item, _)| *item == menu) {
+            None
+        } else {
+            Some((menu, at))
+        };
+        cx.notify()
+    }
+    fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.dialog = None;
+        self.focus.focus(w, cx);
+        cx.notify()
+    }
+    fn modal(&mut self, d: Dialog, w: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        match &d {
+            Dialog::Search => {
+                self.search_index = 0;
+                set_input(&self.search, "", w, cx);
+                focus_input(&self.search, w, cx);
+            }
+            Dialog::DeleteChat(_)
+            | Dialog::Debug
+            | Dialog::Restore(_)
+            | Dialog::Delete(_)
+            | Dialog::Conflict(_) => self.focus.focus(w, cx),
+            _ => {
+                let text = match &d {
+                    Dialog::Rename(path) => basename(path).to_owned(),
+                    Dialog::RenameChat(i) => self.chat.title(*i),
+                    _ => String::new(),
+                };
+                set_input(&self.entry, text.clone(), w, cx);
+                focus_input(&self.entry, w, cx);
+                self.entry
+                    .update(cx, |f, cx| f.set_selected_range(0..text.len(), cx));
+            }
+        }
+        self.dialog = Some(d);
+        cx.notify()
+    }
+}
+
+impl Workspace {
+    fn key(&mut self, e: &KeystrokeEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let key = e.keystroke.key.as_str();
+        let m = e.keystroke.modifiers;
+        let cmd = m.platform || m.control;
+        if key == "escape" {
+            if self.menu.take().is_some() {
+            } else if self.dialog.is_some() {
+                self.dismiss(w, cx)
+            } else if self.active_tab().is_some_and(|t| t.crop.is_some()) {
+                self.toggle_crop(cx)
+            } else if self.preview.capture {
+                self.toggle_capture(w, cx)
+            } else if self.find.visible {
+                self.hide_search(w, cx)
+            } else if !self.dismiss_selection(w, cx)
+                && self.tools.compare.take().is_none()
+                && !self.chat_key(e, w, cx)
+            {
+                return;
+            }
+        } else if self.dialog.is_some() {
+            if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
+                self.move_search(if key == "up" { -1 } else { 1 }, cx)
+            } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
+                self.dismiss(w, cx)
+            } else {
+                return;
+            }
+        } else if self.chat_key(e, w, cx) {
+        } else if cmd
+            && m.alt
+            && key == "f"
+            && self.chat.mode != ChatMode::Maximum
+            && self.active_editor().is_some()
+        {
+            self.advanced_search(w, cx)
+        } else if cmd && !m.alt {
+            let in_editor = self
+                .active_editor()
+                .is_some_and(|ed| ed.focus_handle(cx).is_focused(w));
+            match key {
+                "s" => self.manual_save(w, cx),
+                "enter" => self.compile(true, w, cx),
+                "m" if m.shift => self.compile(true, w, cx),
+                "i" if m.shift && self.settings.auto_format => self.format(w, cx),
+                "d" if m.shift => self.modal(Dialog::Debug, w, cx),
+                "," => self.open_settings(None, w, cx),
+                "x" if !m.shift => self.toggle_capture(w, cx),
+                "c" if self
+                    .focused_pdf(w)
+                    .is_some_and(|inline| self.pdf_copy(inline, cx)) => {}
+                "f" if self.chat.mode != ChatMode::Maximum => self.search_editor(w, cx),
+                "p" | "k" => self.modal(Dialog::Search, w, cx),
+                "b" if in_editor => self.wrap(0, w, cx),
+                "i" if in_editor => self.wrap(1, w, cx),
+                "/" if in_editor => self.comment(w, cx),
+                "v" if !in_editor => {
+                    let files = cx
+                        .read_from_clipboard()
+                        .map(|c| {
+                            c.entries()
+                                .iter()
+                                .filter_map(|e| match e {
+                                    ClipboardEntry::ExternalPaths(f) => Some(f.0.to_vec()),
+                                    _ => None,
+                                })
+                                .flatten()
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    if files.is_empty() {
+                        return;
+                    }
+                    self.import_files(files, "", cx);
+                }
+                "=" | "+" | "-" | "_" | "0" => {
+                    let delta = if matches!(key, "-" | "_") { -0.1 } else { 0.1 };
+                    if self.image_focus.is_focused(w)
+                        && self
+                            .active_tab()
+                            .is_some_and(|t| t.kind == Kind::Image && t.crop.is_none())
+                    {
+                        let zoom = self.active_tab().unwrap().image_zoom;
+                        self.image_zoom(if key == "0" { 1. } else { zoom + delta * 2.5 }, cx);
+                    } else if self.settings.pdf_zoom_shortcuts
+                        && let Some(inline) = self.focused_pdf(w)
+                    {
+                        if key == "0" {
+                            self.set_zoom(inline, preview::Zoom::Percent(1.), cx)
+                        } else {
+                            self.pdf_zoom(inline, delta * 2.5, cx)
+                        }
+                    } else {
+                        self.settings.app_zoom = if key == "0" {
+                            1.
+                        } else {
+                            ((self.settings.app_zoom + delta) * 10.)
+                                .round()
+                                .clamp(5., 30.)
+                                / 10.
+                        };
+                        self.save_settings(cx);
+                        #[cfg(prism_native_gpui)]
+                        w.set_content_zoom(self.settings.app_zoom, cx);
+                        self.restyle(w, cx);
+                    }
+                }
+                _ => return,
+            }
+        } else {
+            return;
+        }
+        w.prevent_default();
+        cx.stop_propagation();
+        cx.notify()
+    }
+    fn divider(&self, kind: Resize, left: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let horizontal = kind == Resize::Outline;
+        div()
+            .id(match kind {
+                Resize::Side => "split-side",
+                Resize::Editor => "split-right",
+                Resize::Outline => "split-outline",
+            })
+            .absolute()
+            .occlude()
+            .when(horizontal, |d| {
+                d.w_full()
+                    .h(px(6.))
+                    .top(px(-3.))
+                    .cursor(CursorStyle::ResizeRow)
+            })
+            .when(!horizontal, |d| {
+                d.top(px(FRAME_GAP))
+                    .bottom(px(FRAME_GAP))
+                    .w(px(6.))
+                    .left(px(left - 3.))
+                    .cursor(CursorStyle::ResizeColumn)
+            })
+            .hover(|d| d.bg(rgba(0x2563eb22)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                    if e.click_count == 2 {
+                        match kind {
+                            Resize::Side => s.settings.sidebar = 0.,
+                            Resize::Editor => s.settings.editor = 0.,
+                            Resize::Outline => s.outline_height = 0.,
+                        };
+                        s.save_settings(cx);
+                    } else {
+                        s.resize = Some(kind)
+                    }
+                    cx.stop_propagation();
+                    cx.notify()
+                }),
+            )
+    }
+    fn drag_divider(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(kind) = self.resize else { return };
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.resize = None;
+            return;
+        }
+        let size = w.viewport_size();
+        let x = f32::from(e.position.x);
+        let width = f32::from(size.width);
+        match kind {
+            Resize::Side => self.settings.sidebar = (x / width).clamp(0.01, 0.7),
+            Resize::Editor => {
+                self.settings.editor = ((x - self.sidebar_width)
+                    / pane_space(width, self.sidebar_width))
+                .clamp(0.05, 0.95)
+            }
+            Resize::Outline => {
+                let h = f32::from(size.height);
+                self.outline_height =
+                    (h - 65. - f32::from(e.position.y)).clamp(80., (h - 200.).max(80.));
+            }
+        }
+        cx.notify()
+    }
+    fn end_resize(&mut self, cx: &mut Context<Self>) {
+        if self.resize.take().is_some() {
+            self.save_settings(cx);
+            cx.notify();
+        }
+    }
+}
+// Keep an 8 px gutter after the editor and around the outer frame and right panel.
+const MIN_PANE: f32 = 246.;
+fn pane_space(width: f32, sidebar: f32) -> f32 {
+    (width - sidebar - 3. * FRAME_GAP).max(300.)
+}
+
+fn split_width(space: f32, ratio: f32) -> f32 {
+    // A fixed maximum on both panes can invert the clamp on large displays.
+    let min = MIN_PANE.min(space / 2.);
+    let max = 986_f32.max(space * 0.75);
+    (space * ratio)
+        .round()
+        .clamp(min.max(space - max), max.min(space - min))
+}
+
+impl Render for Workspace {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p(w);
+        let width = f32::from(w.viewport_size().width);
+        let sidebar_ratio = if self.settings.sidebar > 0. {
+            self.settings.sidebar
+        } else {
+            0.2
+        };
+        self.sidebar_width = (width * sidebar_ratio).round().clamp(
+            200.,
+            432f32.min(width - 2. * MIN_PANE - 3. * FRAME_GAP).max(200.),
+        );
+        let inner = pane_space(width, self.sidebar_width);
+        let editor_ratio = if self.settings.editor > 0. {
+            self.settings.editor
+        } else {
+            0.595
+        };
+        self.editor_width = split_width(inner, editor_ratio);
+        let sidebar = self.sidebar(p, w, cx);
+        let editor = self.render_editor(p, w, cx);
+        let right = self.render_right(p, w, cx);
+        let mut workspace = row()
+            .relative()
+            .size_full()
+            .bg(p.side)
+            .items_stretch()
+            .overflow_hidden()
+            .child(sidebar)
+            .child(
+                row()
+                    .relative()
+                    .my(px(FRAME_GAP))
+                    .mr(px(FRAME_GAP))
+                    .flex_1()
+                    .items_stretch()
+                    .bg(p.code)
+                    .overflow_hidden()
+                    .child(editor)
+                    .child(
+                        col()
+                            .relative()
+                            .my(px(FRAME_GAP))
+                            .ml(px(FRAME_GAP))
+                            .mr(px(FRAME_GAP))
+                            .flex_1()
+                            .overflow_hidden()
+                            .child(right)
+                            .child(frame_mask(PANEL_RADIUS, p.code)),
+                    )
+                    .child(frame_edge(WORKSPACE_RADIUS, p.side, p.border)),
+            )
+            .child(self.divider(Resize::Side, self.sidebar_width, cx))
+            .child(self.divider(Resize::Editor, self.sidebar_width + self.editor_width, cx));
+        if self.dialog.is_none()
+            && self.menu.is_none()
+            && let Some(toolbar) = self.selection_toolbar(p, w, cx)
+        {
+            workspace = workspace.child(toolbar);
+        }
+        if self.dialog.is_some() {
+            workspace = workspace.child(self.render_dialog(p, cx))
+        }
+        if self.menu.is_some() {
+            workspace = workspace.child(self.render_menu(p, w, cx));
+        }
+        if let Some(m) = &self.notice {
+            workspace = workspace.child(
+                center().absolute().top(px(18.)).w_full().child(
+                    row()
+                        .occlude()
+                        .max_w(px(660.))
+                        .bg(p.card)
+                        .px(px(16.))
+                        .py(px(10.))
+                        .rounded(px(14.))
+                        .shadow(panel_shadows().to_vec())
+                        .gap(px(10.))
+                        .child(
+                            icon(
+                                if m.error {
+                                    "circle-alert"
+                                } else {
+                                    "circle-check"
+                                },
+                                16.,
+                            )
+                            .text_color(rgb(if m.error {
+                                0xdc2626
+                            } else {
+                                0x16a34a
+                            })),
+                        )
+                        .child(label(m.message.clone(), 13., 18.).line_clamp(4))
+                        .child(icon_btn("dismiss-notice", "x", p).size(px(20.)).on_click(
+                            cx.listener(|s, _, _, cx| {
+                                s.notice = None;
+                                cx.notify()
+                            }),
+                        )),
+                ),
+            );
+        }
+        col()
+            .size_full()
+            .bg(p.app)
+            .font_family(FONT)
+            .font_weight(FontWeight::NORMAL)
+            .text_size(px(14. * self.font_scale()))
+            .line_height(px(20. * self.font_scale()))
+            .text_color(p.text)
+            .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|v, _: &crate::ShowSettings, w, cx| v.open_settings(None, w, cx)),
+            )
+            .on_action(cx.listener(|v, _: &crate::CloseWindow, w, cx| {
+                if v.close(w, cx) {
+                    w.remove_window()
+                }
+            }))
+            .on_mouse_move(cx.listener(Self::drag_divider))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| v.end_resize(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| v.end_resize(cx)),
+            )
+            .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
+                if f32::from(w.mouse_position().x) < s.sidebar_width {
+                    s.import_files(paths.0.to_vec(), "", cx)
+                } else {
+                    s.attach_chat(paths.0.to_vec(), w, cx)
+                }
+            }))
+            .child(workspace)
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::{FRAME_GAP, MIN_PANE, PANEL_RADIUS, WORKSPACE_RADIUS, pane_space, split_width};
+
+    #[test]
+    fn split_fits_narrow_and_wide_windows() {
+        assert_eq!(PANEL_RADIUS + FRAME_GAP, WORKSPACE_RADIUS);
+        for width in [800., 1400., 2560., 3840.] {
+            let space = pane_space(width, 200.);
+            for ratio in [0.05, 0.595, 0.95] {
+                let editor = split_width(space, ratio);
+                let right = space - editor;
+                assert!(editor >= MIN_PANE && right >= MIN_PANE);
+                assert_eq!(editor + right + 200. + 3. * FRAME_GAP, width);
+                assert_eq!(editor, split_width(space, editor / space));
+            }
+        }
+    }
+}

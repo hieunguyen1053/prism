@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd -P "$(dirname "$0")/.."
+[[ ! -L .work && ! -L .work/visual-temp ]]
+mkdir -p .work/visual-temp
+dir=$(mktemp -d "$PWD/.work/visual-temp/gui-XXXXXXXX")
+mkdir "$dir/home"
+touch "$dir/exercise"
+trap '[[ -z "${server:-}" ]] || { kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; }' EXIT
+py="$PWD/.work/python/cpython-3.13.18-macos-aarch64-none/bin/python3"
+"$py" -I -B -u tests/agent_server.py > "$dir/url" 2>"$dir/server.log" &
+server=$!
+for ((attempt=0;attempt<100;attempt++)); do
+  [[ ! -s "$dir/url" ]] || break
+  sleep 0.05
+done
+grep -q '^http://127.0.0.1:[0-9]*/v1$' "$dir/url"
+echo "GPUI test directory: $dir"
+export PRISM_HOME="$dir/home" PRISM_SCENE=exercise PRISM_SCREENSHOT="$dir/native.png"
+unset OPENAI_API_KEY
+"$py" -I -B - "${1:-target/debug/prism}" <<'PY'
+import subprocess, sys
+subprocess.run([sys.argv[1]], check=True, timeout=90)
+PY
+[[ -e "$dir/passed" ]] && [[ ! -s "$dir/server.log" ]] || { cat "$dir/server.log"; exit 1; }
+echo "Native GUI and agent integration passed."
+if [[ "${PRISM_KEEP_SHOTS:-0}" != 1 ]]; then rm -r -- "$dir"; fi

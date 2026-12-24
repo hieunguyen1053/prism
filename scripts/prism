@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+cd -P "$(dirname "$0")/.."
+[[ ! -L target && ! -L .work ]] || { echo "Unexpected symlink in build paths" >&2; exit 2; }
+export CARGO_TARGET_DIR="$PWD/target" CARGO_BUILD_BUILD_DIR="$PWD/target"
+export PATH="$PWD/.work/tools/env/bin:$PATH"
+export UV_CACHE_DIR="$PWD/.work/uv-cache" UV_PYTHON_INSTALL_DIR="$PWD/.work/python"
+if [[ -z "${DEVELOPER_DIR:-}" ]] && ! xcrun --find metal >/dev/null 2>&1; then
+  for app in /Applications/Xcode.app /Applications/Xcode*.app; do
+    if [[ -d "$app/Contents/Developer" ]] && DEVELOPER_DIR="$app/Contents/Developer" xcrun --find metal >/dev/null 2>&1; then
+      export DEVELOPER_DIR="$app/Contents/Developer"
+      break
+    fi
+  done
+fi
+mkdir -p .work
+scripts/disk-maintenance.sh auto
+if ! mkdir .work/active; then echo "Prism build already active. See .work/active/pid" >&2; exit 1; fi
+finish() {
+  local status=$?
+  rm -f .work/active/pid
+  rmdir .work/active
+  scripts/disk-maintenance.sh auto || status=1
+  exit "$status"
+}
+trap finish EXIT
+echo $$ >.work/active/pid
+[[ ! -d .work/cleaning ]] || exit 1
+case "${1:-run}" in
+  package|bootstrap|verify) cmd=$1; shift; "scripts/$cmd.sh" "$@" ;;
+  *) if [[ $# == 0 ]]; then set -- run; fi; scripts/cargo.sh "$@" ;;
+esac

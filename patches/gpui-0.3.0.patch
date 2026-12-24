@@ -1,0 +1,135 @@
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -1566,6 +1566,7 @@
+     modifiers: Modifiers,
+     capslock: Capslock,
+     scale_factor: f32,
++    pub(crate) content_zoom: f32,
+     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
+     appearance: WindowAppearance,
+     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
+@@ -2770,6 +2771,7 @@
+             modifiers,
+             capslock,
+             scale_factor,
++            content_zoom: 1.,
+             bounds_observers: SingleSubscriberSet::new(),
+             appearance,
+             appearance_observers: SingleSubscriberSet::new(),
+@@ -3453,16 +3455,16 @@
+     /// the platform window, then notifies observers. Normally called automatically
+     /// by the platform's resize callback, but exposed publicly for test infrastructure.
+     pub fn bounds_changed(&mut self, cx: &mut App) {
+-        let scale_factor = self.platform_window.scale_factor();
++        let scale_factor = self.platform_window.scale_factor() * self.content_zoom;
+         if self.scale_factor != scale_factor {
+             self.scale_factor = scale_factor;
+             if let Some(layout_engine) = self.layout_engine.as_mut() {
+                 layout_engine.clear_layout_cache();
+             }
+         }
+-        self.viewport_size = self.platform_window.content_size();
++        self.viewport_size = self.platform_window.content_size().map(|v| v * self.content_zoom.recip());
+         cx.sync_window_update_display(self);
+-        self.mouse_position = self.platform_window.mouse_position();
++        self.mouse_position = self.platform_window.mouse_position() * self.content_zoom.recip();
+ 
+         self.refresh();
+ 
+@@ -3810,6 +3812,14 @@
+     /// Show the platform character palette.
+     pub fn show_character_palette(&self) {
+         self.platform_window.show_character_palette();
++    }
++
++    /// Zoom the entire client area while keeping hit tests in logical units.
++    pub fn set_content_zoom(&mut self, zoom: f32, cx: &mut App) {
++        if zoom.is_finite() && zoom > 0. && self.content_zoom != zoom {
++            self.content_zoom = zoom;
++            self.bounds_changed(cx);
++        }
+     }
+ 
+     /// The scale factor of the display associated with the window. For example, it could
+@@ -6602,7 +6612,29 @@
+ 
+     /// Dispatch a mouse, keyboard, or touch event on the window.
+     #[profiling::function]
+-    pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
++    pub fn dispatch_event(&mut self, mut event: PlatformInput, cx: &mut App) -> DispatchEventResult {
++        if self.content_zoom != 1. {
++            let factor = self.content_zoom.recip();
++            let p = match &mut event {
++                PlatformInput::MouseMove(e) => Some(&mut e.position),
++                PlatformInput::MouseDown(e) => Some(&mut e.position),
++                PlatformInput::MouseUp(e) => Some(&mut e.position),
++                PlatformInput::MousePressure(e) => Some(&mut e.position),
++                PlatformInput::MouseExited(e) => Some(&mut e.position),
++                PlatformInput::Pinch(e) => Some(&mut e.position),
++                PlatformInput::Scroll(e) => {
++                    if let crate::ScrollDelta::Pixels(delta) = &mut e.delta {
++                        *delta = *delta * factor;
++                    }
++                    Some(&mut e.position)
++                }
++                PlatformInput::FileDrop(FileDropEvent::Entered {position, ..}
++                    | FileDropEvent::Pending {position}
++                    | FileDropEvent::Submit {position}) => Some(position),
++                _ => None,
++            };
++            if let Some(p) = p { *p = *p * factor; }
++        }
+         #[cfg(feature = "profiler")]
+         self.window_profiler.begin_input(event.kind_name());
+         let update_count_before = self.invalidator.update_count();
+--- a/src/style.rs
++++ b/src/style.rs
+@@ -550,9 +550,9 @@
+         }
+     }
+ 
+-    /// Returns the rounded line height in pixels.
++    /// Preserve fractional line heights for multi-line text.
+     pub fn line_height_in_pixels(&self, rem_size: Pixels) -> Pixels {
+-        self.line_height.to_pixels(self.font_size, rem_size).round()
++        self.line_height.to_pixels(self.font_size, rem_size)
+     }
+ 
+     /// Convert this text style into a [`TextRun`], for the given length of the text.
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -2370,7 +2370,7 @@
+ 
+     pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
+         self.cx
+-            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
++            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx).map(|r| r.map(|v| v * window.content_zoom)))
+             .ok()
+             .flatten()
+     }
+@@ -2380,6 +2380,7 @@
+             .update(|window, cx| {
+                 self.handler
+                     .selection_bounds_for_range(range_utf16, window, cx)
++                    .into_iter().map(|r| r.map(|v| v * window.content_zoom)).collect::<Vec<_>>()
+             })
+             .unwrap_or_default()
+     }
+@@ -2453,7 +2454,7 @@
+     #[allow(unused)]
+     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
+         self.cx
+-            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
++            .update(|window, cx| self.handler.character_index_for_point(point * window.content_zoom.recip(), window, cx))
+             .ok()
+             .flatten()
+     }
+@@ -2471,7 +2472,7 @@
+     /// See [`InputHandler::element_bounds`].
+     pub fn element_bounds(&mut self) -> Option<Bounds<Pixels>> {
+         self.cx
+-            .update(|window, cx| self.handler.element_bounds(window, cx))
++            .update(|window, cx| self.handler.element_bounds(window, cx).map(|r| r.map(|v| v * window.content_zoom)))
+             .ok()
+             .flatten()
+     }

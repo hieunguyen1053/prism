@@ -1,0 +1,471 @@
+//! Local LaTeX projects. Paths passed between the UI and services are relative to the project.
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use std::{
+    fs,
+    io::Write,
+    path::{Component, Path, PathBuf},
+    sync::LazyLock,
+};
+use tempfile::NamedTempFile;
+use walkdir::WalkDir;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Template {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub subcategory: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub document_class: String,
+    pub content: String,
+    pub main_file_name: String,
+    pub has_bibliography: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Registry {
+    pub templates: Vec<Template>,
+    pub bibliography: String,
+}
+pub static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../assets/templates/registry.json"))
+        .expect("bundled templates")
+});
+pub const CATEGORIES: [&str; 4] = ["Academic", "Professional", "Creative", "Starter"];
+pub const LARGE_FILE: u64 = 1024 * 1024;
+pub const GUIDE: &str = "# Prism LaTeX project\n\nAssist with academic writing and precise LaTeX edits. Preserve the author's intent and document language. Do not invent citations or results. Edit project files directly, preserving the preamble. Prism compiles with Tectonic and tracks revisions automatically. Use figures/ for images and attachments/ for references. Leave .prism and .git untouched.\n";
+
+impl Template {
+    pub fn preview(&self) -> &'static [u8] {
+        match self.id.as_str() {
+            "paper-standard" => include_bytes!("../assets/templates/paper-standard.pdf"),
+            "thesis-standard" => include_bytes!("../assets/templates/thesis-standard.pdf"),
+            "cv-modern" => include_bytes!("../assets/templates/cv-modern.pdf"),
+            "report-technical" => include_bytes!("../assets/templates/report-technical.pdf"),
+            "newsletter-creative" => include_bytes!("../assets/templates/newsletter.pdf"),
+            _ => include_bytes!("../assets/templates/blank.pdf"),
+        }
+    }
+    pub fn matches(&self, query: &str) -> bool {
+        let text = format!(
+            "{} {} {} {} {} {}",
+            self.name,
+            self.category,
+            self.subcategory,
+            self.description,
+            self.tags.join(" "),
+            self.document_class
+        )
+        .to_lowercase();
+        query
+            .to_lowercase()
+            .split_whitespace()
+            .all(|term| text.contains(term))
+    }
+    pub fn skeleton(&self) -> String {
+        match self.content.split_once("\\begin{document}") {
+            Some((prefix, _)) => {
+                format!("{prefix}\\begin{{document}}\n\\mbox{{}}\n\\end{{document}}\n")
+            }
+            None => self.content.clone(),
+        }
+    }
+}
+
+pub fn random_name() -> String {
+    use rand::prelude::*;
+    let mut rng = rand::rng();
+    let a = [
+        "swift", "bright", "calm", "bold", "keen", "warm", "pure", "vast", "deep", "fair",
+    ]
+    .choose(&mut rng)
+    .unwrap();
+    let n = [
+        "paper", "draft", "thesis", "note", "study", "essay", "report", "brief", "folio", "opus",
+    ]
+    .choose(&mut rng)
+    .unwrap();
+    format!("{a}-{n}-{:04x}", rng.random::<u16>())
+}
+
+pub fn create(
+    parent: &Path,
+    name: &str,
+    template: &Template,
+    attachments: &[PathBuf],
+    purpose: &str,
+) -> Result<(PathBuf, Option<String>)> {
+    let name = name.trim();
+    ensure!(
+        !name.is_empty() && !name.contains(['/', ':', '\\', '\0']) && !name.starts_with('.'),
+        "Choose a valid project name"
+    );
+    fs::create_dir_all(parent)?;
+    let root = parent.canonicalize()?.join(name);
+    if !root.exists() {
+        fs::create_dir(&root)?;
+    }
+    ensure!(
+        root.is_dir() && !root.is_symlink(),
+        "Invalid project location"
+    );
+    ensure!(
+        fs::read_dir(&root)?.next().is_none(),
+        "A project already exists here. Choose another name or open the existing folder."
+    );
+    let write_new = |name: &str, s: &str| -> Result<()> {
+        let path = project_path(&root, name)?;
+        fs::File::create_new(path)?.write_all(s.as_bytes())?;
+        Ok(())
+    };
+    write_new(&template.main_file_name, &template.skeleton())?;
+    if template.has_bibliography {
+        write_new("references.bib", &REGISTRY.bibliography)?;
+    }
+    if template.id == "blank-starter" {
+        write_new("AGENTS.md", GUIDE)?;
+    }
+    let mut refs = vec![];
+    for path in attachments {
+        refs.push(import(&root, path, "attachments")?);
+    }
+    let prompt=(!purpose.trim().is_empty()).then(||format!(
+        "## New {} Project\n\n**Template:** {}\n**File:** {}\n\n### What I want to create\n\n{}\n\n### Reference files\n{}\n\nKeep the existing preamble and fill the document body with complete, well-structured content. Review the attached files where relevant.",
+        template.name, template.document_class,template.main_file_name, purpose.trim(), refs.join("\n")));
+    Ok((root, prompt))
+}
+
+/// Reject paths traversing symlinks, including links to directories that do not exist yet.
+pub fn project_path(root: &Path, rel: &str) -> Result<PathBuf> {
+    ensure!(
+        !rel.is_empty() && !rel.contains('\0'),
+        "Empty or invalid path"
+    );
+    let mut path = root.to_path_buf();
+    for part in Path::new(rel).components() {
+        match part {
+            Component::Normal(n)
+                if ![".git", ".prism", ".lumen"]
+                    .iter()
+                    .any(|d| n.eq_ignore_ascii_case(d)) =>
+            {
+                path.push(n)
+            }
+            _ => bail!("Path is outside the project or reserved: {rel}"),
+        }
+        ensure!(!path.is_symlink(), "Symbolic link in path: {rel}");
+    }
+    Ok(path)
+}
+
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().context("Missing destination directory")?;
+    fs::create_dir_all(parent)?;
+    let mut temp = NamedTempFile::new_in(parent)?;
+    if let Ok(meta) = path.metadata() {
+        temp.as_file().set_permissions(meta.permissions())?;
+    }
+    temp.write_all(bytes)?;
+    temp.flush()?;
+    temp.persist(path)
+        .with_context(|| format!("Could not save {}", path.display()))?;
+    Ok(())
+}
+
+/// Move a file or folder inside one project, even if a different application
+/// creates the destination between our validation and the rename.
+pub fn relocate(root: &Path, old: &str, new: &str) -> Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = project_path(root, old)?;
+    let to = project_path(root, new)?;
+    ensure!(from.is_dir() || from.is_file(), "Item no longer exists");
+    if from == to {
+        return Ok(());
+    }
+    ensure!(!to.starts_with(&from), "Cannot move a folder into itself");
+    ensure!(
+        to.parent().is_some_and(Path::is_dir),
+        "Destination folder no longer exists"
+    );
+    let case_only = to.try_exists()? && from.canonicalize()? == to.canonicalize()?;
+    ensure!(
+        !to.try_exists()? || case_only,
+        "A file or folder with this name already exists"
+    );
+    let src = CString::new(from.as_os_str().as_bytes())?;
+    let dst = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both C strings live for the length of the call. Darwin provides
+    // exclusive renames, including case changes on case-insensitive volumes.
+    let ok = unsafe { libc::renamex_np(src.as_ptr(), dst.as_ptr(), libc::RENAME_EXCL) };
+    if ok != 0 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("Could not move {old} to {new}"));
+    }
+    Ok(())
+}
+
+pub fn import(root: &Path, from: &Path, folder: &str) -> Result<String> {
+    ensure!(from.is_file(), "Please select a file");
+    let name = from
+        .file_name()
+        .context("Missing filename")?
+        .to_string_lossy();
+    ensure!(!name.starts_with('.'), "Hidden files cannot be imported");
+    let dir = if folder.is_empty() {
+        root.to_path_buf()
+    } else {
+        project_path(root, folder)?
+    };
+    fs::create_dir_all(&dir)?;
+    let mut dest = dir.join(&*name);
+    let mut i = 1;
+    while dest.try_exists()? || dest.is_symlink() {
+        if !dest.is_symlink() && dest == from {
+            break;
+        }
+        let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+        let ext = from
+            .extension()
+            .map(|s| format!(".{}", s.to_string_lossy()))
+            .unwrap_or_default();
+        dest = dir.join(format!("{stem} ({i}){ext}"));
+        i += 1;
+    }
+    if dest != from {
+        let mut f = NamedTempFile::new_in(&dir)?;
+        std::io::copy(&mut fs::File::open(from)?, &mut f)?;
+        f.persist_noclobber(&dest)?;
+    }
+    Ok(dest.strip_prefix(root)?.to_string_lossy().into())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Folder,
+    Tex,
+    Bib,
+    Style,
+    Text,
+    Document,
+    Pdf,
+    Image,
+}
+impl Kind {
+    pub fn from_name(name: &str) -> Option<Self> {
+        let n = name.to_lowercase();
+        if n.ends_with(".run.xml") {
+            return None;
+        }
+        let ext = n.rsplit_once('.').map(|x| x.1).unwrap_or("");
+        Some(match ext {
+            "tex" | "ltx" => Self::Tex,
+            "bib" => Self::Bib,
+            "pdf" => Self::Pdf,
+            "png" | "jpg" | "jpeg" | "gif" | "svg" | "bmp" | "webp" | "tif" | "tiff" => Self::Image,
+            "csv" => Self::Text,
+            ext if anydoc::Format::from_extension(ext).is_some() => Self::Document,
+            "sty" | "cls" | "bst" | "def" | "cfg" | "fd" | "dtx" | "ins" => Self::Style,
+            "aux" | "log" | "out" | "toc" | "lof" | "lot" | "fls" | "fdb_latexmk" | "synctex"
+            | "blg" | "bbl" | "nav" | "snm" | "vrb" | "bcf" | "hwp" | "hwpx" | "accdb" | "mdb"
+            | "zip" | "rar" | "7z" | "tar" | "gz" | "exe" | "dll" | "so" | "dylib" | "o"
+            | "obj" | "bin" | "dat" | "iso" | "dmg" | "msi" | "mp3" | "mp4" | "avi" | "mov"
+            | "mkv" | "wav" | "flac" | "psd" | "ai" | "sketch" | "fig" | "sqlite" | "db" => {
+                return None;
+            }
+            _ => Self::Text,
+        })
+    }
+    pub fn is_text(self) -> bool {
+        matches!(self, Self::Tex | Self::Bib | Self::Style | Self::Text)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub rel: String,
+    pub kind: Kind,
+    pub size: u64,
+    pub modified: Option<std::time::SystemTime>,
+}
+impl Entry {
+    pub fn name(&self) -> &str {
+        basename(&self.rel)
+    }
+    pub fn large(&self) -> bool {
+        self.size > LARGE_FILE && matches!(self.kind, Kind::Text | Kind::Image)
+    }
+}
+pub fn basename(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+/// Walk visible files in deterministic order without following symlinks.
+/// A compiler input such as a .dat table need not have a sidebar entry.
+pub(crate) fn walk(root: &Path) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> {
+    WalkDir::new(root)
+        .min_depth(1)
+        .sort_by(|a, b| {
+            b.file_type()
+                .is_dir()
+                .cmp(&a.file_type().is_dir())
+                .then_with(|| {
+                    a.file_name()
+                        .to_ascii_lowercase()
+                        .cmp(&b.file_name().to_ascii_lowercase())
+                })
+        })
+        .into_iter()
+        .filter_entry(|e| {
+            !e.file_type().is_symlink()
+                && !e.file_name().to_string_lossy().starts_with('.')
+                && e.file_name() != "node_modules"
+        })
+}
+
+pub fn scan(root: &Path) -> Result<Vec<Entry>> {
+    let mut files = vec![];
+    for entry in walk(root) {
+        let e = entry?;
+        let rel = e.path().strip_prefix(root)?.to_string_lossy().into_owned();
+        let kind = if e.file_type().is_dir() {
+            Kind::Folder
+        } else if !e.file_type().is_file() {
+            continue;
+        } else if let Some(k) = Kind::from_name(&rel) {
+            k
+        } else {
+            continue;
+        };
+        let metadata = e.metadata()?;
+        files.push(Entry {
+            rel,
+            kind,
+            size: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+    Ok(files)
+}
+pub fn initial(files: &[Entry]) -> Option<String> {
+    files
+        .iter()
+        .find(|e| matches!(e.name(), "main.tex" | "document.tex"))
+        .or_else(|| files.iter().find(|e| e.kind == Kind::Tex))
+        .or_else(|| files.iter().find(|e| e.kind != Kind::Folder))
+        .map(|e| e.rel.clone())
+}
+pub fn read(root: &Path, rel: &str) -> Result<String> {
+    let s = fs::read_to_string(project_path(root, rel)?)
+        .with_context(|| format!("Cannot read {rel} as UTF-8"))?;
+    ensure!(!s.contains('\0'), "Binary file");
+    Ok(s)
+}
+
+pub fn tex_root(root: &Path, files: &[Entry], active: &str) -> Option<String> {
+    let tex = files
+        .iter()
+        .filter(|e| e.kind == Kind::Tex)
+        .collect::<Vec<_>>();
+    let has_class = |e: &&Entry| read(root, &e.rel).is_ok_and(|s| s.contains("\\documentclass"));
+    if let Some(e) = tex.iter().find(|e| e.rel == active) {
+        if let Ok(s) = read(root, active) {
+            let magic = regex::Regex::new(r"(?i)^%\s*!TEX\s+root\s*=\s*(.+)").unwrap();
+            for line in s.lines().take(20) {
+                if let Some(m) = magic.captures(line) {
+                    let target = m[1].trim();
+                    if let Some(x) = tex.iter().find(|f| f.rel == target || f.name() == target) {
+                        return Some(x.rel.clone());
+                    }
+                    if let Some(p) = root
+                        .join(active)
+                        .parent()
+                        .and_then(|d| d.join(target).canonicalize().ok())
+                        && let Some(x) = tex.iter().find(|f| root.join(&f.rel) == p)
+                    {
+                        return Some(x.rel.clone());
+                    }
+                }
+            }
+        }
+        if has_class(e) {
+            return Some(active.into());
+        }
+    }
+    tex.iter()
+        .find(|e| matches!(e.name(), "main.tex" | "document.tex") && has_class(e))
+        .or_else(|| tex.iter().find(|e| has_class(e)))
+        .or_else(|| tex.iter().find(|e| e.rel == active))
+        .or_else(|| tex.first())
+        .map(|e| e.rel.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn project_wizard_preserves_files() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        assert_eq!(REGISTRY.templates.len(), 6);
+        for t in &REGISTRY.templates {
+            let (root, p) = create(tmp.path(), &t.id, t, &[], "")?;
+            assert_eq!(p, None);
+            assert!(read(&root, "main.tex")?.contains("\\mbox{}"));
+            assert_eq!(root.join("references.bib").exists(), t.has_bibliography);
+            assert!(t.preview().starts_with(b"%PDF"));
+            atomic_write(&root.join("main.tex"), b"original")?;
+            assert!(create(tmp.path(), &t.id, t, &[], "Hello").is_err());
+            assert_eq!(read(&root, "main.tex")?, "original");
+        }
+        Ok(())
+    }
+    #[test]
+    fn move_and_import_safely() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = &tmp.path().canonicalize()?;
+        atomic_write(&root.join("first/chapter.tex"), b"alpha")?;
+        atomic_write(&root.join("second/chapter.tex"), b"beta")?;
+        atomic_write(&root.join(".git"), b"hidden")?;
+        assert!(import(root, &root.join(".git"), "").is_err());
+        assert!(relocate(root, "first", "first/tree").is_err());
+        assert!(relocate(root, "first/chapter.tex", "second/chapter.tex").is_err());
+        assert!(relocate(root, "first/chapter.tex", "../outside").is_err());
+        std::os::unix::fs::symlink("second", root.join("link"))?;
+        assert!(relocate(root, "first", "link/first").is_err());
+        assert_eq!(
+            import(root, &root.join("first/chapter.tex"), "second")?,
+            "second/chapter (1).tex"
+        );
+        relocate(root, "first", "second/first")?;
+        relocate(root, "second/first/chapter.tex", "chapter.tex")?;
+        assert_eq!(read(root, "second/chapter.tex")?, "beta");
+        assert_eq!(read(root, "chapter.tex")?, "alpha");
+        relocate(root, "chapter.tex", "Chapter.tex")?;
+        assert!(scan(root)?.iter().any(|f| f.rel == "Chapter.tex"));
+        Ok(())
+    }
+    #[test]
+    fn roots_and_safety() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = &tmp.path().canonicalize()?;
+        atomic_write(&root.join("main.tex"), b"\\documentclass{x}")?;
+        atomic_write(
+            &root.join("a/b.tex"),
+            b"% !TEX root = ../main.tex\n\\documentclass{x}",
+        )?;
+        atomic_write(&root.join(".prism/a.tex"), b"hidden")?;
+        std::os::unix::fs::symlink("/tmp", root.join("link"))?;
+        let files = scan(root)?;
+        assert_eq!(files.len(), 3);
+        assert_eq!(initial(&files).as_deref(), Some("main.tex"));
+        assert_eq!(
+            tex_root(root, &files, "a/b.tex").as_deref(),
+            Some("main.tex")
+        );
+        for path in ["../x", "/etc/passwd", ".git/log", "link/test", "x/.PRISM/a"] {
+            assert!(project_path(root, path).is_err());
+        }
+        Ok(())
+    }
+}
