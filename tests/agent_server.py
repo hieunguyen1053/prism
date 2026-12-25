@@ -114,6 +114,21 @@ class Handler(BaseHTTPRequestHandler):
                 assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
+        if model == "table-image":
+            assert count == 0
+            parts = items[-1]["content"]
+            image, = [p for p in parts if p["type"] in ("input_image", "image_url")]
+            url = image["image_url"]
+            if not is_responses:
+                url = url["url"]
+            assert base64.b64decode(url.split(",")[1]).startswith(b"\x89PNG")
+            assert "LaTeX table" in parts[-1]["text"]
+            for tool in data.get("tools", []):
+                assert tool.get("function", tool)["name"] == "request_user_input"
+            output = responses if is_responses else chat_completions
+            self.respond(output(text=r"\begin{tabular}{ll} Group & N \\ A & 42 \end{tabular}"),
+                         "text/event-stream")
+            return
         if model == "plan":
             assert is_responses and data["tools"][0]["type"] == "namespace"
             assert data["tools"][0]["name"] == "prism"

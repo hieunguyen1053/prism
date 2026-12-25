@@ -17,6 +17,8 @@ use std::{
 
 pub mod passage;
 
+pub const TABLE_PROMPT: &str = "Transcribe the selected image as a LaTeX table. Preserve headings, merged cells, alignment, units, numbers and notes. Mark unreadable cells with % uncertain comments on separate lines. Return the code and any required packages in chat for review. Leave project files unchanged.";
+
 const TEXT_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 10 * 1024 * 1024;
 
