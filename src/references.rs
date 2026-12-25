@@ -1,4 +1,5 @@
 //! Resolve static TeX references without executing document commands.
+pub mod check;
 pub mod definition;
 pub mod health;
 pub mod lookup;
