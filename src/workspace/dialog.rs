@@ -390,6 +390,9 @@ impl Workspace {
                     ),
             );
         }
+        if dialog == &Dialog::Symbols {
+            return self.symbols_card(p, cx);
+        }
         if dialog == &Dialog::FullAccess {
             let permission = |symbol: &str, name: &str, detail: &str| {
                 row()
@@ -799,7 +802,10 @@ impl Workspace {
                 }
             }
             Popup::Editor => {
-                count = 11;
+                let math = self
+                    .active_tab()
+                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style));
+                count = 11 + usize::from(math);
                 width = 256.;
                 for (i, (name, sym, _, _)) in editor::WRAPS.iter().copied().enumerate() {
                     if matches!(i, 3 | 6) {
@@ -811,6 +817,20 @@ impl Workspace {
                             s.wrap(i, w, cx)
                         },
                     )));
+                }
+                if math {
+                    menu = menu.child(
+                        menu_item(
+                            "symbol-palette",
+                            "sigma",
+                            crate::runtime::shortcut_static(
+                                "Math symbols    ⇧⌘L",
+                                "Math symbols    Ctrl+Shift+L",
+                            ),
+                            p,
+                        )
+                        .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::Symbols, w, cx))),
+                    );
                 }
                 menu = menu
                     .child(

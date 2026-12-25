@@ -75,6 +75,7 @@ impl Workspace {
         Self::exercise_reference_card(d).await?;
         Self::exercise_labels(d).await?;
         d.shot("workspace")?;
+        Self::exercise_symbols(d).await?;
         d.click(100., 73.).await?;
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
         Self::exercise_citations(d).await?;

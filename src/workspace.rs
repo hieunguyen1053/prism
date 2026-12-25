@@ -29,7 +29,7 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use compose::{Chat, ChatMode};
 use documents::Tab;
-use editor::Find;
+use editor::{Find, symbols};
 use gpui::{prelude::*, *};
 use gpui_component::input::{
     Editor, EditorState, GutterStyle, Input, InputEvent, InputState, Textarea, TextareaState,
@@ -97,6 +97,7 @@ enum Dialog {
     RenameSymbol,
     DeleteChat(usize),
     Conflict(String),
+    Symbols,
     FullAccess,
 }
 #[derive(Default)]
@@ -148,6 +149,7 @@ pub struct Workspace {
     find: Find,
     selection_input: Entity<InputState>,
     chat: Chat,
+    symbols: symbols::Symbols,
     settings_error: Option<String>,
     notice: Option<Notice>,
     citations: dialog::citations::Picker,
@@ -291,6 +293,7 @@ impl Workspace {
             search_index: 0,
             find: Find::new(w, cx),
             selection_input,
+            symbols: symbols::Symbols::new(w, cx),
             settings_error,
             notice: None,
             citations: dialog::citations::Picker::new(w, cx),
@@ -482,6 +485,11 @@ impl Workspace {
                 set_input(&self.search, "", w, cx);
                 focus_input(&self.search, w, cx);
             }
+            Dialog::Symbols => {
+                if !self.start_symbols(w, cx) {
+                    return;
+                }
+            }
             Dialog::DeleteChat(_)
             | Dialog::Debug
             | Dialog::Restore(_)
@@ -512,6 +520,8 @@ impl Workspace {
         let cmd = m.platform || m.control;
         if key == "escape" {
             if self.menu.take().is_some() {
+            } else if self.dialog == Some(Dialog::Symbols) {
+                self.cancel_symbols(w, cx)
             } else if self.dialog.is_some() {
                 self.cancel_dialog(w, cx)
             } else if self.active_tab().is_some_and(|t| t.crop.is_some()) {
@@ -536,6 +546,8 @@ impl Workspace {
                     .move_by(if key == "up" { -1 } else { 1 });
             } else if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
                 self.move_search(if key == "up" { -1 } else { 1 }, cx)
+            } else if self.dialog == Some(Dialog::Symbols) && matches!(key, "up" | "down") {
+                self.symbols.step(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
                 self.dismiss(w, cx)
             } else if self.dialog == Some(Dialog::Citations) && self.citation_key(key, w, cx) {
@@ -589,6 +601,14 @@ impl Workspace {
                 "p" | "k" => self.modal(Dialog::Search, w, cx),
                 "b" if in_editor => self.wrap(0, w, cx),
                 "i" if in_editor => self.wrap(1, w, cx),
+                "l" if in_editor
+                    && m.shift
+                    && self
+                        .active_tab()
+                        .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style)) =>
+                {
+                    self.modal(Dialog::Symbols, w, cx)
+                }
                 "/" if in_editor => self.comment(w, cx),
                 "v" if !in_editor => {
                     let files = cx
