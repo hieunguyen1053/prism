@@ -545,7 +545,11 @@ impl Workspace {
             .overflow_hidden()
             .capture_any_mouse_down(cx.listener(|s, event: &MouseDownEvent, w, cx| {
                 if event.button == MouseButton::Right {
-                    s.menu(Popup::Editor, event.position, cx);
+                    let popup = s
+                        .spelling_hit(event.position, cx)
+                        .map(Popup::Spelling)
+                        .unwrap_or(Popup::Editor);
+                    s.menu(popup, event.position, cx);
                     cx.stop_propagation();
                     w.prevent_default()
                 } else if event.button == MouseButton::Left {

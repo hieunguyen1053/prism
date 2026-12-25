@@ -79,6 +79,9 @@ impl Workspace {
         if was.theme != self.settings.theme {
             self.p(w).apply(w, cx);
         }
+        if was.spelling != self.settings.spelling {
+            self.schedule_spelling(cx);
+        }
         if was.hover != self.settings.hover {
             self.find.hover = None;
         }

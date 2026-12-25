@@ -5832,6 +5832,7 @@ dependencies = [
  "jsonwebtoken",
  "keyring",
  "libc",
+ "libloading",
  "lsp-types",
  "mupdf",
  "notify",
@@ -5859,6 +5860,7 @@ dependencies = [
  "url",
  "uuid",
  "walkdir",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
  "zeroize",
 ]
