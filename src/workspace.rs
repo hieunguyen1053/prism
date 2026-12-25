@@ -1,3 +1,4 @@
+mod actions;
 mod assistant;
 mod compose;
 mod dialog;
@@ -5,9 +6,11 @@ mod documents;
 mod editor;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod folding;
 mod merge;
 mod pictures;
 mod preview;
+mod project_search;
 mod selection;
 pub(crate) mod settings;
 mod sidebar;
@@ -78,6 +81,8 @@ enum Dialog {
     New(String, bool),
     Rename(String),
     Delete(String),
+    Commands,
+    ProjectSearch,
     Search,
     Debug,
     Label(String),
@@ -124,6 +129,8 @@ pub struct Workspace {
     outline: bool,
     outline_height: f32,
     resize: Option<Resize>,
+    commands: actions::Commands,
+    project_search: project_search::Search,
     menu: Option<(Popup, Point<Pixels>)>,
     dialog: Option<Dialog>,
     entry: Entity<InputState>,
@@ -255,6 +262,8 @@ impl Workspace {
             outline: true,
             outline_height: 0.,
             resize: None,
+            commands: actions::Commands::new(w, cx),
+            project_search: project_search::Search::new(w, cx),
             menu: None,
             dialog: None,
             entry,
@@ -413,13 +422,30 @@ impl Workspace {
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.project_search.stop();
+        let previous = self.commands.previous.take();
         self.dialog = None;
-        self.focus.focus(w, cx);
+        previous.as_ref().unwrap_or(&self.focus).focus(w, cx);
         cx.notify()
     }
     fn modal(&mut self, d: Dialog, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.project_search.stop();
         match &d {
+            Dialog::Commands => {
+                self.commands.previous = w.focused(cx);
+                self.commands.reset();
+                set_input(&self.commands.field, "", w, cx);
+                focus_input(&self.commands.field, w, cx);
+            }
+            Dialog::ProjectSearch => {
+                self.query_project(cx);
+                let input = &self.project_search.input;
+                input.update(cx, |field, cx| {
+                    field.focus(w, cx);
+                    field.set_selected_range(0..field.value().len(), cx);
+                });
+            }
             Dialog::Search => {
                 self.search_index = 0;
                 set_input(&self.search, "", w, cx);
@@ -470,7 +496,12 @@ impl Workspace {
                 return;
             }
         } else if self.dialog.is_some() {
-            if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
+            if self.dialog == Some(Dialog::Commands) && matches!(key, "up" | "down") {
+                self.move_command(if key == "up" { -1 } else { 1 }, cx)
+            } else if self.dialog == Some(Dialog::ProjectSearch) && matches!(key, "up" | "down") {
+                self.project_search
+                    .move_by(if key == "up" { -1 } else { 1 });
+            } else if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
                 self.move_search(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
                 self.dismiss(w, cx)
@@ -478,6 +509,17 @@ impl Workspace {
                 return;
             }
         } else if self.chat_key(e, w, cx) {
+        } else if cmd
+            && m.alt
+            && matches!(key, "[" | "]")
+            && self
+                .active_tab()
+                .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style))
+            && self
+                .active_editor()
+                .is_some_and(|ed| ed.focus_handle(cx).is_focused(w))
+        {
+            self.fold_here(key == "[", cx)
         } else if cmd
             && m.alt
             && key == "f"
@@ -500,7 +542,9 @@ impl Workspace {
                 "c" if self
                     .focused_pdf(w)
                     .is_some_and(|inline| self.pdf_copy(inline, cx)) => {}
+                "f" if m.shift => self.modal(Dialog::ProjectSearch, w, cx),
                 "f" if self.chat.mode != ChatMode::Maximum => self.search_editor(w, cx),
+                "p" if m.shift => self.modal(Dialog::Commands, w, cx),
                 "p" | "k" => self.modal(Dialog::Search, w, cx),
                 "b" if in_editor => self.wrap(0, w, cx),
                 "i" if in_editor => self.wrap(1, w, cx),

@@ -52,6 +52,10 @@ Prism refreshes a compact project map for each chat turn. It helps the assistant
 - With **Compile as you type** enabled, Prism checks the document once per batch of accepted source edits. The assistant receives the result automatically. Open **LaTeX check** in chat to inspect errors and warnings. The arrow opens the first reported location in a project file. Use **Review request** to return to a pending approval.
 - Successful builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
 
+### Folding LaTeX source
+
+Click a fold control in the gutter or use **Cmd+Option+[** on macOS and **Ctrl+Alt+[** on Windows and Linux to collapse the current section, environment, or preamble. Use the same modifiers with **]** to expand it. Navigating to a hidden match opens its enclosing folds.
+
 ## Privacy and security
 
 - API keys and account tokens are stored in the operating system credential store: Keychain on macOS, Credential Manager on Windows, and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.

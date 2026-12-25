@@ -246,6 +246,12 @@ impl Workspace {
             .rounded(px(24.))
             .shadow(panel_shadows().to_vec())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
+        if dialog == &Dialog::Commands {
+            return self.command_card(card, p, cx);
+        }
+        if dialog == &Dialog::ProjectSearch {
+            return self.search_card(card, p, cx);
+        }
         if dialog == &Dialog::Search {
             let files = self.search_results(cx);
             let mut list = col()
@@ -310,6 +316,18 @@ impl Workspace {
                         ),
                 )
                 .child(list)
+                .child(
+                    row().px(px(12.)).pb(px(10.)).child(
+                        button("search-project-text")
+                            .label(crate::runtime::shortcut_static(
+                                "Search project text    ⇧⌘F",
+                                "Search project text    Ctrl+Shift+F",
+                            ))
+                            .on_click(
+                                cx.listener(|s, _, w, cx| s.modal(Dialog::ProjectSearch, w, cx)),
+                            ),
+                    ),
+                )
                 .child(
                     icon_btn("close-search", "x", p)
                         .absolute()

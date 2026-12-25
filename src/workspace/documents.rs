@@ -205,6 +205,12 @@ impl Workspace {
                     colors = Some(
                         e.update(cx, |s, cx| s.create_decorations_collection(decorations, cx)),
                     );
+                    if matches!(kind, Kind::Tex | Kind::Style) {
+                        e.update(cx, |ed, cx| {
+                            ed.set_folding(true, w, cx);
+                            folding::sync(&syntax, ed, cx);
+                        });
+                    }
                     cx.subscribe_in(&e, w, |s, editor, ev: &InputEvent, w, cx| match ev {
                         InputEvent::Change => s.changed(editor, w, cx),
                         InputEvent::Blur if s.dialog.is_none() => s.delayed_save(cx),
@@ -355,6 +361,9 @@ impl Workspace {
         let dec = t.syntax.decorations(dark);
         if let Some(colors) = &t.colors {
             colors.set(dec, cx)
+        }
+        if matches!(t.kind, Kind::Tex | Kind::Style) {
+            editor.update(cx, |ed, cx| folding::sync(&t.syntax, ed, cx));
         }
         let builds = matches!(t.kind, Kind::Tex | Kind::Style | Kind::Bib);
         if !t.dirty {
@@ -770,11 +779,10 @@ impl Workspace {
             && let Some(e) = self.active_editor()
         {
             e.update(cx, |s, cx| {
-                s.set_cursor_position(
-                    gpui_component::input::Position::new(line.saturating_sub(1) as u32, 0),
-                    w,
-                    cx,
-                )
+                let position =
+                    gpui_component::input::Position::new(line.saturating_sub(1) as u32, 0);
+                s.unfold_at(position, cx);
+                s.set_cursor_position(position, w, cx)
             });
         }
     }
