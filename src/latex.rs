@@ -7,6 +7,8 @@ use regex::Regex;
 use std::{ops::Range, sync::LazyLock};
 use tree_sitter::{InputEdit, Parser, Point, Tree};
 
+mod protected;
+pub(crate) use protected::preserves_markup;
 pub mod plain;
 
 #[derive(Debug, Clone)]

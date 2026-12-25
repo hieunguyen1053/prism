@@ -1,6 +1,8 @@
 //! Shared prompt for a selection in a text buffer or a rendered page.
 use super::*;
 
+use crate::conversation::passage::{Intent, Passage};
+
 pub(super) type PdfAnchor = (Point<Pixels>, String, Option<(String, usize)>);
 
 enum Target {
@@ -72,6 +74,34 @@ impl Workspace {
         true
     }
 
+    pub(super) fn prepare_passage(
+        &mut self,
+        instruction: &str,
+        intent: Intent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((label, _)) = self.selected_text(cx) else {
+            self.msg("Select a passage in the editor first.", false, cx);
+            return;
+        };
+        let tab = self.active_tab().unwrap();
+        let range = tab.editor.as_ref().unwrap().read(cx).selected_range();
+        let pin = match Passage::pin(label, &tab.rel, &tab.syntax.text, range, intent) {
+            Ok(pin) => pin,
+            Err(e) => return self.error(e, cx),
+        };
+        let guide = match intent {
+            Intent::Revise => {
+                "Keep commands, citations and math intact. Read the file, then propose one Edit for review limited to this selection. If it needs no change, say so."
+            }
+            Intent::Explain => "Give an explanation in chat only. Leave the source unchanged.",
+        };
+        let prompt = format!("{instruction}\n{guide}");
+        self.dismiss_selection(w, cx);
+        self.prepare_chat(pin, &prompt, w, cx)
+    }
+
     pub(super) fn send_selection(
         &mut self,
         proofread: bool,
@@ -112,7 +142,7 @@ impl Workspace {
     ) -> Option<Div> {
         let selected = self.selection(cx)?;
         let from_page = matches!(selected.target, Target::Pdf(_));
-        let height = if from_page { 156. } else { 120. };
+        let height = if from_page { 156. } else { 230. };
         let bounds = w.viewport_size();
         let width = (f32::from(bounds.width) - 18.).clamp(120., 288.);
         let x = f32::from(selected.at.x).clamp(8., (f32::from(bounds.width) - width - 8.).max(8.));
@@ -156,6 +186,34 @@ impl Workspace {
                         }
                     })),
             );
+        } else {
+            for (id, sym, label, text, intent) in [
+                (
+                    "rewrite",
+                    "sparkles",
+                    "Rewrite",
+                    "Rewrite the selected passage for clarity, preserving its meaning.",
+                    Intent::Revise,
+                ),
+                (
+                    "shorten",
+                    "arrow-right",
+                    "Shorten",
+                    "Shorten the selected passage without losing any claims or qualifications.",
+                    Intent::Revise,
+                ),
+                (
+                    "explain",
+                    "book-open",
+                    "Explain",
+                    "Explain the selected passage in plain language.",
+                    Intent::Explain,
+                ),
+            ] {
+                actions = actions.child(item(id, sym, label).on_click(
+                    cx.listener(move |s, _, w, cx| s.prepare_passage(text, intent, w, cx)),
+                ));
+            }
         }
         Some(
             col()
@@ -196,7 +254,10 @@ impl Workspace {
                                 .size(px(28.))
                                 .bg(rgb(BLUE))
                                 .text_color(white())
-                                .child(icon("arrow-up", 14.))
+                                .child(icon(
+                                    if from_page { "arrow-up" } else { "arrow-right" },
+                                    14.,
+                                ))
                                 .when(empty, |s| s.opacity(0.3))
                                 .on_click(
                                     cx.listener(|s, _, w, cx| s.send_selection(false, w, cx)),
@@ -216,5 +277,60 @@ impl Workspace {
                         .truncate(),
                 ),
         )
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Workspace {
+    pub(super) async fn exercise_passage(d: &mut crate::exercise::Driver<'_, Self>) -> Result<()> {
+        d.change(|s, w, cx| {
+            s.chat.set("Use British spelling.".into(), w, cx);
+            s.pin_text("Notes".into(), "Author's notes".into(), cx);
+        })?;
+        d.drag((353., 459.), (459., 459.)).await?;
+        let (label, excerpt) = d
+            .read(|s, cx| s.selected_text(cx))?
+            .context("Select prose")?;
+        d.click(506., 492.).await?;
+        d.type_text("clarify").await?;
+        d.key("enter").await?;
+        d.until("Editable passage request", |s, _| {
+            s.chat.mode == ChatMode::Maximum && !s.chat.animating()
+        })
+        .await?;
+        ensure!(
+            d.read(|s, cx| {
+                let draft = s.chat.draft(cx);
+                draft.starts_with("clarify\n")
+                    && draft.ends_with("Use British spelling.")
+                    && s.chat.pins.len() == 2
+                    && s.chat.pins[0].label == "Notes"
+                    && s.chat.pins[1].label == label
+                    && s.chat.pins[1].text == excerpt
+                    && !s.chat.busy()
+                    && s.chat.current.messages.is_empty()
+            })?,
+            "Prepare without submitting or replacing draft"
+        );
+        d.shot("rewrite")?;
+        d.type_text(" please").await?;
+        d.change(|s, w, cx| s.remove_pin(1, w, cx))?;
+        ensure!(
+            d.read(|s, cx| s.chat.pins.len() == 1
+                && s.chat.draft(cx) == "Use British spelling. please")?,
+            "Removing prepared request should preserve other attachments and edits"
+        );
+        d.change(|s, w, cx| {
+            s.chat.pins.clear();
+            s.chat.set(String::new(), w, cx);
+            s.chat.mode = ChatMode::Minimal;
+            cx.notify();
+        })?;
+        d.until("Return to document", |s, _| !s.chat.animating())
+            .await?;
+        eprintln!(
+            "✓ Edit and cancel a custom selection request alongside prior draft and attachment"
+        );
+        Ok(())
     }
 }

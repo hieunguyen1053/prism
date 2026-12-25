@@ -15,6 +15,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub mod passage;
+
 const TEXT_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 10 * 1024 * 1024;
 
@@ -51,6 +53,11 @@ pub struct Attachment {
     pub label: String,
     pub text: String,
     pub image: Option<String>,
+    #[serde(skip)]
+    pub passage: Option<passage::Passage>,
+    /// Remove the prepared prompt with its pin only while it is still intact.
+    #[serde(skip)]
+    pub instruction: Option<String>,
     #[serde(skip)]
     pub reference: Option<FileReference>,
     #[serde(skip)]

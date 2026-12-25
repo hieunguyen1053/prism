@@ -261,6 +261,20 @@ impl Worker {
             before.as_deref() != Some(&after),
             "The file already contains exactly this text"
         );
+        if let Some(selection) = self
+            .turn
+            .transcript
+            .messages
+            .last()
+            .and_then(|message| message.context.iter().find_map(|pin| pin.passage.as_ref()))
+        {
+            ensure!(tool == "Edit", "Use Edit for the selected text.");
+            selection.check(
+                rel,
+                before.as_deref().context("Selected file removed")?,
+                &after,
+            )?;
+        }
         let proposal = Proposal {
             path: rel.into(),
             tool: tool.into(),

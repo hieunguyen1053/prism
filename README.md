@@ -59,6 +59,7 @@ On a line of its own, type `fig`, `eq`, or `align` and press **Tab** to expand a
 
 ### Working with the assistant
 
+- Select a passage in the editor and choose **Rewrite**, **Shorten**, **Explain** or **Proofread**, or enter your own instruction. Inspect the editable request in Chat before sending. Removing its attachment restores your previous draft if the prepared instruction is still intact. Explanations are read-only. Revisions require approval even in Full access, stay inside the original selection and go through change review. Select the passage again if the file has changed.
 - Expand an activity summary to inspect individual calls, open project files or copy output. Failed and declined actions appear separately.
 - For longer tasks, `update_plan` updates one checklist per turn. Select **Step** to see completed, current and pending work.
 - With `request_user_input`, the assistant can ask up to three questions together. Choose an option or type an answer, then use **Next**, **Submit** or **Skip**. A suggested answer takes effect only after you submit it. Collapse chat and select **Answer questions** to return to a draft.

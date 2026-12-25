@@ -106,7 +106,9 @@ impl Workspace {
         }
         let mut expanded = String::new();
         let mut allowed = vec![];
-        if let Some(body) = prompt.strip_prefix('/') {
+        if let Some(body) = prompt.strip_prefix('/')
+            && !self.chat.pins.iter().any(|pin| pin.instruction.is_some())
+        {
             let (key, arguments) = body.split_once(char::is_whitespace).unwrap_or((body, ""));
             if key == "add-dir" {
                 paths(true, false, w, cx, |s, dirs, w, cx| {
@@ -149,6 +151,32 @@ impl Workspace {
             self.expand_chat(w, cx);
             return;
         }
+        let permission_mode = self.chat.request_permission();
+        if let Some(scope) = self.chat.pins.iter().find_map(|p| p.passage.as_ref()) {
+            let valid = match self.tabs.iter().find(|t| t.rel == scope.path) {
+                Some(t) if t.dirty && t.merge.is_none() => scope.current(&t.syntax.text),
+                Some(t) if t.merge.is_some() => Err(anyhow::anyhow!(
+                    "Resolve the file conflict and select the text again."
+                )),
+                _ => project::read(&self.root, &scope.path)
+                    .and_then(|s| scope.current(&s.replace("\r\n", "\n"))),
+            };
+            if let Err(error) = valid {
+                self.chat.error = error.to_string();
+                cx.notify();
+                return;
+            }
+            allowed = [
+                "Read",
+                "Glob",
+                "Grep",
+                "Edit",
+                "request_user_input",
+                "update_plan",
+            ]
+            .map(String::from)
+            .to_vec();
+        }
         if let Err(e) = self.save_all(cx) {
             self.error(e, cx);
             return;
@@ -185,7 +213,7 @@ impl Workspace {
             transcript: self.chat.current.clone(),
             settings: self.settings.clone(),
             latex: self.build.report.clone(),
-            permission_mode: self.chat.permission_mode,
+            permission_mode,
             extra_dirs: self.chat.extra_dirs.clone(),
             allowed,
         };
@@ -194,6 +222,8 @@ impl Workspace {
         if let Some(message) = self.chat.current.messages.last_mut() {
             for pin in &mut message.context {
                 pin.inline = Default::default();
+                pin.passage = None;
+                pin.instruction = None;
             }
         }
         let (running, events) = agent::start(input, pending);
