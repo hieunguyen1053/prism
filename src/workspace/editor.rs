@@ -1,6 +1,8 @@
 use super::*;
 use regex::RegexBuilder;
 
+mod peek;
+
 type EquationPreview = (Range<usize>, Point<Pixels>, Option<Arc<Image>>);
 pub(super) struct Find {
     pub visible: bool,
@@ -12,6 +14,7 @@ pub(super) struct Find {
     regex: bool,
     pub selection: Option<(Point<Pixels>, Range<usize>)>,
     pub hover: Option<EquationPreview>,
+    peek: Option<peek::Peek>,
     pub hover_id: u64,
 }
 impl Find {
@@ -40,6 +43,7 @@ impl Find {
             replace,
             selection: None,
             hover: None,
+            peek: None,
             hover_id: 0,
         }
     }
@@ -166,6 +170,7 @@ impl Workspace {
         cx.notify()
     }
     pub(super) fn reset_find(&mut self, cx: &mut Context<Self>) {
+        self.close_reference(cx);
         if self.find.visible
             && let Some(m) = self.active_tab().and_then(|t| t.matches.as_ref())
         {
@@ -572,6 +577,9 @@ impl Workspace {
                     });
                 }),
             )
+            .on_scroll(cx.listener(|s, _, _, cx| {
+                s.close_reference(cx);
+            }))
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|s, _, _, _| s.find.pressed = false),

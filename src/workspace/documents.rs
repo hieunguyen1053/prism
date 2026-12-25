@@ -365,6 +365,7 @@ impl Workspace {
             let rel = t.rel.clone();
             let _ = self.store.set(&self.recovery_key(&rel), &());
         }
+        self.close_reference(cx);
         if self.find.visible {
             self.mark_matches(cx);
         }

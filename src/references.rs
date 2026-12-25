@@ -1,4 +1,5 @@
 //! Resolve static TeX references without executing document commands.
+pub mod lookup;
 use crate::{
     bibliography::Files,
     latex,
