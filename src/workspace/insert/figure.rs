@@ -2,6 +2,13 @@ use super::*;
 mod model;
 use model::{Asset, ContextInfo, supported};
 
+pub(super) fn project_thumbnail(root: &Path, main: &str, path: &str) -> Result<Arc<Image>> {
+    let dir = Path::new(main).parent().unwrap_or(Path::new(""));
+    let rel = project::source_reference(dir, path).context("Image outside the project")?;
+    let file = project::project_path(root, rel.to_str().context("Invalid image name")?)?;
+    Ok(Asset::open(root, &file, main)?.preview)
+}
+
 pub(super) struct Figure {
     info: ContextInfo,
     width: Entity<InputState>,

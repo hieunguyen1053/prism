@@ -66,30 +66,7 @@ fn decode(raw: &str) -> Result<String> {
     {
         txt = inner;
     }
-    let mut result = String::new();
-    while !txt.is_empty() {
-        if let Some(rest) = txt.strip_prefix(r"\textbackslash{}") {
-            result.push('\\');
-            txt = rest;
-        } else if let Some(rest) = txt.strip_prefix(r"\textasciitilde{}") {
-            result.push('~');
-            txt = rest;
-        } else if let Some(rest) = txt.strip_prefix(r"\textasciicircum{}") {
-            result.push('^');
-            txt = rest;
-        } else if let Some(rest) = txt.strip_prefix('\\') {
-            let ch = rest.chars().next().context("Unfinished cell command")?;
-            ensure!(r"#%&$_{}".contains(ch), "Table contains commands or spans");
-            result.push(ch);
-            txt = &rest[ch.len_utf8()..];
-        } else {
-            let ch = txt.chars().next().unwrap();
-            ensure!(!"#%&$_{}~^".contains(ch), "Table contains TeX markup");
-            result.push(ch);
-            txt = &txt[ch.len_utf8()..];
-        }
-    }
-    Ok(result)
+    latex::plain::unescape(txt)
 }
 
 impl Existing {
