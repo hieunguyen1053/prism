@@ -114,6 +114,27 @@ class Handler(BaseHTTPRequestHandler):
                 assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
+        if model == "literature":
+            raw = json.dumps(items)
+            assert "Private title" not in raw and "unselected.txt" not in raw
+            assert "Do not replay earlier material" not in raw
+            parts = items[-1]["content"]
+            rendered = "\n".join(p.get("text","") for p in parts)
+            assert "Does feedback improve recall?" in rendered, rendered[-500:]
+            assert "12 points" in rendered and "Recall did not change" in rendered, rendered[:1500]
+            assert "Page 1 of 1" in rendered and "Page 2 of 2" in rendered
+            assert '"key":"trial"' in rendered and '"key":"beta"' in rendered
+            assert "damaged.pdf" in rendered and "unreadable" in rendered
+            assert sum(p["type"] in ("input_image", "image_url") for p in parts) == 3
+            assert all(t.get("function", t)["name"] in ("Read", "request_user_input") for t in data["tools"])
+            guide = data["instructions"] if is_responses else items[0]["content"]
+            assert "disagreements" in guide and "limitations" in guide
+            output = responses if is_responses else chat_completions
+            self.respond(output(text="The randomized trial reported a gain of 12 points after a week [trial, p. 1]. "
+                "The cohort found no change after six months [beta, p. 2]. The follow-up periods differ. "
+                "A single campus and self selection limit generalization. Unreadable source — damaged.pdf."),
+                "text/event-stream")
+            return
         if model in ("academic", "academic-clean"):
             parts = next(m["content"] for m in items if m.get("role") == "user")
             instruction = parts[-1]["text"]

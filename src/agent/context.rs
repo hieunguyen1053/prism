@@ -243,6 +243,9 @@ fn collect_outlines<'a>(
 }
 
 pub(super) fn snapshot(turn: &Turn) -> Result<serde_json::Value> {
+    if let Some(user) = turn.selected_material() {
+        return crate::conversation::research::manifest(&turn.root, user);
+    }
     let mut files = project::scan(&turn.root)?;
     files.retain(|f| f.kind != Kind::Folder && actions::writable(&f.rel).is_ok());
     let active = files

@@ -152,6 +152,14 @@ impl Workspace {
             return;
         }
         let permission_mode = self.chat.request_permission();
+        if let Some(skill) = self.chat.builtin() {
+            if let Err(error) = skill.validate(&self.chat.pins) {
+                self.chat.error = error.to_string();
+                cx.notify();
+                return;
+            }
+            allowed = skill.tools();
+        }
         if self.chat.transcribing() {
             // The selected pixels and authored prompt are already attached.
             allowed = vec!["request_user_input".into()];
@@ -228,6 +236,8 @@ impl Workspace {
                 pin.inline = Default::default();
                 pin.passage = None;
                 pin.transcription = None;
+                pin.builtin = None;
+                pin.project_file = None;
                 pin.instruction = None;
             }
         }

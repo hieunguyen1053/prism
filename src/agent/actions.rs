@@ -125,6 +125,12 @@ impl Worker {
 
     fn read_file(&self, args: &tools::Read) -> Result<Output> {
         let rel = &args.file_path;
+        if let Some(message) = self.turn.selected_material() {
+            ensure!(
+                message.permits_source(rel),
+                "This file is outside the selected materials. Ask the author to attach it."
+            );
+        }
         let read = |doc: Document| {
             doc.read(args.offset, args.limit, args.pages.as_deref(), || {
                 self.check()

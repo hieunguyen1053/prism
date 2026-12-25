@@ -42,6 +42,15 @@ pub struct Turn {
     pub allowed: Vec<String>,
 }
 
+impl Turn {
+    fn selected_material(&self) -> Option<&crate::conversation::Message> {
+        self.transcript
+            .messages
+            .last()
+            .filter(|m| m.builtin().is_some())
+    }
+}
+
 /// Only explicit permission buttons can satisfy a write or shell request.
 #[derive(Clone)]
 pub enum ApprovalAction {
