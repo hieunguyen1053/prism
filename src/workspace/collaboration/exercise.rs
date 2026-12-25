@@ -117,6 +117,109 @@ impl Workspace {
         eprintln!(
             "✓ Local comment, reply, resolve, reopen, relocated Unicode selection and reattachment"
         );
+        Self::exercise_changes(d).await?;
+        Ok(())
+    }
+
+    async fn exercise_changes(d: &mut Driver<'_, Self>) -> Result<()> {
+        let root = sandbox()?.join("projects/sample");
+        let file = root.join("chapter.tex");
+        let other = root.join("references.bib");
+        let references = fs::read_to_string(&other)?;
+        let base = "Early results\nKeep this sentence.\nProvisional finding.\nEnd of chapter.\n";
+        fs::write(&file, base)?;
+        let head = fixture::commit(&root, &["chapter.tex"])?;
+        let index = fs::read(root.join(".git/index"))?;
+        let accepted = base.replace("Early results", "Pilot results");
+        fs::write(&file, accepted.replace("Provisional", "Conclusive"))?;
+        fs::write(&other, format!("{references}\n% Verify author name.\n"))?;
+        d.change(|s, w, cx| {
+            s.refresh_project(w, cx);
+            s.switch_git(Page::Changes, w, cx);
+        })?;
+        d.until("Three manuscript changes", |s, _| {
+            !s.collaboration.busy
+                && s.collaboration
+                    .changes
+                    .review
+                    .as_ref()
+                    .is_some_and(|r| r.changes.len() == 3)
+        })
+        .await?;
+        for which in [1, 0] {
+            d.change(|s, _, cx| {
+                s.collaboration.changes.recent = true;
+                cx.notify();
+            })?;
+            d.frame().await?;
+            let point = d.read(|s, _| s.collaboration.changes.choices.borrow()[which])?;
+            d.click(point.x.into(), point.y.into()).await?;
+            d.until("Pick baseline from history", |s, _| {
+                !s.collaboration.busy
+                    && !s.collaboration.changes.recent
+                    && s.collaboration
+                        .changes
+                        .review
+                        .as_ref()
+                        .is_some_and(|r| r.baseline == r.revisions[which].0)
+            })
+            .await?;
+        }
+        for (pos, path) in [(2, "references.bib"), (0, "chapter.tex")] {
+            d.change(|s, w, cx| s.show_git_change(pos, true, w, cx))?;
+            ensure!(
+                d.read(|s, _| s.active_tab().is_some_and(|t| t.rel == path))?,
+                "Navigate to {path}"
+            );
+        }
+        d.frame().await?;
+        d.shot("git-review")?;
+        for (button, count) in [(0, 2), (1, 1)] {
+            d.frame().await?;
+            let at = d.read(|s, _| s.collaboration.changes.controls.borrow()[button])?;
+            d.click(at.x.into(), at.y.into()).await?;
+            d.until("Individual decision", |s, _| {
+                !s.collaboration.busy
+                    && s.collaboration
+                        .changes
+                        .review
+                        .as_ref()
+                        .is_some_and(|r| r.accepted == 1 && r.changes.len() == count)
+            })
+            .await?;
+        }
+        ensure!(fs::read_to_string(&file)? == accepted);
+        d.change(|s, w, cx| {
+            s.collaboration.changes = changes::Changes::new(w, cx);
+            s.switch_git(Page::Changes, w, cx);
+        })?;
+        d.until("Remaining decision after reopen", |s, _| {
+            !s.collaboration.busy
+                && s.collaboration.changes.review.as_ref().is_some_and(|r| {
+                    r.baseline == head.to_string()
+                        && r.accepted == 1
+                        && r.changes.len() == 1
+                        && r.changes[0].path() == "references.bib"
+                })
+        })
+        .await?;
+        d.frame().await?;
+        let incoming = format!("{references}\n% External edit.\n");
+        fs::write(&other, &incoming)?;
+        let at = d.read(|s, _| s.collaboration.changes.controls.borrow()[1])?;
+        d.click(at.x.into(), at.y.into()).await?;
+        d.until("Reject stale change", |s, _| {
+            s.collaboration.error.contains("Refresh")
+        })
+        .await?;
+        d.frame().await?;
+        d.shot("git-stale")?;
+        ensure!(fs::read_to_string(&other)? == incoming);
+        ensure!(fs::read(root.join(".git/index"))? == index);
+        ensure!(git2::Repository::open(&root)?.head()?.target() == Some(head));
+        eprintln!(
+            "✓ Git review across two files, individual accept/reject, saved decisions and concurrent edit"
+        );
         Ok(())
     }
 }

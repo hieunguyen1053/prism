@@ -72,6 +72,12 @@ Open the top-level folder of a Git checkout that has an initial commit. Select a
 
 Discussion commits use a separate local ref, `refs/prism/comments`. They never stage a manuscript or use the private Versions history. **Fetch comments** merges discussion events from the configured remote. **Publish comments…** asks before pushing the discussion history to the remote branch `prism-comments`. This includes quoted text, Git display names, timestamps, replies and earlier versions of anchors. Treat them as shared content. If another author has published first, fetch their comments and review the result before publishing again. Remote operations require Git on your PATH.
 
+### Review manuscript changes
+
+Go to **Git → Track changes** and compare saved files with a branch, tag, commit or revision such as `HEAD~1`. Choose **Recent** to pick a commit from the history. The review pins that commit until you compare again. Save any unsaved buffers first. Use the arrows or a file name to move between changes.
+
+**Accept** remembers this exact change locally. **Reject** restores only the selected lines from the baseline. Rejecting an added file requires a separate confirmation to move it to Trash. Refresh after an external edit or a change to HEAD or the index. Neither action stages files or creates commits. Review covers visible UTF-8 manuscript sources up to 4 MiB per file and 64 MiB per comparison.
+
 ### Folding LaTeX source
 
 Click a fold control in the gutter or use **Cmd+Option+[** on macOS and **Ctrl+Alt+[** on Windows and Linux to collapse the current section, environment, or preamble. Use the same modifiers with **]** to expand it. Navigating to a hidden match opens its enclosing folds.

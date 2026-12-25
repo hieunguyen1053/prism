@@ -1,10 +1,20 @@
 //! Project Git is opt-in and separate from the Versions panel.
+mod changes;
 mod discussions;
 #[cfg(feature = "visual-tests")]
 mod exercise;
 use super::*;
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Comments,
+    Changes,
+}
+
 pub(super) struct State {
+    page: Page,
+    changes: changes::Changes,
     discussions: discussions::Discussions,
     busy: bool,
     error: String,
@@ -14,6 +24,8 @@ pub(super) struct State {
 impl State {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         Self {
+            page: Page::Comments,
+            changes: changes::Changes::new(w, cx),
             discussions: discussions::Discussions::new(w, cx),
             busy: false,
             error: String::new(),
@@ -47,46 +59,82 @@ impl Workspace {
             self.chat.mode = ChatMode::Minimal;
         }
         self.show_panel(Panel::Git, cx);
-        self.refresh_discussions(start, w, cx);
+        if start {
+            self.collaboration.page = Page::Comments;
+            self.refresh_discussions(true, w, cx);
+        } else {
+            self.switch_git(self.collaboration.page, w, cx);
+        }
+    }
+
+    fn switch_git(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        if self.collaboration.busy {
+            return;
+        }
+        self.collaboration.page = page;
+        self.collaboration.discussions.confirm = false;
+        match page {
+            Page::Comments => self.refresh_discussions(false, w, cx),
+            Page::Changes => self.refresh_changes(None, w, cx),
+        }
     }
 
     pub(super) fn collaboration_panel(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let project = self.root.file_name().unwrap_or_default().to_string_lossy();
         let state = &self.collaboration;
-        let mut panel = col()
-            .size_full()
-            .bg(p.right_panel)
-            .text_color(p.text)
-            .child(
-                row()
-                    .w_full()
-                    .h(px(48.))
-                    .flex_shrink_0()
-                    .px(px(14.))
-                    .gap(px(8.))
-                    .border_b_1()
-                    .border_color(p.border)
-                    .child(icon("git-branch", 16.))
-                    .child(title("Git"))
-                    .child(
-                        label(project.to_string(), 13., 18.)
-                            .truncate()
-                            .text_color(p.secondary)
-                            .flex_1(),
-                    )
-                    .child(
-                        icon_btn("git-refresh", "refresh-cw", p)
-                            .tooltip("Refresh project Git")
-                            .on_click(
-                                cx.listener(|s, _, w, cx| s.refresh_discussions(false, w, cx)),
-                            ),
-                    )
-                    .child(
-                        icon_btn("close-git", "x", p)
-                            .tooltip("Return to PDF")
-                            .on_click(cx.listener(|s, _, _, cx| s.show_panel(Panel::Pdf, cx))),
-                    ),
+        let mut panel =
+            col()
+                .size_full()
+                .bg(p.right_panel)
+                .text_color(p.text)
+                .child(
+                    row()
+                        .w_full()
+                        .h(px(48.))
+                        .flex_shrink_0()
+                        .px(px(14.))
+                        .gap(px(8.))
+                        .border_b_1()
+                        .border_color(p.border)
+                        .child(icon("git-branch", 16.))
+                        .child(title("Git"))
+                        .child(
+                            label(project.to_string(), 13., 18.)
+                                .truncate()
+                                .text_color(p.secondary)
+                                .flex_1(),
+                        )
+                        .child(
+                            icon_btn("git-refresh", "refresh-cw", p)
+                                .tooltip("Refresh project Git")
+                                .on_click(cx.listener(|s, _, w, cx| {
+                                    s.switch_git(s.collaboration.page, w, cx)
+                                })),
+                        )
+                        .child(
+                            icon_btn("close-git", "x", p)
+                                .tooltip("Return to PDF")
+                                .on_click(cx.listener(|s, _, _, cx| s.show_panel(Panel::Pdf, cx))),
+                        ),
+                );
+        let mut tabs = row().px(px(14.)).pt(px(10.)).gap(px(6.)).flex_shrink_0();
+        for (i, (page, name)) in [
+            (Page::Comments, "Comments"),
+            (Page::Changes, "Track changes"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            tabs = tabs.child(
+                button(("git-page", i))
+                    .h(px(30.))
+                    .px(px(10.))
+                    .when(page == state.page, |b| b.bg(p.active))
+                    .child(label(name, 13., 18.))
+                    .on_click(cx.listener(move |s, _, w, cx| s.switch_git(page, w, cx))),
             );
+        }
+        panel = panel.child(tabs);
         if !state.error.is_empty() || !state.status.is_empty() {
             let failed = !state.error.is_empty();
             panel = panel.child(
@@ -111,6 +159,9 @@ impl Workspace {
                 }),
             );
         }
-        panel.child(self.discussions_panel(p, cx))
+        panel.child(match state.page {
+            Page::Comments => self.discussions_panel(p, cx),
+            Page::Changes => self.changes_panel(p, cx),
+        })
     }
 }
