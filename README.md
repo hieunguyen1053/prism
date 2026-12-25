@@ -18,6 +18,8 @@ Prism brings LaTeX editing, compilation, PDF review, project history, and AI-ass
 - **Keep projects on your machine.** Project files, application settings, and local history stay on disk. Chat sends the conversation and relevant project context to your configured provider.
 - **Use a native desktop app.** Prism targets Apple Silicon Macs, Windows 11 x64, and Ubuntu 24.04 LTS x86_64.
 
+See the [Prism roadmap](ROADMAP.md) to follow planned features and join the discussion on GitHub.
+
 ## Download
 
 The release workflow publishes versioned builds to the [Releases page](https://github.com/hieunguyen1053/prism/releases). Each release contains these platform packages and SHA-256 checksums:
