@@ -55,7 +55,7 @@ impl Workspace {
         ensure!(root.join("main.synctex.gz").is_file(), "Missing SyncTeX");
         d.frame().await?;
         d.change(|s, w, cx| s.replace(0..skeleton.len(), original.into(), Some(0..0), w, cx))?;
-        d.key("cmd-enter").await?;
+        Self::exercise_commands(d).await?;
         d.until("recompile full paper", |s, _| s.build.job.is_none())
             .await?;
         ensure!(
@@ -364,8 +364,10 @@ impl Workspace {
             s.dialog.is_none() && settings::current(cx).is_none() && cx.windows().len() == 1
         })
         .await?;
-        d.key("cmd-,").await?;
-        d.until("Reopen Settings via shortcut", |_, cx| {
+        d.key("cmd-shift-p").await?;
+        d.type_text("settings").await?;
+        d.key("enter").await?;
+        d.until("Reopen Settings via the command palette", |_, cx| {
             settings::current(cx).is_some()
         })
         .await?;

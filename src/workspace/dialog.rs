@@ -246,6 +246,9 @@ impl Workspace {
             .rounded(px(24.))
             .shadow(panel_shadows().to_vec())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
+        if dialog == &Dialog::Commands {
+            return self.command_card(card, p, cx);
+        }
         if dialog == &Dialog::ProjectSearch {
             return self.search_card(card, p, cx);
         }
