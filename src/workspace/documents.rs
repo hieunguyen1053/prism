@@ -269,6 +269,7 @@ impl Workspace {
             return;
         }
         self.reset_find(cx);
+        self.stops = None;
         self.active = Some(i);
         self.find.selection = None;
         self.find.hover = None;
@@ -344,6 +345,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let dark = self.p(w).dark;
+        let active = self.active_editor().as_ref() == Some(editor);
         let Some(t) = self
             .tabs
             .iter_mut()
@@ -360,6 +362,14 @@ impl Workspace {
         } else {
             t.saved != text
         };
+        if active
+            && self
+                .stops
+                .as_mut()
+                .is_some_and(|stops| !stops.track(&t.syntax.text, &text))
+        {
+            self.stops = None;
+        }
         t.syntax.update(text);
         let dec = t.syntax.decorations(dark);
         if let Some(colors) = &t.colors {
@@ -594,6 +604,7 @@ impl Workspace {
                 pdf.clear(w, cx);
             }
             if self.active == Some(i) {
+                self.stops = None;
                 self.find.selection = None;
                 self.find.hover = None;
                 if self.find.visible {

@@ -12,6 +12,7 @@ mod preview;
 mod selection;
 pub(crate) mod settings;
 mod sidebar;
+mod snippets;
 mod tools;
 
 use crate::{
@@ -131,6 +132,7 @@ pub struct Workspace {
     entry: Entity<InputState>,
     search: Entity<InputState>,
     search_index: usize,
+    stops: Option<snippets::Stops>,
     find: Find,
     selection_input: Entity<InputState>,
     chat: Chat,
@@ -263,6 +265,7 @@ impl Workspace {
             entry,
             search,
             search_index: 0,
+            stops: None,
             find: Find::new(w, cx),
             selection_input,
             settings_error,
@@ -456,7 +459,8 @@ impl Workspace {
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         let cmd = m.platform || m.control;
-        if key == "escape" {
+        if self.snippet_key(e, w, cx) {
+        } else if key == "escape" {
             if self.menu.take().is_some() {
             } else if self.dialog.is_some() {
                 self.dismiss(w, cx)

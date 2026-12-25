@@ -43,6 +43,10 @@ For multi-file documents, use **Open Folder** on the directory containing the ma
 
 Prism refreshes a compact project map for each chat turn. It helps the assistant locate the main document, follow LaTeX includes and bibliography links, and find relevant sections. Large projects may have a partial map. The assistant can search the project and read specific sources or PDF pages as needed.
 
+### LaTeX snippets
+
+On a line of its own, type `fig`, `eq`, or `align` and press **Tab** to expand a figure, equation, or aligned equation block. Use **Tab** and **Shift+Tab** to move between fields and **Escape** to finish. The figure snippet uses `graphicx` and the alignment snippet uses `amsmath`. Add those packages to your preamble when needed.
+
 ### Working with the assistant
 
 - Expand an activity summary to inspect individual calls, open project files or copy output. Failed and declined actions appear separately.
