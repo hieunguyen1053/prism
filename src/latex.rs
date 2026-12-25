@@ -1,4 +1,5 @@
 mod folds;
+pub mod words;
 use crate::project::Kind;
 use gpui::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle, px, rgb};
 use gpui_component::input::TextDecoration;
@@ -519,50 +520,6 @@ pub fn parse_math(value: &str) -> Option<(String, bool)> {
     }
     None
 }
-pub const METRICS: [&str; 8] = [
-    "Words",
-    "Words in Text",
-    "Words in Headers",
-    "Words outside text",
-    "Number of headers",
-    "Number of figures",
-    "Number of math inlines",
-    "Number of math displayed",
-];
-pub fn metrics(text: &str) -> [usize; 8] {
-    let r = |s: &str| Regex::new(s).unwrap();
-    let comments = r(r"(?m)(^|[^\\])%[^\n]*");
-    let clean = comments.replace_all(text, "$1");
-    let words = r(r"\b[\p{L}\p{N}']+\b");
-    let count = |s: &str| words.find_iter(s).count();
-    let headings = r(r"\\(?:part|chapter|section|subsection|subsubsection)\*?\{([^}]*)\}");
-    let header = headings.captures_iter(&clean).map(|m| count(&m[1])).sum();
-    let body = headings.replace_all(&clean, " ");
-    let body = r(r"\\[A-Za-z@]+(?:\[[^\]]*\])?(?:\{[^{}]*\})?").replace_all(&body, " ");
-    let body = r(r"(?s)\$[^$]*\$|\\\[.*?\\\]|[{}\[\]<>]").replace_all(&body, " ");
-    let all = count(&clean);
-    let plain = count(&body);
-    let hdr = headings.find_iter(&clean).count();
-    let figures = r(r"\\begin\{figure\*?\}|\\includegraphics\b")
-        .find_iter(&clean)
-        .count();
-    let stripped = r(r"(?s)\$\$.*?\$\$|\\\$").replace_all(&clean, " ");
-    let inline = r(r"\$[^$]+\$").find_iter(&stripped).count();
-    let block = r(r"(?s)\\\[.*?\\\]|\\begin\{(?:equation|align|gather|multline)\*?\}")
-        .find_iter(&clean)
-        .count();
-    [
-        all,
-        plain,
-        header,
-        all.saturating_sub(plain),
-        hdr,
-        figures,
-        inline,
-        block,
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -610,9 +567,8 @@ mod tests {
         }
     }
     #[test]
-    fn metrics_fixture() {
+    fn standard_paper_syntax() {
         let text = include_str!("../tests/fixtures/paper-standard/main.tex");
-        assert_eq!(metrics(text), [58, 3, 6, 55, 5, 0, 0, 0]);
         let syntax = Syntax::new(Kind::Tex, text.into());
         assert_eq!(syntax.problems.len(), 0, "{:?}", syntax.problems);
         assert_eq!(syntax.outline.len(), 5);

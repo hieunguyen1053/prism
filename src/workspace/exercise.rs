@@ -255,6 +255,7 @@ impl Workspace {
         Self::check_panel_inset(d)?;
         d.click(895., 42.).await?;
         ensure!(d.read(|s, _| s.panel == Panel::Info)?, "Tools");
+        Self::exercise_words(d).await?;
         Self::exercise_health(d).await?;
         Self::check_chat_border(d)?;
         for (x, tab) in [
