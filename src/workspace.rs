@@ -9,6 +9,7 @@ mod editor;
 mod exercise;
 mod folding;
 mod merge;
+mod outline;
 mod pictures;
 mod preview;
 mod project_search;
@@ -136,6 +137,7 @@ pub struct Workspace {
     tools: Tools,
     side: Side,
     open_dirs: HashSet<String>,
+    document_outline: outline::Outline,
     outline: bool,
     outline_height: f32,
     resize: Option<Resize>,
@@ -281,6 +283,7 @@ impl Workspace {
             tools: Tools::default(),
             side: Side::Files,
             open_dirs: HashSet::new(),
+            document_outline: Default::default(),
             outline: true,
             outline_height: 0.,
             resize: None,

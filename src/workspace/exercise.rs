@@ -69,6 +69,7 @@ impl Workspace {
             s.restyle(w, cx);
         })?;
         d.frame().await?;
+        Self::exercise_outline(d).await?;
         Self::check_panel_inset(d)?;
         Self::exercise_rename(d).await?;
         Self::exercise_definition(d).await?;
