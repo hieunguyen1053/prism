@@ -5,6 +5,8 @@ use regex::Regex;
 use std::{ops::Range, sync::LazyLock};
 use tree_sitter::{InputEdit, Parser, Point, Tree};
 
+pub mod plain;
+
 #[derive(Debug, Clone)]
 pub struct Heading {
     pub title: String,

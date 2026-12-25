@@ -216,6 +216,14 @@ impl Workspace {
         }
         Ok(())
     }
+    pub(super) fn cancel_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss(w, cx);
+        if self.insert.take().is_some()
+            && let Some(editor) = self.active_editor()
+        {
+            editor.update(cx, |field, cx| field.focus(w, cx));
+        }
+    }
     pub(super) fn submit_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.dialog.clone() else {
             return;
@@ -450,6 +458,7 @@ impl Workspace {
             );
         }
         let (heading, desc, submit, editable) = match dialog {
+            Dialog::Insert => return self.insert_card(p, cx),
             Dialog::New(parent, folder) => (
                 format!(
                     "New {}{}",
@@ -621,6 +630,7 @@ impl Workspace {
             }));
         let (mut count, mut width) = (3, 178.);
         match popup {
+            Popup::Insert => (menu, count, width) = self.insert_menu(menu, p, cx),
             Popup::NewChat => {
                 count = 1;
                 menu = menu.child(

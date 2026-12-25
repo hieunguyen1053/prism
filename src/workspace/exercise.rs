@@ -74,6 +74,7 @@ impl Workspace {
         d.click(100., 73.).await?;
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
         d.click(42., 72.).await?;
+        Self::exercise_table(d).await?;
         d.click(70., 205.).await?;
         ensure!(
             d.read(|s, _| s.active_tab().is_some_and(|t| t.kind == Kind::Bib))?,

@@ -15,6 +15,7 @@ mod review;
 mod runtime;
 mod storage;
 mod synctex;
+mod table;
 mod ui;
 mod workspace;
 mod zotero;

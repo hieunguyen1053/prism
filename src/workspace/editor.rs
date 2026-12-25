@@ -450,6 +450,19 @@ impl Workspace {
                     .on_click(cx.listener(|v, _, w, cx| v.expand_chat(w, cx))),
             )
             .child(strip)
+            .when(
+                self.active_tab()
+                    .is_some_and(|t| t.kind == Kind::Tex && t.editor.is_some()),
+                |bar| {
+                    bar.child(
+                        icon_btn("insert", "plus", p)
+                            .tooltip("Insert LaTeX")
+                            .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
+                                s.menu(Popup::Insert, e.position(), cx)
+                            })),
+                    )
+                },
+            )
             .child(
                 button("tools")
                     .h(px(32.))
