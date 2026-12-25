@@ -1,10 +1,11 @@
 use super::*;
-use crate::table::Table;
+use crate::table::{Existing, Table, tabular_at};
 
 // Only instantiate input views for the current page, including when importing a large range.
 const PAGE: [usize; 2] = [5, 4];
 
 pub(super) struct Grid {
+    original: Option<Existing>,
     model: Table,
     offset: [usize; 2],
     fields: Vec<Vec<Entity<TextareaState>>>,
@@ -18,6 +19,7 @@ impl Grid {
         let mut grid = Self {
             caption: edit_field("Caption", &model.caption, w, cx),
             label: edit_field("Label (optional)", &model.label, w, cx),
+            original: None,
             model,
             offset: [0, 0],
             fields: Vec::new(),
@@ -67,7 +69,15 @@ impl Grid {
     }
 
     pub(super) fn source(&self, cx: &App) -> Result<String> {
-        self.snapshot(cx).latex()
+        let model = self.snapshot(cx);
+        match &self.original {
+            Some(source) => source.update(&model),
+            None => model.latex(),
+        }
+    }
+
+    pub(super) fn editing(&self) -> bool {
+        self.original.is_some()
     }
 
     fn step(
@@ -203,17 +213,49 @@ impl Grid {
                     .child(self.controls(1, p, cx)),
             )
             .child(grid)
-            .child(
-                row()
-                    .gap(px(8.))
-                    .mt(px(4.))
-                    .child(spacer().child(field(&self.caption, p)))
-                    .child(div().w(px(210.)).child(field(&self.label, p))),
-            )
+            .when(!self.editing(), |view| {
+                view.child(
+                    row()
+                        .gap(px(8.))
+                        .mt(px(4.))
+                        .child(spacer().child(field(&self.caption, p)))
+                        .child(div().w(px(210.)).child(field(&self.label, p))),
+                )
+            })
     }
 }
 
 impl Workspace {
+    pub(super) fn edit_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let Some(editor) = self.active_editor() else {
+            return;
+        };
+        let text = &self.active_tab().unwrap().syntax.text;
+        let Some(range) = tabular_at(text, editor.read(cx).selected_range().start) else {
+            self.msg("Place the cursor in a tabular environment.", false, cx);
+            return;
+        };
+        match Existing::parse(&text[range.clone()]) {
+            Ok(original) => {
+                let mut grid = Grid::new(original.model.clone(), w, cx);
+                grid.original = Some(original);
+                grid.notice = Some(
+                    "Only the tabular environment will change. Captions and labels stay in source."
+                        .into(),
+                );
+                self.start_insert(Draft::Table(grid), cx);
+                if let Some(insert) = &mut self.insert {
+                    insert.range = range;
+                }
+            }
+            Err(e) => {
+                editor.update(cx, |ed, cx| ed.focus(w, cx));
+                self.msg(format!("{e}. Edit this table in source."), false, cx);
+            }
+        }
+    }
+
     pub(super) fn paste_spreadsheet(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         match crate::table::spreadsheet(text) {
@@ -238,6 +280,44 @@ impl Workspace {
         d: &mut crate::exercise::Driver<'_, Self>,
     ) -> Result<()> {
         let original = d.read(|s, _| s.active_tab().unwrap().syntax.text.clone())?;
+        let table = r"\begin{table}\caption{Example}\label{t}\begin{tabular}{lr}R\&D & 10\% \\ End & 2\\\end{tabular}\end{table}";
+        let at = table.find("R").unwrap();
+        d.change(|s, w, cx| {
+            s.replace(0..0, table.into(), Some(at..at), w, cx);
+            s.edit_table(w, cx);
+        })?;
+        d.frame().await?;
+        d.shot("table-edit")?;
+        d.change(|s, w, cx| -> Result<()> {
+            let Some(Draft::Table(grid)) = s.insert.as_ref().map(|i| &i.draft) else {
+                anyhow::bail!("Edit grid unavailable")
+            };
+            ensure!(
+                grid.editing() && grid.snapshot(cx).cells[0][0] == "R&D",
+                "Decode escaped cells"
+            );
+            let unchanged = grid.source(cx)?;
+            s.apply_insert(unchanged, w, cx);
+            s.edit_table(w, cx);
+            let Some(Draft::Table(grid)) = s.insert.as_ref().map(|i| &i.draft) else {
+                anyhow::bail!("Reopen grid")
+            };
+            grid.fields[0][1].update(cx, |s, cx| s.set_value("25%", w, cx));
+            s.apply_insert(grid.source(cx)?, w, cx);
+            Ok(())
+        })??;
+        d.frame().await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().syntax.text
+                == format!("{}{original}", table.replace("10", "25")))?,
+            "Table patch"
+        );
+        d.key("cmd-z").await?;
+        d.key("cmd-z").await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().syntax.text == original)?,
+            "No-op table save left undo history intact"
+        );
         let range = "Café\t\tR&D\t50%\r\n\"first\nsecond\"\t\"a\tb\"";
         d.change(|s, w, cx| s.paste_spreadsheet(range, w, cx))?;
         d.frame().await?;
