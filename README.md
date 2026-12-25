@@ -116,4 +116,4 @@ Prism is maintained as an open-source project. Sponsorship helps fund cross-plat
 
 Prism is licensed under [AGPL-3.0-only](LICENSE). Third-party dependency notices and bundled resource licenses are included in `resources/licenses` in release packages and listed in [`licenses/`](licenses/).
 
-Prism's initial codebase builds on Lumen at commit `4f69a8a`. The project also uses GPUI, MuPDF, Tectonic, tex-fmt, and other open-source software; see the bundled notices for the full dependency list.
+Prism uses GPUI, MuPDF, Tectonic, tex-fmt, and other open-source software. See the bundled notices for the full dependency list.
