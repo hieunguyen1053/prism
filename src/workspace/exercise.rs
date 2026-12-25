@@ -71,6 +71,7 @@ impl Workspace {
         d.frame().await?;
         Self::check_panel_inset(d)?;
         d.shot("workspace")?;
+        Self::exercise_symbols(d).await?;
         d.click(100., 73.).await?;
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
         d.click(42., 72.).await?;

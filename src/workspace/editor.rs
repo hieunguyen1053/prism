@@ -1,3 +1,4 @@
+pub(super) mod symbols;
 use super::*;
 use regex::RegexBuilder;
 
