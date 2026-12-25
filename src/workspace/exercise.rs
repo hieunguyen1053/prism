@@ -73,6 +73,7 @@ impl Workspace {
         d.shot("workspace")?;
         d.click(100., 73.).await?;
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
+        Self::exercise_citations(d).await?;
         d.click(42., 72.).await?;
         d.click(70., 205.).await?;
         ensure!(

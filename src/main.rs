@@ -1,5 +1,6 @@
 mod agent;
 mod auth;
+mod bibliography;
 mod compiler;
 mod conversation;
 #[cfg(feature = "visual-tests")]

@@ -1,3 +1,4 @@
+pub(super) mod citations;
 use super::*;
 use gpui_component::{
     Sizable as _,
@@ -318,6 +319,9 @@ impl Workspace {
                         .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                 ),
             );
+        }
+        if dialog == &Dialog::Citations {
+            return self.citation_card(card, p, cx);
         }
         if dialog == &Dialog::Debug {
             let info = format!(
@@ -807,6 +811,13 @@ impl Workspace {
                             }),
                         ),
                     );
+                if self.active_tab().is_some_and(|t| t.kind == Kind::Tex) {
+                    count += 1;
+                    menu = menu.child(
+                        menu_item("citation", "search", "Find reference…", p)
+                            .on_click(cx.listener(|s, _, w, cx| s.open_citations(w, cx))),
+                    );
+                }
             }
             Popup::Model | Popup::Effort | Popup::Permission | Popup::Chat(_) => {
                 (menu, count, width) = self.chat_menu(menu, popup, p, cx);

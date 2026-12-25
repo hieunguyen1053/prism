@@ -82,6 +82,7 @@ enum Dialog {
     Debug,
     Label(String),
     Restore(String),
+    Citations,
     RenameChat(usize),
     DeleteChat(usize),
     Conflict(String),
@@ -134,6 +135,7 @@ pub struct Workspace {
     chat: Chat,
     settings_error: Option<String>,
     notice: Option<Notice>,
+    citations: dialog::citations::Picker,
     next_notice: u64,
     sidebar_width: f32,
     editor_width: f32,
@@ -264,6 +266,7 @@ impl Workspace {
             selection_input,
             settings_error,
             notice: None,
+            citations: dialog::citations::Picker::new(w, cx),
             next_notice: 0,
             sidebar_width: 280.,
             editor_width: split_width(pane_space(1400., 280.), 0.595),
@@ -412,6 +415,9 @@ impl Workspace {
         cx.notify()
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(Dialog::Citations) {
+            self.citations.clear();
+        }
         self.menu = None;
         self.dialog = None;
         self.focus.focus(w, cx);
@@ -474,6 +480,7 @@ impl Workspace {
                 self.move_search(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
                 self.dismiss(w, cx)
+            } else if self.dialog == Some(Dialog::Citations) && self.citation_key(key, w, cx) {
             } else {
                 return;
             }
@@ -497,6 +504,12 @@ impl Workspace {
                 "d" if m.shift => self.modal(Dialog::Debug, w, cx),
                 "," => self.open_settings(None, w, cx),
                 "x" if !m.shift => self.toggle_capture(w, cx),
+                "c" if m.shift
+                    && in_editor
+                    && self.active_tab().is_some_and(|t| t.kind == Kind::Tex) =>
+                {
+                    self.open_citations(w, cx)
+                }
                 "c" if self
                     .focused_pdf(w)
                     .is_some_and(|inline| self.pdf_copy(inline, cx)) => {}
