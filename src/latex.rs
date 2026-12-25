@@ -65,16 +65,6 @@ fn input_edit(old: &str, new: &str) -> InputEdit {
         new_end_position: position(new, new_end),
     }
 }
-fn trim_braces(s: &str) -> &str {
-    s.strip_prefix('{')
-        .and_then(|s| s.strip_suffix('}'))
-        .unwrap_or(s)
-        .trim()
-}
-fn span(text: &str, range: Range<usize>) -> &str {
-    text.get(range).unwrap_or("")
-}
-
 fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
     let field = |node: tree_sitter::Node<'_>, name: &str| {
         let group = node.child_by_field_name(name)?;
@@ -138,6 +128,16 @@ fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
         title: title.replace('\n', " "),
         line: n.start_position().row + 1,
     })
+}
+
+fn trim_braces(s: &str) -> &str {
+    s.strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .unwrap_or(s)
+        .trim()
+}
+fn span(text: &str, range: Range<usize>) -> &str {
+    text.get(range).unwrap_or("")
 }
 
 static TEX_TOKEN: LazyLock<Regex> =
