@@ -1,4 +1,5 @@
 //! Run Tectonic off the GPUI thread. Publish a complete build only on success.
+mod draft;
 mod report;
 use crate::{project, runtime, synctex::SyncMap};
 use anyhow::{Context, Result, bail, ensure};
@@ -39,11 +40,23 @@ impl Drop for Job {
 }
 impl Job {
     pub fn start(root: PathBuf, tex: String) -> (Self, Receiver<Message>) {
+        Self::launch(move |flag, tx| compile(&root, &tex, flag, tx, true))
+    }
+    pub fn draft(
+        root: PathBuf,
+        tex: String,
+        buffers: crate::bibliography::Files,
+    ) -> (Self, Receiver<Message>) {
+        Self::launch(move |flag, tx| draft::preview(&root, &tex, &buffers, flag, tx, true))
+    }
+    fn launch(
+        build: impl FnOnce(&AtomicBool, &Sender<Message>) -> Result<Build> + Send + 'static,
+    ) -> (Self, Receiver<Message>) {
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let (tx, rx) = async_channel::unbounded();
         thread::spawn(move || {
-            let r = compile(&root, &tex, &flag, &tx, true);
+            let r = build(&flag, &tx);
             let _ = tx.send_blocking(Message::Done(r));
         });
         (Self { cancel }, rx)
@@ -69,6 +82,7 @@ fn run(
     tex: &Path,
     out: &Path,
     offline: bool,
+    draft: bool,
     cancel: &AtomicBool,
     tx: &Sender<Message>,
 ) -> Result<(ExitStatus, String)> {
@@ -76,11 +90,13 @@ fn run(
     if offline {
         cmd.arg("--only-cached");
     }
+    if !draft {
+        cmd.arg("--synctex");
+    }
     let mut child = cmd
         .current_dir(root)
         .arg("--outdir")
         .arg(out)
-        .arg("--synctex")
         .arg("--print")
         .arg(tex)
         .stdout(Stdio::piped())
@@ -135,6 +151,45 @@ fn missing_dependency(log: &str) -> bool {
     .iter()
     .any(|s| log.contains(s))
 }
+fn typeset(
+    root: &Path,
+    path: &Path,
+    out: &Path,
+    draft: bool,
+    cancel: &AtomicBool,
+    tx: &Sender<Message>,
+    allow_fetch: bool,
+) -> Result<Vec<u8>> {
+    ensure!(!cancel.load(Ordering::Acquire), "Compilation cancelled");
+    let mut outcome = run(root, path, out, true, draft, cancel, tx)?;
+    if !outcome.0.success()
+        && allow_fetch
+        && !cancel.load(Ordering::Acquire)
+        && missing_dependency(&outcome.1)
+    {
+        let _ = tx.try_send(Message::Line(RETRY.into()));
+        outcome = run(root, path, out, false, draft, cancel, tx)?;
+    }
+    if !outcome.0.success() {
+        let cause = outcome
+            .1
+            .lines()
+            .find(|l| l.starts_with("error:") || l.starts_with("! ") || l.starts_with("caused by:"))
+            .unwrap_or("Check the compilation log");
+        bail!("Tectonic ({}) · {}", outcome.0, cause);
+    }
+    let data = fs::read(
+        out.join(
+            path.with_extension("pdf")
+                .file_name()
+                .context("No PDF name")?,
+        ),
+    )
+    .context("No PDF was generated")?;
+    ensure!(data.starts_with(b"%PDF"), "Invalid PDF output");
+    Ok(data)
+}
+
 static PUBLISH: Mutex<()> = Mutex::new(());
 pub fn compile(
     root: &Path,
@@ -154,25 +209,7 @@ pub fn compile(
     // old diagnostics even when the last successful PDF is still visible.
     let _ = tx.try_send(Message::Sources(stamp));
     let temp = tempfile::Builder::new().prefix("prism-build-").tempdir()?;
-    let mut outcome = run(root, &path, temp.path(), true, cancel, tx)?;
-    if !outcome.0.success()
-        && allow_fetch
-        && !cancel.load(Ordering::Acquire)
-        && missing_dependency(&outcome.1)
-    {
-        let _ = tx.try_send(Message::Line(RETRY.into()));
-        outcome = run(root, &path, temp.path(), false, cancel, tx)?;
-    }
-    if !outcome.0.success() {
-        let cause = outcome
-            .1
-            .lines()
-            .find(|l| l.starts_with("error:") || l.starts_with("! ") || l.starts_with("caused by:"))
-            .unwrap_or("Check the compilation log");
-        bail!("Tectonic ({}) · {}", outcome.0, cause);
-    }
-    let data = fs::read(temp.path().join(&pdf)).context("No PDF was generated")?;
-    ensure!(data.starts_with(b"%PDF"), "Invalid PDF output");
+    let data = typeset(root, &path, temp.path(), false, cancel, tx, allow_fetch)?;
     let _guard = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!cancel.load(Ordering::Acquire), "Compilation cancelled");
     ensure!(

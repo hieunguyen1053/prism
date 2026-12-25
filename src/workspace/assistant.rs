@@ -236,11 +236,16 @@ impl Workspace {
         if research.is_none() && self.build.scheduled.is_some() && self.settings.realtime {
             self.compile(false, w, cx);
         }
-        let pending = self.build.job.as_ref().map(|_| {
-            let (tx, rx) = std::sync::mpsc::channel();
-            self.build.agent_reply = Some(tx);
-            rx
-        });
+        let pending = self
+            .build
+            .job
+            .as_ref()
+            .filter(|_| !self.build.draft)
+            .map(|_| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.build.agent_reply = Some(tx);
+                rx
+            });
         let input = agent::Turn {
             root: self.root.clone(),
             active: self.active_tab().map(|t| t.rel.clone()).unwrap_or_default(),

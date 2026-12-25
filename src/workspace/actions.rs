@@ -5,6 +5,8 @@ use crate::runtime::shortcut_static;
 enum Command {
     Compile,
     CancelBuild,
+    Draft,
+    ExportPdf,
     ProjectSearch,
     Settings,
     OpenFile,
@@ -25,6 +27,8 @@ impl Command {
     const ANY: &[Self] = &[
         Self::Compile,
         Self::CancelBuild,
+        Self::Draft,
+        Self::ExportPdf,
         Self::ProjectSearch,
         Self::Settings,
         Self::OpenFile,
@@ -45,6 +49,8 @@ impl Command {
         match self {
             Self::Compile => ("Recompile", shortcut_static("⌘ Enter", "Ctrl+Enter")),
             Self::CancelBuild => ("Cancel compilation", ""),
+            Self::Draft => ("Toggle draft preview", ""),
+            Self::ExportPdf => ("Export final PDF…", ""),
             Self::ProjectSearch => ("Project Search", shortcut_static("⇧⌘F", "Ctrl+Shift+F")),
             Self::Settings => ("Settings", shortcut_static("⌘,", "Ctrl+,")),
             Self::OpenFile => ("Open file by name", shortcut_static("⌘P", "Ctrl+P")),
@@ -70,6 +76,8 @@ impl Command {
         match self {
             Self::Compile => s.files.iter().any(|f| f.kind == Kind::Tex),
             Self::CancelBuild => s.build.job.is_some(),
+            Self::Draft => s.build.job.is_none() && s.files.iter().any(|f| f.kind == Kind::Tex),
+            Self::ExportPdf => s.can_export_final(),
             Self::Format => {
                 editor
                     && s.settings.auto_format
@@ -156,6 +164,8 @@ impl Workspace {
         match cmd {
             Command::Compile => self.compile(true, w, cx),
             Command::CancelBuild => self.interrupt_build(cx),
+            Command::Draft => self.toggle_draft(w, cx),
+            Command::ExportPdf => self.export_final(cx),
             Command::ProjectSearch => self.modal(Dialog::ProjectSearch, w, cx),
             Command::Settings => self.open_settings(None, w, cx),
             Command::OpenFile => self.modal(Dialog::Search, w, cx),
