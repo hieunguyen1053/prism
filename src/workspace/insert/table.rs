@@ -1,0 +1,243 @@
+use super::*;
+use crate::table::Table;
+
+// Only instantiate input views for the current page, including when importing a large range.
+const PAGE: [usize; 2] = [5, 4];
+
+pub(super) struct Grid {
+    model: Table,
+    offset: [usize; 2],
+    fields: Vec<Vec<Entity<InputState>>>,
+    caption: Entity<InputState>,
+    label: Entity<InputState>,
+}
+
+impl Grid {
+    fn new(model: Table, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let mut grid = Self {
+            caption: edit_field("Caption", &model.caption, w, cx),
+            label: edit_field("Label (optional)", &model.label, w, cx),
+            model,
+            offset: [0, 0],
+            fields: Vec::new(),
+        };
+        grid.load(w, cx);
+        grid
+    }
+
+    fn load(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
+        let [r, c] = self.offset;
+        self.fields = self
+            .model
+            .cells
+            .iter()
+            .skip(r)
+            .take(PAGE[0])
+            .map(|row| {
+                row.iter()
+                    .skip(c)
+                    .take(PAGE[1])
+                    .map(|v| edit_field("", v, w, cx))
+                    .collect()
+            })
+            .collect();
+        focus_input(&self.fields[0][0], w, cx);
+    }
+
+    fn snapshot(&self, cx: &App) -> Table {
+        let mut model = self.model.clone();
+        model.caption = value(&self.caption, cx);
+        model.label = value(&self.label, cx);
+        for (row, fields) in self.fields.iter().enumerate() {
+            for (col, field) in fields.iter().enumerate() {
+                model.cells[row + self.offset[0]][col + self.offset[1]] = value(field, cx);
+            }
+        }
+        model
+    }
+
+    pub(super) fn source(&self, cx: &App) -> Result<String> {
+        self.snapshot(cx).latex()
+    }
+
+    fn step(
+        &mut self,
+        axis: usize,
+        delta: isize,
+        resize: bool,
+        w: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.model = self.snapshot(cx);
+        let mut size = [self.model.cells.len(), self.model.align.len()];
+        let page = PAGE[axis];
+        if resize {
+            size[axis] = size[axis].saturating_add_signed(delta).max(1);
+            self.model.resize(size[0], size[1]);
+            self.offset[axis] = (size[axis] - 1) / page * page;
+        } else {
+            self.offset[axis] = self.offset[axis]
+                .saturating_add_signed(delta * page as isize)
+                .min((size[axis] - 1) / page * page);
+        }
+        self.load(w, cx);
+        cx.notify();
+    }
+
+    fn controls(&self, axis: usize, p: Palette, cx: &mut Context<Workspace>) -> Div {
+        let size = [self.model.cells.len(), self.model.align.len()][axis];
+        let name = ["Rows", "Columns"][axis];
+        let first = self.offset[axis];
+        let last = (first + PAGE[axis]).min(size);
+        let mut controls = row().child(label(format!("{name}  {size}"), 13., 18.).mr(px(4.)));
+        for (i, (symbol, delta, resize, disabled, tip)) in [
+            ("minus", -1, true, size == 1, "Remove last"),
+            ("plus", 1, true, false, "Add"),
+            ("chevron-left", -1, false, first == 0, "Previous"),
+            ("chevron-right", 1, false, last == size, "Next"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if !resize && size <= PAGE[axis] {
+                break;
+            }
+            if i == 2 {
+                controls = controls.child(
+                    label(format!("{}–{last}", first + 1), 12., 18.)
+                        .ml(px(6.))
+                        .text_color(p.muted),
+                );
+            }
+            controls = controls.child(
+                icon_btn(("table-dim", axis * 4 + i), symbol, p)
+                    .tooltip(format!("{tip} {}", name.to_lowercase()))
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        if let Some(Draft::Table(grid)) = s.insert.as_mut().map(|d| &mut d.draft) {
+                            grid.step(axis, delta, resize, w, cx);
+                        }
+                    })),
+            );
+        }
+        controls
+    }
+
+    pub(super) fn render(&self, p: Palette, cx: &mut Context<Workspace>) -> Div {
+        let mut header = row().gap(px(6.)).child(div().w(px(24.)));
+        for i in self.offset[1]..self.offset[1] + self.fields[0].len() {
+            header = header.child(
+                spacer().child(
+                    button(("table-align", i))
+                        .w_full()
+                        .text_size(px(12.))
+                        .child(format!("{} · {:?}", i + 1, self.model.align[i]))
+                        .tooltip("Change column alignment")
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            if let Some(Draft::Table(grid)) =
+                                s.insert.as_mut().map(|d| &mut d.draft)
+                            {
+                                let a = &mut grid.model.align[i];
+                                *a = a.next();
+                                cx.notify();
+                            }
+                        })),
+                ),
+            );
+        }
+        let mut grid = col().flex_shrink_0().gap(px(5.)).child(header);
+        for (i, fields) in self.fields.iter().enumerate() {
+            let mut line = row().gap(px(6.)).child(
+                label((i + self.offset[0] + 1).to_string(), 12., 18.)
+                    .text_color(p.muted)
+                    .w(px(24.)),
+            );
+            for cell in fields {
+                line = line.child(spacer().child(field(cell, p)));
+            }
+            grid = grid.child(line);
+        }
+        col()
+            .flex_shrink_0()
+            .gap(px(8.))
+            .child(
+                row()
+                    .justify_between()
+                    .child(self.controls(0, p, cx))
+                    .child(self.controls(1, p, cx)),
+            )
+            .child(grid)
+            .child(
+                row()
+                    .gap(px(8.))
+                    .mt(px(4.))
+                    .child(spacer().child(field(&self.caption, p)))
+                    .child(div().w(px(210.)).child(field(&self.label, p))),
+            )
+    }
+}
+
+impl Workspace {
+    pub(super) fn new_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let mut table = Table::default();
+        table.resize(3, 3);
+        let grid = Grid::new(table, w, cx);
+        self.start_insert(Draft::Table(grid), cx);
+    }
+
+    #[cfg(feature = "visual-tests")]
+    pub(in crate::workspace) async fn exercise_table(
+        d: &mut crate::exercise::Driver<'_, Self>,
+    ) -> Result<()> {
+        let original = d.read(|s, _| s.active_tab().unwrap().syntax.text.clone())?;
+        d.change(|s, w, cx| s.new_table(w, cx))?;
+        d.frame().await?;
+        d.type_text("R&D").await?;
+        d.shot("table-grid")?;
+        d.key("escape").await?;
+        ensure!(
+            d.read(|s, _| s.insert.is_none() && s.active_tab().unwrap().syntax.text == original)?,
+            "Table cancel"
+        );
+        d.change(|s, w, cx| {
+            s.new_table(w, cx);
+            let Some(Draft::Table(grid)) = s.insert.as_mut().map(|d| &mut d.draft) else {
+                return;
+            };
+            set_input(&grid.fields[0][0], "R&D", w, cx);
+            set_input(&grid.caption, "Results", w, cx);
+            grid.step(0, 1, true, w, cx);
+        })?;
+        d.frame().await?;
+        d.change(|s, w, cx| -> Result<()> {
+            let Some(Draft::Table(grid)) = s.insert.as_ref().map(|i| &i.draft) else {
+                anyhow::bail!("No grid")
+            };
+            let source = grid.source(cx)?;
+            ensure!(
+                source.contains(r"R\&D")
+                    && source.contains(r"\caption{Results}")
+                    && source.matches(r"\\").count() == 4,
+                "Table source"
+            );
+            s.apply_insert(source, w, cx);
+            Ok(())
+        })??;
+        d.frame().await?;
+        ensure!(
+            d.read(|s, _| s
+                .active_tab()
+                .unwrap()
+                .syntax
+                .text
+                .contains(r"\caption{Results}"))?,
+            "Table insert"
+        );
+        d.key("cmd-z").await?;
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().syntax.text == original)?,
+            "Table undo"
+        );
+        Ok(())
+    }
+}

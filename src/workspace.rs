@@ -16,6 +16,8 @@ pub(crate) mod settings;
 mod sidebar;
 mod tools;
 
+mod insert;
+
 use crate::{
     compiler, history, latex, pdf,
     project::{self, Entry, Kind, basename},
@@ -63,6 +65,7 @@ enum Resize {
 #[derive(Clone, Debug, PartialEq)]
 enum Popup {
     Add(String),
+    Insert,
     NewChat,
     ImageZoom,
     OpenEditor,
@@ -78,6 +81,7 @@ enum Popup {
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Dialog {
+    Insert,
     New(String, bool),
     Rename(String),
     Delete(String),
@@ -115,6 +119,7 @@ pub struct Workspace {
     settings: Settings,
     focus: FocusHandle,
     image_focus: FocusHandle,
+    insert: Option<insert::Insert>,
     _shortcuts: Subscription,
     files: Vec<Entry>,
     _watcher: Option<notify::RecommendedWatcher>,
@@ -244,6 +249,7 @@ impl Workspace {
         let mut this = Self {
             _shortcuts: shortcuts,
             image_focus: cx.focus_handle(),
+            insert: None,
             chat: Chat::new(&root, &store, prompt, w, cx),
             preview: Preview::new(w, cx),
             root,
@@ -482,7 +488,7 @@ impl Workspace {
         if key == "escape" {
             if self.menu.take().is_some() {
             } else if self.dialog.is_some() {
-                self.dismiss(w, cx)
+                self.cancel_dialog(w, cx)
             } else if self.active_tab().is_some_and(|t| t.crop.is_some()) {
                 self.toggle_crop(cx)
             } else if self.preview.capture {
