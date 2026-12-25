@@ -19,7 +19,10 @@ echo "GPUI test directory: $dir"
 export PRISM_HOME="$dir/home" PRISM_SCENE=exercise PRISM_SCREENSHOT="$dir/native.png"
 unset OPENAI_API_KEY
 app=("${1:-target/debug/prism}")
-if [[ "${2:-}" == chat || "${2:-}" == git ]]; then
+if [[ "${2:-}" == menu-bar ]]; then
+  export PRISM_TEST_MENU_BAR=1
+  touch "$dir/menu-activity"
+elif [[ "${2:-}" == chat || "${2:-}" == git || "${2:-}" == menu ]]; then
   mkdir -p "$dir/projects"
   cp -R tests/fixtures/paper-standard "$dir/projects/sample"
   touch "$dir/${2}-activity"

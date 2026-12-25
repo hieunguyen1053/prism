@@ -469,10 +469,9 @@ impl Workspace {
         let tab = &self.tabs[index];
         let source = tab.image.as_ref().unwrap();
         let width = (self.editor_width - 32.).max(1.);
-        let (iw, ih) = tab.image_size.unwrap_or((
-            width,
-            (f32::from(w.viewport_size().height) - 270.).max(100.),
-        ));
+        let (iw, ih) = tab
+            .image_size
+            .unwrap_or((width, (crate::menus::content_height(w) - 270.).max(100.)));
         let scale = width / iw * tab.image_zoom;
         let (dw, dh) = (iw * scale, ih * scale);
         let bounds = tab.image_bounds.clone();

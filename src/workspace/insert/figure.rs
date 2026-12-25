@@ -223,7 +223,7 @@ impl Workspace {
         )
     }
 
-    pub(super) fn new_figure(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn new_figure(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let figure = Figure {
             info: self.figure_info(),
             width: edit_field("Width", "80", w, cx),

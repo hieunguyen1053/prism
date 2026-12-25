@@ -96,7 +96,7 @@ fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
     registry.pending = Some(request);
     let display = parent.display(cx);
     let display_id = display.as_ref().map(|d| d.id());
-    let mut dimensions = size(px(1000.), px(696.));
+    let mut dimensions = size(px(1000.), px(696. + crate::menus::height()));
     if !testing && let Some(display) = display {
         let available = display.visible_bounds().size;
         dimensions.width = dimensions
@@ -211,6 +211,8 @@ impl SettingsWindow {
         let view = cx.weak_entity();
         let shortcuts = cx.intercept_keystrokes(move |event, w, cx| {
             if w.window_handle() != handle
+                || w.has_active_prompt()
+                || crate::menus::is_focused(event)
                 || event.input_preference == InputPreference::CharacterInput
             {
                 return;
@@ -324,6 +326,7 @@ impl Render for SettingsWindow {
             .track_focus(&self.focus)
             .on_action(|_: &crate::CloseWindow, w, _| w.remove_window())
             .on_action(|_: &crate::ShowSettings, _, _| {})
+            .map(|root| crate::menus::window(root, p, w, cx))
             .child(self.render_settings(p, w, cx));
         if let Some((key, at)) = self.menu {
             root = root.child(self.dropdown(key, at, p, w, cx));

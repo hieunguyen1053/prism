@@ -71,10 +71,18 @@ impl Workspace {
         d.change(|s, w, cx| {
             s.collaboration.discussions.board = None;
             s.refresh_project(w, cx);
-            s.open_collaboration(false, w, cx);
+            s.show_panel(Panel::Pdf, cx);
         })?;
-        d.until("Reload discussion", |s, _| !s.collaboration.busy)
-            .await?;
+        let sidebar = d.read(|s, _| s.sidebar_width)?;
+        let git_y =
+            d.cx.update(|w, _| f32::from(w.viewport_size().height) - 33.)?;
+        d.click(sidebar - 44., git_y).await?;
+        d.until("Reopen Git from the sidebar", |s, _| {
+            s.panel == Panel::Git
+                && !s.collaboration.busy
+                && s.collaboration.discussions.board.is_some()
+        })
+        .await?;
         d.change(|s, w, cx| s.visit_discussion(&id, w, cx))??;
         ensure!(
             d.read(|s, cx| s.selected_text(cx).is_some_and(|(_, v)| v == quote))?,
@@ -82,6 +90,22 @@ impl Workspace {
         );
         d.frame().await?;
         d.shot("git-discussion")?;
+        for width in [200., 432., sidebar] {
+            let from = d.read(|s, _| s.sidebar_width)?;
+            d.drag((from, 375.), (width, 375.)).await?;
+            // Measure the active Git background from the footer's right inset.
+            let (scale, frame) =
+                d.cx.update(|w, _| (w.scale_factor(), w.render_to_image()))?;
+            let frame = frame?;
+            let device = |v: f32| (v * scale).round() as u32;
+            let at = |x| frame.get_pixel(x, device(git_y));
+            let right = device(width - 12.);
+            let git_width = (0..right).rev().take_while(|&x| at(x) != at(0)).count();
+            ensure!(
+                at(right) == at(0) && git_width == device(64.) as usize,
+                "Git button changed size or position at sidebar width {width}"
+            );
+        }
         let changed = "Updated interpretation.\n";
         fs::write(&file, changed)?;
         d.change(|s, w, cx| {

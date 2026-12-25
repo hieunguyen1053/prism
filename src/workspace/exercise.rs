@@ -15,7 +15,9 @@ impl Workspace {
         self.save_settings(cx);
         cx.spawn_in(w, async move |this, cx| {
             let mut d = Driver::new(this, cx);
-            let result = if dir.join("git-activity").is_file() {
+            let result = if dir.join("menu-activity").is_file() {
+                Self::exercise_menus(&mut d).await
+            } else if dir.join("git-activity").is_file() {
                 Self::exercise_git(&mut d).await
             } else if dir.join("chat-activity").is_file() {
                 Self::exercise_activity(&mut d).await
@@ -76,7 +78,7 @@ impl Workspace {
         })?;
         d.frame().await?;
         Self::exercise_outline(d).await?;
-        Self::check_panel_inset(d)?;
+        Self::check_pane_borders(d)?;
         Self::exercise_problems(d).await?;
         Self::exercise_live(d).await?;
         Self::exercise_rename(d).await?;
@@ -95,6 +97,7 @@ impl Workspace {
         Self::exercise_equation(d).await?;
         Self::exercise_figure(d).await?;
         Self::exercise_table(d).await?;
+        Self::exercise_editor_menu(d).await?;
         d.click(70., 205.).await?;
         ensure!(
             d.read(|s, _| s.active_tab().is_some_and(|t| t.kind == Kind::Bib))?,
@@ -260,16 +263,18 @@ impl Workspace {
             s.restyle(w, cx);
         })?;
         d.frame().await?;
-        Self::check_panel_inset(d)?;
+        Self::check_pane_borders(d)?;
         d.click(895., 42.).await?;
         ensure!(d.read(|s, _| s.panel == Panel::Info)?, "Tools");
         Self::exercise_words(d).await?;
+        d.shot("project-info")?;
         Self::exercise_health(d).await?;
         Self::check_chat_border(d)?;
         for (x, tab) in [
-            (1012., Panel::Info),
-            (1160., Panel::Version),
-            (1310., Panel::Log),
+            (1000., Panel::Info),
+            (1120., Panel::CitationHealth),
+            (1250., Panel::Version),
+            (1340., Panel::Log),
         ] {
             d.click(x, 41.).await?;
             ensure!(d.read(|s, _| s.panel == tab)?, "Switch tools tab");
@@ -520,8 +525,16 @@ impl Workspace {
         fs::write(other.join("a.bib"), "before")?;
         fs::write(other.join("b.bib"), "alternate")?;
         d.change(|s, _, cx| {
-            crate::open(s.store.clone(), Some((other.clone(), None)), cx);
-            crate::open(s.store.clone(), Some((other.join("b.bib"), None)), cx);
+            crate::open(
+                s.store.clone(),
+                crate::Start::Project(other.clone(), None),
+                cx,
+            );
+            crate::open(
+                s.store.clone(),
+                crate::Start::Project(other.join("b.bib"), None),
+                cx,
+            );
         })?;
         d.until("open new window", |_, cx| {
             cx.global::<crate::OpenProjects>()
@@ -676,7 +689,7 @@ impl Workspace {
         Ok(())
     }
 
-    fn check_panel_inset(d: &mut Driver<'_, Self>) -> Result<()> {
+    fn check_pane_borders(d: &mut Driver<'_, Self>) -> Result<()> {
         let (sidebar, editor) = d.read(|s, _| (s.sidebar_width, s.editor_width))?;
         let (scale, image) =
             d.cx.update(|w, _| (w.scale_factor(), w.render_to_image()))?;
@@ -684,13 +697,23 @@ impl Workspace {
         let device = |value: f32| (value * scale).round() as u32;
         let split = device(sidebar + editor);
         let panel = device(sidebar + editor + FRAME_GAP);
-        let y = device(2. * FRAME_GAP + 48. + 16.);
-        let gutter = image.get_pixel(split + device(FRAME_GAP / 2.), y);
-        let edge = image.get_pixel(panel + device(2.), y);
-        let next = image.get_pixel(panel + device(3.), y);
+        let top = device(FRAME_GAP);
+        let x = device(sidebar + editor / 2.);
         ensure!(
-            gutter != edge && edge == next,
-            "Right panel needs an 8 pt fill gutter and no perimeter stroke"
+            image.get_pixel(x, top) != image.get_pixel(x, top + 2),
+            "Missing editor frame"
+        );
+        let y = device(2. * FRAME_GAP + 48. + 16.);
+        let at = |x| image.get_pixel(x, y);
+        let gutter = at(split + device(FRAME_GAP / 2.));
+        let fill = at(panel + 2);
+        ensure!(
+            gutter != fill && (split - device(3.)..panel).all(|x| at(x) == gutter),
+            "The resize handle and 8 pt gutter must stay free of borders"
+        );
+        ensure!(
+            at(panel) != gutter && at(panel) != fill && at(panel) != at(panel + 1),
+            "Missing right panel border"
         );
         Ok(())
     }

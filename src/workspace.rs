@@ -59,6 +59,7 @@ enum Panel {
     Git,
     Pdf,
     Info,
+    CitationHealth,
     Version,
     Log,
 }
@@ -71,7 +72,6 @@ enum Resize {
 #[derive(Clone, Debug, PartialEq)]
 enum Popup {
     Add(String),
-    Insert,
     NewChat,
     Research,
     ImageZoom,
@@ -263,7 +263,8 @@ impl Workspace {
         let handle = w.window_handle();
         let view = cx.weak_entity();
         let shortcuts = cx.intercept_keystrokes(move |e, w, cx| {
-            if w.window_handle() == handle {
+            if w.window_handle() == handle && !w.has_active_prompt() && !crate::menus::is_focused(e)
+            {
                 let _ = view.update(cx, |s, cx| {
                     if s.editor_binding(e, w, cx) {
                         w.prevent_default();
@@ -330,7 +331,14 @@ impl Workspace {
         #[cfg(feature = "visual-tests")]
         if matches!(
             scene().as_str(),
-            "dark" | "dark-tools" | "dark-drawer" | "dark-chat" | "history" | "log" | "search"
+            "dark"
+                | "dark-tools"
+                | "dark-citation-health"
+                | "dark-drawer"
+                | "dark-chat"
+                | "history"
+                | "log"
+                | "search"
         ) {
             this.settings.theme = "Dark".into();
             Palette::for_theme("Dark", w).apply(w, cx);
@@ -384,6 +392,9 @@ impl Workspace {
             }
             "sessions" => this.side = Side::Chats,
             "tools" | "dark-tools" => this.show_panel(Panel::Info, cx),
+            "citation-health" | "dark-citation-health" => {
+                this.show_panel(Panel::CitationHealth, cx)
+            }
             "version" | "history" => this.show_panel(Panel::Version, cx),
             "warnings" | "log" => this.show_panel(Panel::Log, cx),
             "search" | "search-light" => this.modal(Dialog::Search, w, cx),
@@ -412,6 +423,9 @@ impl Workspace {
     }
     fn p(&self, w: &Window) -> Palette {
         Palette::for_theme(&self.settings.theme, w)
+    }
+    fn right_width(&self, w: &Window) -> f32 {
+        pane_space(f32::from(w.viewport_size().width), self.sidebar_width) - self.editor_width
     }
     fn msg(&mut self, msg: impl Into<String>, error: bool, cx: &mut Context<Self>) {
         self.next_notice += 1;
@@ -456,7 +470,7 @@ impl Workspace {
             .count()
             <= 1
         {
-            crate::open(self.store.clone(), None, cx);
+            crate::open(self.store.clone(), crate::Start::Picker, cx);
         }
         true
     }
@@ -540,7 +554,7 @@ impl Workspace {
     fn key(&mut self, e: &KeystrokeEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
-        let cmd = m.platform || m.control;
+        let cmd = m.platform ^ m.control;
         if self.snippet_key(e, w, cx) {
         } else if key == "escape" {
             if self.menu.take().is_some() {
@@ -561,7 +575,7 @@ impl Workspace {
             {
                 return;
             }
-        } else if self.rename_key(key, w, cx) {
+        } else if self.rename_key(key, cx) {
         } else if self.dialog.is_some() {
             if self.dialog == Some(Dialog::Commands) && matches!(key, "up" | "down") {
                 self.move_command(if key == "up" { -1 } else { 1 }, cx)
@@ -574,74 +588,37 @@ impl Workspace {
                 self.symbols.step(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
                 self.dismiss(w, cx)
-            } else if self.dialog == Some(Dialog::Doi) && self.doi_key(key, w, cx) {
-            } else if self.dialog == Some(Dialog::Citations) && self.citation_key(key, w, cx) {
             } else {
-                return;
+                let handled = match self.dialog {
+                    Some(Dialog::Doi) => self.doi_key(key, w, cx),
+                    Some(Dialog::Citations) => self.citation_key(key, w, cx),
+                    _ => false,
+                };
+                if !handled {
+                    return;
+                }
             }
-        } else if key == "f8"
-            && !cmd
-            && !m.alt
-            && self.menu.is_none()
-            && self.chat.mode != ChatMode::Maximum
-        {
-            self.step_problem(m.shift, w, cx);
-        } else if self.definition_key(key, w, cx) {
-        } else if self.chat_key(e, w, cx) {
-        } else if cmd
-            && m.alt
-            && matches!(key, "[" | "]")
-            && self
-                .active_tab()
-                .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style))
-            && self
-                .active_editor()
-                .is_some_and(|ed| ed.focus_handle(cx).is_focused(w))
-        {
-            self.fold_here(key == "[", cx)
-        } else if cmd
-            && m.alt
-            && key == "f"
-            && self.chat.mode != ChatMode::Maximum
-            && self.active_editor().is_some()
-        {
-            self.advanced_search(w, cx)
+        } else if self.definition_key(key, w, cx) || self.chat_key(e, w, cx) {
         } else if cmd && !m.alt {
+            // Only the extra aliases and context-sensitive clipboard operations
+            // need interception. The main shortcuts dispatch the menu actions.
+            use crate::menus::Command;
             let in_editor = self
                 .active_editor()
                 .is_some_and(|ed| ed.focus_handle(cx).is_focused(w));
             match key {
-                "s" => self.manual_save(w, cx),
-                "enter" => self.compile(true, w, cx),
-                "m" if m.shift => self.compile(true, w, cx),
-                "i" if m.shift && self.settings.auto_format => self.format(w, cx),
-                "d" if m.shift => self.modal(Dialog::Debug, w, cx),
-                "," => self.open_settings(None, w, cx),
-                "x" if !m.shift => self.toggle_capture(w, cx),
-                "c" if m.shift
-                    && in_editor
-                    && self.active_tab().is_some_and(|t| t.kind == Kind::Tex) =>
+                "m" if m.shift => self.run_command(Command::Compile, w, cx),
+                "k" if !m.shift => self.run_command(Command::OpenFile, w, cx),
+                "x" if !m.shift
+                    && ((self.preview.capture && self.focus.is_focused(w))
+                        || self.focused_pdf(w).is_some()) =>
                 {
-                    self.open_citations(w, cx)
+                    self.toggle_capture(w, cx)
                 }
-                "c" if self
-                    .focused_pdf(w)
-                    .is_some_and(|inline| self.pdf_copy(inline, cx)) => {}
-                "f" if m.shift => self.modal(Dialog::ProjectSearch, w, cx),
-                "f" if self.chat.mode != ChatMode::Maximum => self.search_editor(w, cx),
-                "p" if m.shift => self.modal(Dialog::Commands, w, cx),
-                "p" | "k" => self.modal(Dialog::Search, w, cx),
-                "b" if in_editor => self.wrap(0, w, cx),
-                "i" if in_editor => self.wrap(1, w, cx),
-                "l" if in_editor
-                    && m.shift
+                "c" if !m.shift
                     && self
-                        .active_tab()
-                        .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style)) =>
-                {
-                    self.modal(Dialog::Symbols, w, cx)
-                }
-                "/" if in_editor => self.comment(w, cx),
+                        .focused_pdf(w)
+                        .is_some_and(|inline| self.pdf_copy(inline, cx)) => {}
                 "v" if !in_editor => {
                     let files = cx
                         .read_from_clipboard()
@@ -661,38 +638,8 @@ impl Workspace {
                     }
                     self.import_files(files, "", cx);
                 }
-                "=" | "+" | "-" | "_" | "0" => {
-                    let delta = if matches!(key, "-" | "_") { -0.1 } else { 0.1 };
-                    if self.image_focus.is_focused(w)
-                        && self
-                            .active_tab()
-                            .is_some_and(|t| t.kind == Kind::Image && t.crop.is_none())
-                    {
-                        let zoom = self.active_tab().unwrap().image_zoom;
-                        self.image_zoom(if key == "0" { 1. } else { zoom + delta * 2.5 }, cx);
-                    } else if self.settings.pdf_zoom_shortcuts
-                        && let Some(inline) = self.focused_pdf(w)
-                    {
-                        if key == "0" {
-                            self.set_zoom(inline, preview::Zoom::Percent(1.), cx)
-                        } else {
-                            self.pdf_zoom(inline, delta * 2.5, cx)
-                        }
-                    } else {
-                        self.settings.app_zoom = if key == "0" {
-                            1.
-                        } else {
-                            ((self.settings.app_zoom + delta) * 10.)
-                                .round()
-                                .clamp(5., 30.)
-                                / 10.
-                        };
-                        self.save_settings(cx);
-                        #[cfg(prism_native_gpui)]
-                        w.set_content_zoom(self.settings.app_zoom, cx);
-                        self.restyle(w, cx);
-                    }
-                }
+                "+" | "=" if m.shift || key == "+" => self.run_command(Command::ZoomIn, w, cx),
+                "_" | "-" if m.shift || key == "_" => self.run_command(Command::ZoomOut, w, cx),
                 _ => return,
             }
         } else {
@@ -813,9 +760,11 @@ impl Render for Workspace {
         let sidebar = self.sidebar(p, w, cx);
         let editor = self.render_editor(p, w, cx);
         let right = self.render_right(p, w, cx);
-        let mut workspace = row()
+        let panes = row()
             .relative()
-            .size_full()
+            .w_full()
+            .min_h_0()
+            .flex_1()
             .bg(p.side)
             .items_stretch()
             .overflow_hidden()
@@ -840,68 +789,14 @@ impl Render for Workspace {
                             .flex_1()
                             .overflow_hidden()
                             .child(right)
-                            .child(frame_mask(PANEL_RADIUS, p.code)),
+                            .child(frame_edge(PANEL_RADIUS, p.code, p.border_heavy)),
                     )
-                    .child(frame_edge(WORKSPACE_RADIUS, p.side, p.border)),
+                    .child(frame_edge(WORKSPACE_RADIUS, p.side, p.border_heavy)),
             )
             .child(self.divider(Resize::Side, self.sidebar_width, cx))
             .child(self.divider(Resize::Editor, self.sidebar_width + self.editor_width, cx));
-        if self.dialog.is_none()
-            && self.menu.is_none()
-            && let Some(toolbar) = self.selection_toolbar(p, w, cx)
-        {
-            workspace = workspace.child(toolbar);
-        }
-        if self.dialog.is_none()
-            && self.menu.is_none()
-            && let Some(card) = self.reference_card(p, w, cx)
-        {
-            workspace = workspace.child(card);
-        }
-        if self.dialog.is_some() {
-            workspace = workspace.child(self.render_dialog(p, cx))
-        }
-        if self.menu.is_some() {
-            workspace = workspace.child(self.render_menu(p, w, cx));
-        }
-        if let Some(m) = &self.notice {
-            workspace = workspace.child(
-                center().absolute().top(px(18.)).w_full().child(
-                    row()
-                        .occlude()
-                        .max_w(px(660.))
-                        .bg(p.card)
-                        .px(px(16.))
-                        .py(px(10.))
-                        .rounded(px(14.))
-                        .shadow(panel_shadows().to_vec())
-                        .gap(px(10.))
-                        .child(
-                            icon(
-                                if m.error {
-                                    "circle-alert"
-                                } else {
-                                    "circle-check"
-                                },
-                                16.,
-                            )
-                            .text_color(rgb(if m.error {
-                                0xdc2626
-                            } else {
-                                0x16a34a
-                            })),
-                        )
-                        .child(label(m.message.clone(), 13., 18.).line_clamp(4))
-                        .child(icon_btn("dismiss-notice", "x", p).size(px(20.)).on_click(
-                            cx.listener(|s, _, _, cx| {
-                                s.notice = None;
-                                cx.notify()
-                            }),
-                        )),
-                ),
-            );
-        }
-        col()
+        let mut workspace = col()
+            .relative()
             .size_full()
             .bg(p.app)
             .font_family(FONT)
@@ -910,9 +805,9 @@ impl Render for Workspace {
             .line_height(px(UI_LINE_HEIGHT * self.font_scale()))
             .text_color(p.text)
             .track_focus(&self.focus)
-            .on_action(
-                cx.listener(|v, _: &crate::ShowSettings, w, cx| v.open_settings(None, w, cx)),
-            )
+            .key_context("PrismWorkspace")
+            .map(|root| self.command_actions(root, actions::Target::Workspace, cx))
+            .map(|root| crate::menus::window(root, p, w, cx))
             .on_action(cx.listener(|v, _: &crate::CloseWindow, w, cx| {
                 if v.close(w, cx) {
                     w.remove_window()
@@ -935,7 +830,64 @@ impl Render for Workspace {
                     s.attach_chat(paths.0.to_vec(), w, cx)
                 }
             }))
-            .child(workspace)
+            .child(panes);
+        if self.dialog.is_none()
+            && self.menu.is_none()
+            && let Some(toolbar) = self.selection_toolbar(p, w, cx)
+        {
+            workspace = workspace.child(toolbar);
+        }
+        if self.dialog.is_none()
+            && self.menu.is_none()
+            && let Some(card) = self.reference_card(p, w, cx)
+        {
+            workspace = workspace.child(card);
+        }
+        if self.dialog.is_some() {
+            workspace = workspace.child(self.render_dialog(p, cx))
+        }
+        if self.menu.is_some() {
+            workspace = workspace.child(self.render_menu(p, w, cx));
+        }
+        if let Some(m) = &self.notice {
+            workspace =
+                workspace.child(
+                    center()
+                        .absolute()
+                        .top(px(18. + crate::menus::height()))
+                        .w_full()
+                        .child(
+                            row()
+                                .occlude()
+                                .max_w(px(660.))
+                                .bg(p.card)
+                                .px(px(16.))
+                                .py(px(10.))
+                                .rounded(px(14.))
+                                .shadow(panel_shadows().to_vec())
+                                .gap(px(10.))
+                                .child(
+                                    icon(
+                                        if m.error {
+                                            "circle-alert"
+                                        } else {
+                                            "circle-check"
+                                        },
+                                        16.,
+                                    )
+                                    .text_color(rgb(if m.error { 0xdc2626 } else { 0x16a34a })),
+                                )
+                                .child(label(m.message.clone(), 13., 18.).line_clamp(4))
+                                .child(icon_btn("dismiss-notice", "x", p).size(px(20.)).on_click(
+                                    cx.listener(|s, _, _, cx| {
+                                        s.notice = None;
+                                        cx.notify()
+                                    }),
+                                )),
+                        ),
+                );
+        }
+        workspace
     }
 }
 

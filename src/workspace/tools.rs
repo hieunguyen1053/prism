@@ -41,6 +41,9 @@ fn summary(message: &str) -> String {
 }
 impl Workspace {
     pub(super) fn show_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
+        if self.panel == Panel::CitationHealth && panel != self.panel {
+            self.tools.citations.close();
+        }
         self.panel = panel;
         self.menu = None;
         if panel != Panel::Version {
@@ -49,11 +52,15 @@ impl Workspace {
         if panel == Panel::Version {
             self.reload_history(cx)
         }
-        if panel == Panel::Info {
-            self.refresh_citations(cx);
-            self.update_metrics(cx);
-        }
+        self.refresh_project_tools(cx);
         cx.notify()
+    }
+    pub(super) fn refresh_project_tools(&mut self, cx: &mut Context<Self>) {
+        match self.panel {
+            Panel::Info => self.update_metrics(cx),
+            Panel::CitationHealth => self.refresh_citations(cx),
+            _ => {}
+        }
     }
     pub(super) fn reload_history(&mut self, cx: &mut Context<Self>) {
         self.tools.limit = self.tools.limit.max(50);
@@ -249,7 +256,7 @@ impl Workspace {
     }
 
     pub(super) fn render_history(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let top = 2. * FRAME_GAP + 46.;
+        let top = crate::menus::height() + 2. * FRAME_GAP + 46.;
         let right = 2. * FRAME_GAP + 8.;
         let height = (f32::from(w.viewport_size().height) - top - 18.).clamp(120., 512.);
         col()
@@ -479,7 +486,6 @@ impl Workspace {
                 .overflow_y_scroll()
                 .gap(px(16.))
                 .child(self.access_panel(p, cx))
-                .child(self.health_panel(p, cx))
                 .child(self.word_card(p, cx)),
         )
     }
@@ -495,15 +501,18 @@ impl Workspace {
         if self.panel == Panel::Pdf {
             return self.render_pdf(false, p, w, cx);
         }
+        let narrow = self.right_width(w) < 320.;
         let mut bar = row()
             .w_full()
             .flex_shrink_0()
             .h(px(48.))
             .gap(px(6.))
+            .when(narrow, |s| s.px(px(6.)).gap(px(2.)))
             .border_b_1()
             .border_color(p.border);
         for (i, (which, name)) in [
             (Panel::Info, "Project Info"),
+            (Panel::CitationHealth, "Citation Health"),
             (Panel::Version, "Version"),
             (Panel::Log, "Problems"),
         ]
@@ -514,19 +523,24 @@ impl Workspace {
             bar = bar.child(
                 center()
                     .id(("panel", i))
-                    .flex_1()
+                    .flex_auto()
                     .h(px(50.))
                     .border_b_2()
                     .border_color(transparent_black())
                     .text_color(p.secondary)
                     .cursor_pointer()
                     .when(selected, |s| s.text_color(p.text).border_color(p.text))
-                    .child(title(name))
+                    .child(
+                        title(name)
+                            .text_center()
+                            .when(narrow, |s| s.text_size(px(12.))),
+                    )
                     .on_click(cx.listener(move |v, _, _, cx| v.show_panel(which, cx))),
             );
         }
         let content = match self.panel {
             Panel::Info => self.metrics_view(p, cx),
+            Panel::CitationHealth => self.health_panel(narrow, p, cx),
             Panel::Version => self.version_list(p, None, cx),
             Panel::Log => self.log_view(p, cx),
             _ => unreachable!(),

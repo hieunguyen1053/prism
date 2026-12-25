@@ -1,101 +1,109 @@
 use super::*;
-use crate::runtime::shortcut_static;
+use crate::menus::Command;
+use gpui_component::kbd::Kbd;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Command {
-    Compile,
-    CancelBuild,
-    Draft,
-    ExportPdf,
-    ProjectSearch,
-    Settings,
-    OpenFile,
-    Find,
-    Replace,
-    Save,
-    Format,
-    Comment,
-    Log,
-    Mcp,
-    Metrics,
-    History,
-    Pdf,
-    Debug,
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Target {
+    Workspace,
+    Editor,
 }
 
 impl Command {
-    const ANY: &[Self] = &[
-        Self::Compile,
-        Self::CancelBuild,
-        Self::Draft,
-        Self::ExportPdf,
-        Self::ProjectSearch,
-        Self::Settings,
-        Self::OpenFile,
-        Self::Find,
-        Self::Replace,
-        Self::Save,
-        Self::Format,
-        Self::Comment,
-        Self::Log,
-        Self::Mcp,
-        Self::Metrics,
-        Self::History,
-        Self::Pdf,
-        Self::Debug,
-    ];
-
-    fn info(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Compile => ("Recompile", shortcut_static("⌘ Enter", "Ctrl+Enter")),
-            Self::CancelBuild => ("Cancel compilation", ""),
-            Self::Draft => ("Toggle draft preview", ""),
-            Self::ExportPdf => ("Export final PDF…", ""),
-            Self::ProjectSearch => ("Project Search", shortcut_static("⇧⌘F", "Ctrl+Shift+F")),
-            Self::Settings => ("Settings", shortcut_static("⌘,", "Ctrl+,")),
-            Self::OpenFile => ("Open file by name", shortcut_static("⌘P", "Ctrl+P")),
-            Self::Find => ("Find in file", shortcut_static("⌘F", "Ctrl+F")),
-            Self::Replace => ("Find and replace", shortcut_static("⌥⌘F", "Ctrl+Alt+F")),
-            Self::Save => ("Save all", shortcut_static("⌘S", "Ctrl+S")),
-            Self::Format => ("Format LaTeX", shortcut_static("⇧⌘I", "Ctrl+Shift+I")),
-            Self::Comment => ("Toggle comment", shortcut_static("⌘/", "Ctrl+/")),
-            Self::Log => ("Show problems and compilation log", "F8"),
-            Self::Metrics => ("Show word count and document information", ""),
-            Self::History => ("Show version history", ""),
-            Self::Pdf => ("Show PDF preview", ""),
-            Self::Mcp => ("Manage MCP access for this project", ""),
-            Self::Debug => (
-                "Show debug information",
-                shortcut_static("⇧⌘D", "Ctrl+Shift+D"),
-            ),
-        }
+    pub(super) fn shortcut_label(self, cx: &App) -> String {
+        self.shortcut()
+            .and_then(|key| Keystroke::parse_with_os(key, cx.platform_info().os).ok())
+            .map(|key| Kbd::format(&key))
+            .unwrap_or_default()
     }
 
-    fn enabled(self, s: &Workspace) -> bool {
-        let editor = s.chat.mode != ChatMode::Maximum && s.active_editor().is_some();
-        match self {
+    // Returning the focus path together with availability keeps menu clicks,
+    // keyboard shortcuts and the command palette on the same preconditions.
+    fn target(self, s: &Workspace, cx: &App) -> Option<Target> {
+        let tab = s.active_tab();
+        let editable = s.chat.mode != ChatMode::Maximum
+            && s.tools.compare.is_none()
+            && tab.is_some_and(|t| t.editor.is_some() && t.merge.is_none());
+        let editor = editable && s.visual.is_none();
+        let kind = tab.map(|t| t.kind);
+        let at_caret = |available| (editor && available).then_some(Target::Editor);
+        let enabled = match self {
             Self::Compile => s.files.iter().any(|f| f.kind == Kind::Tex),
             Self::CancelBuild => s.build.job.is_some(),
             Self::Draft => s.build.job.is_none() && s.files.iter().any(|f| f.kind == Kind::Tex),
             Self::ExportPdf => s.can_export_final(),
-            Self::Format => {
-                editor
-                    && s.settings.auto_format
-                    && s.active_tab().is_some_and(|t| t.kind == Kind::Tex)
+            Self::VisualEditor => editable && kind == Some(Kind::Tex),
+            Self::NotePreview => editor && s.is_note(),
+            Self::ConvertNote => return at_caret(s.is_note()),
+            Self::NextProblem | Self::PreviousProblem => {
+                s.chat.mode != ChatMode::Maximum && s.menu.is_none()
             }
-            Self::Find | Self::Replace | Self::Comment => editor,
+            Self::Format
+            | Self::Table
+            | Self::Citation
+            | Self::EditTable
+            | Self::PasteSheet
+            | Self::Figure
+            | Self::Equation
+            | Self::DisplayEquation => {
+                return at_caret(kind == Some(Kind::Tex));
+            }
+            Self::Doi => return at_caret(matches!(kind, Some(Kind::Tex | Kind::Bib))),
+            Self::Rename => {
+                return at_caret(matches!(kind, Some(Kind::Tex | Kind::Style | Kind::Bib)));
+            }
+            Self::RevertRename => s.rename.can_undo(),
+            Self::Bold
+            | Self::Italic
+            | Self::Code
+            | Self::Section
+            | Self::Subsection
+            | Self::ListItem
+            | Self::InlineMath
+            | Self::DisplayMath
+            | Self::Symbols
+            | Self::InsertCitation
+            | Self::Fold
+            | Self::Unfold
+            | Self::Definition
+            | Self::ShowInPdf => return at_caret(matches!(kind, Some(Kind::Tex | Kind::Style))),
+            Self::Comment => return at_caret(true),
+            Self::Discussion => {
+                return at_caret(
+                    tab.and_then(|t| t.editor.as_ref())
+                        .is_some_and(|e| !e.read(cx).selected_range().is_empty()),
+                );
+            }
+            Self::Find | Self::Replace => editor,
             Self::Save => s.tabs.iter().any(|t| t.editor.is_some()),
-            Self::Log | Self::Pdf | Self::History | Self::Mcp | Self::Metrics => {
-                s.chat.mode != ChatMode::Maximum
-            }
+            Self::Log
+            | Self::CitationHealth
+            | Self::Pdf
+            | Self::History
+            | Self::Mcp
+            | Self::Metrics => s.chat.mode != ChatMode::Maximum,
+            Self::CloseTab => s.chat.mode != ChatMode::Maximum && tab.is_some(),
+            Self::FocusEditor => tab.is_some_and(|t| t.editor.is_some() && t.merge.is_none()),
+            Self::Outline => s.has_outline(),
+            Self::NewChat => !s.chat.busy(),
+            Self::Capture => s.preview.can_capture(),
             Self::OpenFile => s.files.iter().any(|f| f.kind != Kind::Folder),
             _ => true,
-        }
+        };
+        enabled.then_some(Target::Workspace)
     }
 
     fn matches(self, query: &str) -> bool {
-        let name = self.info().0.to_lowercase();
-        query.split_whitespace().all(|term| name.contains(term))
+        let name = self.label().to_lowercase();
+        // Keep searches for the longer command palette names working.
+        let alias = match self {
+            Self::Metrics => "show word count and document information",
+            Self::Mcp => "for this project",
+            Self::Log | Self::History | Self::Pdf | Self::DebugInfo => "show",
+            _ => "",
+        };
+        query
+            .split_whitespace()
+            .all(|term| name.contains(term) || alias.contains(term))
     }
 }
 
@@ -140,10 +148,12 @@ impl Commands {
 impl Workspace {
     fn filtered_commands(&self, cx: &App) -> Vec<Command> {
         let query = value(&self.commands.field, cx).to_lowercase();
-        Command::ANY
+        Command::ALL
             .iter()
             .copied()
-            .filter(|c| c.matches(&query) && c.enabled(self))
+            .filter(|c| {
+                *c != Command::PaletteSearch && c.matches(&query) && c.target(self, cx).is_some()
+            })
             .collect()
     }
 
@@ -156,29 +166,157 @@ impl Workspace {
         }
     }
 
-    fn run_command(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
-        if !cmd.enabled(self) {
+    pub(super) fn command_actions(&self, mut root: Div, target: Target, cx: &Context<Self>) -> Div {
+        for &cmd in Command::ALL {
+            if (self.dialog.is_none() || cmd == Command::ShowSettings)
+                && cmd.target(self, cx) == Some(target)
+            {
+                root = root.on_boxed_action(
+                    cmd.action(),
+                    cx.listener(move |s, _, w, cx| {
+                        if s.dialog.is_none() || cmd == Command::ShowSettings {
+                            s.run_command(cmd, w, cx);
+                        }
+                    }),
+                );
+            }
+        }
+        root
+    }
+
+    pub(super) fn run_command(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
+        if cmd.target(self, cx).is_none() {
             return;
         }
-        self.dismiss(w, cx);
+        if self.dialog == Some(Dialog::Commands) {
+            self.dismiss(w, cx);
+        }
+        self.menu = None;
         match cmd {
+            Command::PaletteSearch => self.modal(Dialog::Commands, w, cx),
             Command::Compile => self.compile(true, w, cx),
             Command::CancelBuild => self.interrupt_build(cx),
             Command::Draft => self.toggle_draft(w, cx),
             Command::ExportPdf => self.export_final(cx),
             Command::ProjectSearch => self.modal(Dialog::ProjectSearch, w, cx),
-            Command::Settings => self.open_settings(None, w, cx),
+            Command::ShowSettings => self.open_settings(None, w, cx),
             Command::OpenFile => self.modal(Dialog::Search, w, cx),
+            Command::NewFile | Command::NewFolder => {
+                self.modal(Dialog::New(String::new(), cmd == Command::NewFolder), w, cx)
+            }
+            Command::ImportFiles => paths(false, true, w, cx, |s, files, _, cx| {
+                s.import_files(files, "", cx)
+            }),
+            Command::CloseTab => {
+                if let Some(i) = self.active {
+                    self.close_tab(i, w, cx);
+                }
+            }
             Command::Find => self.search_editor(w, cx),
             Command::Replace => self.advanced_search(w, cx),
             Command::Save => self.manual_save(w, cx),
             Command::Format => self.format(w, cx),
             Command::Comment => self.comment(w, cx),
             Command::Log => self.show_panel(Panel::Log, cx),
+            Command::NextProblem | Command::PreviousProblem => {
+                self.step_problem(cmd == Command::PreviousProblem, w, cx)
+            }
             Command::Metrics | Command::Mcp => self.show_panel(Panel::Info, cx),
+            Command::CitationHealth => self.show_panel(Panel::CitationHealth, cx),
             Command::History => self.show_panel(Panel::Version, cx),
             Command::Pdf => self.show_panel(Panel::Pdf, cx),
-            Command::Debug => self.modal(Dialog::Debug, w, cx),
+            Command::Git => self.open_collaboration(false, w, cx),
+            Command::Discussion => self.open_collaboration(true, w, cx),
+            Command::DebugInfo => self.modal(Dialog::Debug, w, cx),
+            Command::Files => self.side = Side::Files,
+            Command::Chats => self.side = Side::Chats,
+            Command::Outline => self.outline = !self.outline,
+            Command::FocusEditor => {
+                self.tools.compare = None;
+                self.chat.mode = ChatMode::Minimal;
+                if self.visual.is_some() {
+                    self.toggle_visual(w, cx);
+                }
+                if let Some(editor) = self.active_editor() {
+                    editor.update(cx, |e, cx| e.focus(w, cx));
+                }
+            }
+            Command::NewChat => self.new_chat(w, cx),
+            Command::VisualEditor => self.toggle_visual(w, cx),
+            Command::NotePreview => self.toggle_note_preview(cx),
+            Command::ConvertNote => self.convert_note(w, cx),
+            Command::FocusChat => self.focus_chat(w, cx),
+            Command::FullChat => self.expand_chat(w, cx),
+            Command::ZoomIn => self.zoom_by(0.1, w, cx),
+            Command::ZoomOut => self.zoom_by(-0.1, w, cx),
+            Command::ResetZoom => self.zoom_by(0., w, cx),
+            Command::Fold | Command::Unfold => self.fold_here(cmd == Command::Fold, cx),
+            Command::Definition => self.go_to_definition(w, cx),
+            Command::Rename => self.open_rename(false, w, cx),
+            Command::RevertRename => self.open_rename(true, w, cx),
+            Command::Bold => self.wrap(0, w, cx),
+            Command::Italic => self.wrap(1, w, cx),
+            Command::Code => self.wrap(2, w, cx),
+            Command::Section => self.wrap(3, w, cx),
+            Command::Subsection => self.wrap(4, w, cx),
+            Command::ListItem => self.wrap(5, w, cx),
+            Command::InlineMath => self.wrap(6, w, cx),
+            Command::DisplayMath => self.wrap(7, w, cx),
+            Command::InsertCitation => self.wrap(8, w, cx),
+            Command::Symbols => self.modal(Dialog::Symbols, w, cx),
+            Command::Table => self.new_table(w, cx),
+            Command::EditTable => self.edit_table(w, cx),
+            Command::PasteSheet => {
+                let text = cx.read_from_clipboard().and_then(|clip| clip.text());
+                self.paste_spreadsheet(text.as_deref().unwrap_or_default(), w, cx);
+            }
+            Command::Figure => self.new_figure(w, cx),
+            Command::Equation | Command::DisplayEquation => {
+                self.open_equation(cmd == Command::DisplayEquation, w, cx)
+            }
+            Command::Citation => self.open_citations(w, cx),
+            Command::Doi => self.open_doi(w, cx),
+            Command::ShowInPdf => self.show_in_pdf(cx),
+            Command::Capture => self.toggle_capture(w, cx),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn zoom_by(&mut self, delta: f32, w: &mut Window, cx: &mut Context<Self>) {
+        if self.image_focus.is_focused(w)
+            && let Some(tab) = self
+                .active_tab()
+                .filter(|t| t.kind == Kind::Image && t.crop.is_none())
+        {
+            self.image_zoom(
+                if delta == 0. {
+                    1.
+                } else {
+                    tab.image_zoom + delta * 2.5
+                },
+                cx,
+            );
+        } else if self.settings.pdf_zoom_shortcuts
+            && let Some(inline) = self.focused_pdf(w)
+        {
+            if delta == 0. {
+                self.set_zoom(inline, preview::Zoom::Percent(1.), cx)
+            } else {
+                self.pdf_zoom(inline, delta * 2.5, cx)
+            }
+        } else {
+            self.settings.app_zoom = if delta == 0. {
+                1.
+            } else {
+                ((self.settings.app_zoom + delta) * 10.)
+                    .round()
+                    .clamp(5., 30.)
+                    / 10.
+            };
+            self.save_settings(cx);
+            #[cfg(prism_native_gpui)]
+            w.set_content_zoom(self.settings.app_zoom, cx);
+            self.restyle(w, cx);
         }
     }
 
@@ -199,7 +337,8 @@ impl Workspace {
             );
         }
         for (i, cmd) in visible.into_iter().enumerate() {
-            let (name, keys) = cmd.info();
+            let name = cmd.label();
+            let keys = cmd.shortcut_label(cx);
             list = list.child(
                 row()
                     .id(("command", i))
@@ -243,23 +382,6 @@ impl Workspace {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Command;
-    #[test]
-    fn terms_are_order_independent_and_names_unique() {
-        let matches: Vec<_> = Command::ANY
-            .iter()
-            .copied()
-            .filter(|cmd| cmd.matches("sea  proj"))
-            .collect();
-        assert_eq!(matches, [Command::ProjectSearch]);
-        let names: std::collections::HashSet<_> =
-            Command::ANY.iter().map(|cmd| cmd.info().0).collect();
-        assert_eq!(names.len(), Command::ANY.len());
-    }
-}
-
 #[cfg(feature = "visual-tests")]
 impl Workspace {
     pub(super) async fn exercise_commands(d: &mut crate::exercise::Driver<'_, Self>) -> Result<()> {
@@ -290,5 +412,282 @@ impl Workspace {
         d.key("enter").await?;
         ensure!(d.read(|s, _| s.build.seq > seq)?, "Start a new compilation");
         Ok(())
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Workspace {
+    pub(super) async fn exercise_menus(d: &mut crate::exercise::Driver<'_, Self>) -> Result<()> {
+        use crate::menus;
+        #[cfg(target_os = "macos")]
+        if menus::height() == 0. {
+            menus::check_appkit()?;
+        }
+        d.until("first compile", |s, _| s.build.job.is_none())
+            .await?;
+        d.frame().await?;
+        let editor = d
+            .read(|s, _| s.active_editor())?
+            .context("Open TeX source")?;
+        let focus = d.read(|_, cx| editor.focus_handle(cx))?;
+        ensure!(
+            d.cx.update(|w, cx| w.is_action_available(&menus::Compile, cx)
+                && !w.is_action_available(&menus::CancelBuild, cx))?,
+            "Compilation availability"
+        );
+        if menus::height() > 0. {
+            d.key("f10").await?;
+            d.shot("file-menu")?;
+            d.key("right").await?;
+            d.key("right").await?;
+            d.shot("view-menu")?;
+            d.key("down").await?;
+            d.key("enter").await?;
+            ensure!(
+                d.read(|s, _| s.dialog == Some(Dialog::Commands))?,
+                "Keyboard menu navigation"
+            );
+            d.key("escape").await?;
+            d.click(199., 14.).await?;
+            d.shot("tools-menu")?;
+            d.key("down").await?;
+            d.key("down").await?;
+            d.key("enter").await?;
+            ensure!(
+                d.read(|s, _| s.panel == Panel::Log)?,
+                "Skip disabled Cancel Compilation"
+            );
+            d.click(21., 14.).await?;
+            d.motion(147., 14., None).await?;
+            d.shot("insert-menu")?;
+            d.key("escape").await?;
+            ensure!(
+                d.cx.update(|w, _| focus.is_focused(w))?,
+                "Restore editor focus"
+            );
+            d.click(21., 14.).await?;
+            d.motion(147., 14., None).await?;
+            d.click(174., 220.).await?;
+            ensure!(
+                d.read(|s, _| s.dialog == Some(Dialog::Insert))?,
+                "Click Insert → Table"
+            );
+            d.key("escape").await?;
+            d.key("f10").await?;
+            d.key("left").await?;
+            d.key("f10").await?;
+            ensure!(
+                d.cx.update(|w, _| focus.is_focused(w))?,
+                "F10 closes any open menu"
+            );
+        }
+        d.menu("View", "PDF Preview").await?;
+        ensure!(d.read(|s, _| s.panel == Panel::Pdf)?, "Preview from View");
+        d.menu("File", "New Folder…").await?;
+        ensure!(
+            d.read(|s, _| s.dialog == Some(Dialog::New(String::new(), true)))?
+                && !d
+                    .cx
+                    .update(|w, cx| w.is_action_available(&menus::Table, cx))?,
+            "Preserve modal"
+        );
+        if menus::height() > 0. {
+            d.key("f10").await?;
+            d.key("escape").await?;
+            ensure!(
+                d.read(|s, _| s.dialog == Some(Dialog::New(String::new(), true)))?,
+                "Escape closes the menu before the dialog"
+            );
+        }
+        d.key("escape").await?;
+        d.menu("View", "Focus Editor").await?;
+        d.menu("View", "Toggle Visual Editor").await?;
+        ensure!(
+            d.read(|s, _| s.visual.is_some())?
+                && !d
+                    .cx
+                    .update(|w, cx| w.is_action_available(&menus::Table, cx))?,
+            "Source insertion is disabled in the visual editor"
+        );
+        d.menu("View", "Focus Editor").await?;
+        ensure!(
+            d.read(|s, _| s.visual.is_none())? && d.cx.update(|w, _| focus.is_focused(w))?,
+            "Return to the source editor"
+        );
+        d.key("cmd-a").await?;
+        ensure!(
+            d.cx.update(|w, cx| w.is_action_available(&menus::Discussion, cx))?,
+            "Selection enables a discussion"
+        );
+        d.key("right").await?;
+        ensure!(
+            !d.cx
+                .update(|w, cx| w.is_action_available(&menus::Discussion, cx))?,
+            "A caret alone cannot start a selection discussion"
+        );
+        let initial = d.read(|_, cx| editor.read(cx).text().to_string())?;
+        let title = initial
+            .split_once(r"\title{")
+            .and_then(|(_, rest)| rest.split_once('}'))
+            .map(|(title, _)| title)
+            .context("Fixture title")?;
+        let start = initial.find(title).context("Title selection")?;
+        d.change(|_, _, cx| {
+            editor.update(cx, |e, cx| {
+                e.set_selected_range(start..start + title.len(), cx)
+            })
+        })?;
+        d.frame().await?;
+        if menus::height() > 0. {
+            d.click(147., 14.).await?;
+            d.click(170., 47.).await?;
+        } else {
+            d.menu("Insert", "Bold").await?;
+        }
+        ensure!(
+            d.read(|_, cx| editor.read(cx).text().to_string())?
+                == initial.replacen(title, &format!(r"\textbf{{{title}}}"), 1),
+            "Insert at the selection"
+        );
+        d.menu("Edit", "Undo").await?;
+        ensure!(
+            d.read(|_, cx| editor.read(cx).text().to_string())? == initial,
+            "Undo from menu"
+        );
+        for label in ["Table…", "Figure…", "Inline Equation…", "Display Equation…"] {
+            d.menu("Insert", label).await?;
+            ensure!(
+                d.read(|s, _| s.dialog == Some(Dialog::Insert))?,
+                "Open {label} from Insert"
+            );
+            d.key("escape").await?;
+        }
+        ensure!(
+            d.read(|_, cx| editor.read(cx).text().to_string())? == initial,
+            "Cancel insertion without changing the source"
+        );
+        d.menu("Edit", "Project Search…").await?;
+        ensure!(
+            d.read(|s, _| s.dialog == Some(Dialog::ProjectSearch))?,
+            "Search from Edit"
+        );
+        d.key("escape").await?;
+        d.menu("Tools", "Manage MCP Access…").await?;
+        ensure!(
+            d.read(|s, _| s.panel == Panel::Info)?,
+            "Project access settings from Tools"
+        );
+        d.menu("Tools", "Citation Health").await?;
+        ensure!(
+            d.read(|s, _| s.panel == Panel::CitationHealth)?,
+            "Citation health from Tools"
+        );
+        d.menu("View", "PDF Preview").await?;
+        d.menu("View", "Focus Chat").await?;
+        ensure!(
+            !d.cx.update(|w, cx| w.is_action_available(&menus::Bold, cx)
+                || w.is_action_available(&menus::Table, cx))?,
+            "No source actions in the chat composer"
+        );
+        d.key("cmd-b").await?;
+        ensure!(
+            d.read(|_, cx| editor.read(cx).text().to_string())? == initial,
+            "Chat cannot edit hidden source"
+        );
+        d.key("cmd-x").await?;
+        ensure!(
+            !d.read(|s, _| s.preview.capture)?,
+            "Cut in chat must not start capture"
+        );
+        d.type_text("Unsent draft").await?;
+        let before = d.read(|s, _| s.build.seq)?;
+        d.key("cmd-enter").await?;
+        ensure!(
+            d.read(|s, cx| s.build.seq == before + 1
+                && s.chat.draft(cx) == "Unsent draft"
+                && !s.chat.busy())?,
+            "Recompile leaves the chat draft unsent"
+        );
+        d.until("recompile from chat", |s, _| s.build.job.is_none())
+            .await?;
+        d.menu("Tools", "Capture PDF Region").await?;
+        ensure!(d.read(|s, _| s.preview.capture)?, "PDF capture from Tools");
+        d.key("escape").await?;
+        d.menu("View", "Focus Editor").await?;
+        d.menu("Tools", "Toggle Draft Preview").await?;
+        d.until("draft preview", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.preview.draft)?
+                && !d
+                    .cx
+                    .update(|w, cx| w.is_action_available(&menus::ExportPdf, cx))?,
+            "A draft cannot be exported as the final PDF"
+        );
+        let seq = d.read(|s, _| s.build.seq)?;
+        d.menu("Tools", "Recompile").await?;
+        ensure!(
+            d.read(|s, _| s.build.seq == seq + 1)?,
+            "One compile per activation"
+        );
+        d.until("menu compile", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.build.error.is_none() && !s.preview.draft)?
+                && d.cx
+                    .update(|w, cx| w.is_action_available(&menus::ExportPdf, cx))?,
+            "Recompiling enables final PDF export"
+        );
+        d.key("cmd-enter").await?;
+        ensure!(
+            d.read(|s, _| s.build.seq == seq + 2)?,
+            "Recompile shortcut from the editor"
+        );
+        d.until("keyboard compile", |s, _| s.build.job.is_none())
+            .await?;
+        let original = d.cx.update(|w, _| w.window_handle())?;
+        d.menu("File", "New Project…").await?;
+        d.until("project wizard in a separate window", |_, cx| {
+            cx.windows().len() == 2
+        })
+        .await?;
+        let wizard = d
+            .read(|_, cx| cx.windows().into_iter().find(|h| *h != original))?
+            .context("Missing project wizard")?;
+        let dimensions = wizard.update(&mut *d.cx, |_, w, _| {
+            let dimensions = w.viewport_size();
+            w.remove_window();
+            dimensions
+        })?;
+        let (width, height) = crate::picker::MODE;
+        ensure!(
+            dimensions == size(px(width), px(height + menus::height())),
+            "New Project opens directly to project creation"
+        );
+        ensure!(
+            d.read(|s, cx| s.chat.draft(cx) == "Unsent draft")?,
+            "Opening a wizard preserves the original project"
+        );
+        eprintln!("✓ menus, availability, focus, editing, PDF and compilation");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Command;
+    #[test]
+    fn terms_are_order_independent_and_names_unique() {
+        let matches: Vec<_> = Command::ALL
+            .iter()
+            .copied()
+            .filter(|cmd| cmd.matches("sea  proj"))
+            .collect();
+        assert_eq!(matches, [Command::ProjectSearch]);
+        assert!(Command::Metrics.matches("document information"));
+        assert!(Command::Log.matches("show log"));
+        let names: std::collections::HashSet<_> =
+            Command::ALL.iter().map(|cmd| cmd.label()).collect();
+        assert_eq!(names.len(), Command::ALL.len());
     }
 }

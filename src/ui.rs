@@ -21,7 +21,8 @@ pub fn hairline(w: &Window) -> Pixels {
     px(1. / w.scale_factor())
 }
 
-fn paint_frame(radius: f32, parent: Hsla, stroke: Option<Hsla>) -> impl IntoElement {
+/// Restore rounded corners and draw a one-pixel outline without moving children.
+pub fn frame_edge(radius: f32, parent: Hsla, stroke: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, w, _| {
@@ -38,16 +39,14 @@ fn paint_frame(radius: f32, parent: Hsla, stroke: Option<Hsla>) -> impl IntoElem
                     BorderStyle::Solid,
                 ));
             });
-            if let Some(stroke) = stroke {
-                w.paint_quad(quad(
-                    bounds,
-                    r,
-                    transparent_black(),
-                    hairline(w),
-                    stroke,
-                    BorderStyle::Solid,
-                ));
-            }
+            w.paint_quad(quad(
+                bounds,
+                r,
+                transparent_black(),
+                hairline(w),
+                stroke,
+                BorderStyle::Solid,
+            ));
         },
     )
     .absolute()
@@ -55,16 +54,6 @@ fn paint_frame(radius: f32, parent: Hsla, stroke: Option<Hsla>) -> impl IntoElem
     .size_full()
 }
 
-/// Restore the parent's color in the exposed rounded corners that GPUI clips
-/// as a rectangle. This keeps inset surfaces rounded without adding another box.
-pub fn frame_mask(radius: f32, parent: Hsla) -> impl IntoElement {
-    paint_frame(radius, parent, None)
-}
-
-/// Restore rounded corners and draw a one-pixel outline without moving children.
-pub fn frame_edge(radius: f32, parent: Hsla, stroke: Hsla) -> impl IntoElement {
-    paint_frame(radius, parent, Some(stroke))
-}
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
@@ -336,13 +325,15 @@ pub fn composer_shadows(p: Palette) -> Vec<BoxShadow> {
         ]
     }
 }
-pub fn overlay() -> Div {
+fn content_overlay() -> Div {
     center()
         .absolute()
         .inset_0()
-        .size_full()
+        .top(px(crate::menus::height()))
         .occlude()
-        .bg(rgba(0x00000044))
+}
+pub fn overlay() -> Div {
+    content_overlay().bg(rgba(0x00000044))
 }
 pub fn field(s: &Entity<InputState>, p: Palette) -> Div {
     row()
@@ -391,8 +382,8 @@ pub fn open_options(width: f32, height: f32) -> WindowOptions {
     WindowOptions {
         titlebar: Some(TitlebarOptions {
             title: Some("Prism".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(px(18.), px(18.))),
+            appears_transparent: cfg!(target_os = "macos"),
+            traffic_light_position: cfg!(target_os = "macos").then_some(point(px(18.), px(18.))),
         }),
         window_min_size: Some(size(px(width.min(800.)), px(height.min(600.)))),
         app_id: Some("com.logitropic.prism".into()),
@@ -459,11 +450,19 @@ pub fn capture(w: &Window, cx: &mut App) {
 pub fn backdrop(window: &Window) -> Option<std::sync::Arc<RenderImage>> {
     let src = window.render_to_image().ok()?;
     let w = (f32::from(window.viewport_size().width) / 3.).ceil() as u32;
-    let h = (f32::from(window.viewport_size().height) / 3.).ceil() as u32;
+    let h = (crate::menus::content_height(window) / 3.).ceil() as u32;
     if w < 1 || h < 1 {
         return None;
     }
-    let pixels = image::imageops::thumbnail(&src, w, h);
+    let offset = (crate::menus::height() * window.scale_factor()).round() as u32;
+    let content = image::imageops::crop_imm(
+        &src,
+        0,
+        offset,
+        src.width(),
+        src.height().saturating_sub(offset),
+    );
+    let pixels = image::imageops::thumbnail(&*content, w, h);
     let mut buf = image::imageops::fast_blur(&pixels, 2.1);
     for p in buf.pixels_mut() {
         p.0.swap(0, 2);
@@ -473,11 +472,7 @@ pub fn backdrop(window: &Window) -> Option<std::sync::Arc<RenderImage>> {
     )])))
 }
 pub fn shade(blur: &Option<std::sync::Arc<RenderImage>>) -> Div {
-    center()
-        .absolute()
-        .inset_0()
-        .size_full()
-        .occlude()
+    content_overlay()
         .when_some(blur.clone(), |d, frame| {
             d.child(
                 img(frame)

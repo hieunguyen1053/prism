@@ -36,18 +36,26 @@ The macOS build is ad hoc signed and is not notarized. Linux needs a Wayland or 
 
 1. Create a project from a template or open a folder containing a LaTeX project.
 2. Open **Settings → Integrations** to connect an assistant or configure an API endpoint.
-3. Edit your document and use **Recompile** to build it. Open **Tools** for compiler diagnostics.
+3. Edit your document and choose **Tools → Recompile** to build it. Open **Tools → Problems and Compilation Log** for diagnostics. Use **F8** and **Shift+F8** to move between problems.
 4. Use `@` in the assistant composer to attach project files. Review proposed edits before applying them.
 
 For multi-file documents, use **Open Folder** on the directory containing the main document and its chapters. Opening a single file in a new workspace sets its parent directory as the project boundary. You can ask the assistant to work across chapters while a single chapter is open, or narrow the request to a file or selected text.
 
+### Application menus
+
+On macOS, Prism uses the system menu bar. On Windows and Linux, the menu bar appears at the top of each Prism window. Press **F10** on Windows or Linux to open it. Use **←** and **→** to switch menus, **↑** and **↓** to choose a command, **Enter** to run it and **Esc** to return to your work.
+
+Use **File → Open File…** (⌘O or Ctrl+O) or **File → Open Folder…** (⇧⌘O or Ctrl+Shift+O). Select text in a LaTeX editor to apply **Insert → Bold** or **Insert → Italic**. To search for workspace commands, use **View → Command Palette…** (⇧⌘P or Ctrl+Shift+P). Settings are under **Prism** on macOS and **File** on Windows and Linux.
+
+Open **Tools → Citation Health** to review references across the project. Select a finding to jump to its source. The panel updates as you edit, including unsaved changes.
+
 ### Draft previews and final PDFs
 
-Select **Draft** in the PDF toolbar or choose **Toggle draft preview** from the command palette. Prism runs Tectonic on a temporary snapshot, including unsaved text, and requests placeholders from the [LaTeX graphics packages](https://mirrors.ctan.org/macros/latex/required/graphics/graphics.pdf). The banner identifies the draft. Automatic previews stay in draft mode for this workspace until you select **Recompile** or turn Draft off.
+Select **Draft** in the PDF toolbar or choose **Tools → Toggle Draft Preview**. Prism runs Tectonic on a temporary snapshot, including unsaved text, and requests placeholders from the [LaTeX graphics packages](https://mirrors.ctan.org/macros/latex/required/graphics/graphics.pdf). The banner identifies the draft. Automatic previews stay in draft mode for this workspace until you select **Recompile** or turn Draft off.
 
 Custom drawing commands, per-image overrides and packages that bypass the graphics driver can still render. The compiler may read image dimensions, so missing images can still cause errors. Snapshots include up to 1 GiB of visible project files and skip hidden paths and symbolic links.
 
-Drafts leave the published PDF and SyncTeX files untouched. Run **Recompile** to restore source navigation and final diagnostics. Use **Export final PDF…** in the command palette to copy the current successful build.
+Drafts leave the published PDF and SyncTeX files untouched. Run **Recompile** to restore source navigation and final diagnostics. Choose **File → Export Final PDF…** to copy the current successful build.
 
 ### Editor keybindings
 
@@ -64,6 +72,10 @@ Prism refreshes a compact project map for each chat turn. It helps the assistant
 ### LaTeX snippets
 
 On a line of its own, type `fig`, `eq`, or `align` and press **Tab** to expand a figure, equation, or aligned equation block. Use **Tab** and **Shift+Tab** to move between fields and **Escape** to finish. The figure snippet uses `graphicx` and the alignment snippet uses `amsmath`. Add those packages to your preamble when needed.
+
+### Insert a table
+
+In a `.tex` file, choose **Insert → Table…** at the cursor or right-click where you want the table and choose **Insert table…**. Fill in the grid, review the LaTeX preview, then click **Insert**. If you right-click inside a selection, the table replaces the selected text.
 
 ### Working with the assistant
 
@@ -162,6 +174,8 @@ scripts/prism run --locked
 For a release package, run `scripts/prism package` on macOS or Linux, or `.\scripts\prism.ps1 package` on Windows. The package scripts verify the app and archive before placing output in `dist`.
 
 On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
+
+Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
 
 ## Continuous integration and releases
 

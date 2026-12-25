@@ -71,6 +71,36 @@ impl<'a, T: 'static> Driver<'a, T> {
         self.dispatch_key(key)?;
         self.frame().await
     }
+    pub async fn menu(&mut self, group: &str, label: &str) -> Result<()> {
+        self.cx.update(|w, cx| -> Result<()> {
+            let menu = cx
+                .get_menus()
+                .context("Registered menus")?
+                .into_iter()
+                .find(|menu| menu.name == group)
+                .with_context(|| format!("Missing {group} menu"))?;
+            let action = menu
+                .items
+                .into_iter()
+                .find_map(|item| match item {
+                    OwnedMenuItem::Action {
+                        name,
+                        action,
+                        disabled: false,
+                        ..
+                    } if name == label => Some(action),
+                    _ => None,
+                })
+                .with_context(|| format!("Missing {group} → {label}"))?;
+            ensure!(
+                w.is_action_available(action.as_ref(), cx),
+                "Disabled {group} → {label}"
+            );
+            w.dispatch_action(action, cx);
+            Ok(())
+        })??;
+        self.frame().await
+    }
     /// A close accelerator removes the window, so do not request another frame.
     pub fn dispatch_key(&mut self, key: &str) -> Result<()> {
         let k = Keystroke::parse_with_os(key, OperatingSystem::Mac)?;

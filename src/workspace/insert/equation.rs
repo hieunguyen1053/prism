@@ -117,7 +117,12 @@ impl Workspace {
             .cloned()
     }
 
-    pub(super) fn open_equation(&mut self, display: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn open_equation(
+        &mut self,
+        display: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.menu = None;
         let Some(tab) = self.active_tab() else {
             return;

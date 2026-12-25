@@ -209,7 +209,7 @@ impl Workspace {
             && tab.syntax.text.get(hit.range.clone()) == Some(hit.matched.as_str())
             && latex::line_col(&tab.syntax.text, hit.range.start).0 == hit.line
         {
-            ed.update(cx, |ed, cx| folding::reveal(ed,hit.range,cx));
+            ed.update(cx, |ed, cx| folding::reveal(ed, hit.range, cx));
         } else {
             self.modal(Dialog::ProjectSearch, w, cx);
             self.msg(

@@ -786,6 +786,10 @@ impl Workspace {
         }
         let focused = self.chat.input.focus_handle(cx).is_focused(w);
         if focused {
+            // Let the Recompile shortcut reach the workspace with a draft open.
+            if key == "enter" && (m.platform || m.control) {
+                return false;
+            }
             if key == "v"
                 && (m.platform || m.control)
                 && let Some(c) = cx.read_from_clipboard()
