@@ -93,6 +93,7 @@ enum Dialog {
     Restore(String),
     Citations,
     RenameChat(usize),
+    RenameSymbol,
     DeleteChat(usize),
     Conflict(String),
     FullAccess,
@@ -129,6 +130,7 @@ pub struct Workspace {
     build: BuildState,
     preview: Preview,
     panel: Panel,
+    rename: dialog::rename::Rename,
     tools: Tools,
     side: Side,
     open_dirs: HashSet<String>,
@@ -264,6 +266,7 @@ impl Workspace {
             active: None,
             build: BuildState::default(),
             panel: Panel::Pdf,
+            rename: dialog::rename::Rename::new(w, cx),
             tools: Tools::default(),
             side: Side::Files,
             open_dirs: HashSet::new(),
@@ -433,6 +436,12 @@ impl Workspace {
         if self.dialog == Some(Dialog::Citations) {
             self.citations.clear();
         }
+        if self.dialog == Some(Dialog::RenameSymbol) {
+            self.rename.reset();
+            if let Some(editor) = self.active_editor() {
+                cx.defer_in(w, move |_, w, cx| editor.update(cx, |s, cx| s.focus(w, cx)));
+            }
+        }
         self.menu = None;
         self.project_search.stop();
         let previous = self.commands.previous.take();
@@ -508,6 +517,7 @@ impl Workspace {
             {
                 return;
             }
+        } else if self.rename_key(key, w, cx) {
         } else if self.dialog.is_some() {
             if self.dialog == Some(Dialog::Commands) && matches!(key, "up" | "down") {
                 self.move_command(if key == "up" { -1 } else { 1 }, cx)

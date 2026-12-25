@@ -70,6 +70,7 @@ impl Workspace {
         })?;
         d.frame().await?;
         Self::check_panel_inset(d)?;
+        Self::exercise_rename(d).await?;
         Self::exercise_definition(d).await?;
         Self::exercise_reference_card(d).await?;
         Self::exercise_labels(d).await?;

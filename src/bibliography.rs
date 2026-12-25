@@ -23,12 +23,13 @@ pub struct Record {
 }
 
 // Top-level fields may contain commas in quoted strings or nested TeX.
-pub fn fields(entry: &str) -> BTreeMap<String, String> {
+pub fn field_ranges(entry: &str) -> Vec<(&str, Range<usize>)> {
     let Some((_, body)) = entry.split_once(',') else {
-        return BTreeMap::new();
+        return vec![];
     };
+    let base = entry.len() - body.len();
     let body = &body[..body.len().saturating_sub(1)];
-    let mut fields = BTreeMap::new();
+    let mut fields = Vec::new();
     let (mut braces, mut quoted, mut escaped, mut from) = (0usize, false, false, 0usize);
     for (i, c) in body
         .char_indices()
@@ -45,20 +46,13 @@ pub fn fields(entry: &str) -> BTreeMap<String, String> {
             '}' => braces = braces.saturating_sub(1),
             ',' if !quoted && braces == 0 => {
                 if let Some((key, value)) = body[from..i].split_once('=') {
+                    let start = base + i - value.trim_start().len();
                     let value = value.trim();
-                    let value = value
-                        .strip_prefix('"')
-                        .and_then(|v| v.strip_suffix('"'))
-                        .or_else(|| value.strip_prefix('{').and_then(|v| v.strip_suffix('}')))
-                        .unwrap_or(value);
-                    fields.insert(
-                        key.trim().to_ascii_lowercase(),
-                        value
-                            .replace(['{', '}'], "")
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" "),
-                    );
+                    let grouped = value.len() >= 2
+                        && ((value.starts_with('"') && value.ends_with('"'))
+                            || (value.starts_with('{') && value.ends_with('}')));
+                    let pad = usize::from(grouped);
+                    fields.push((key.trim(), start + pad..start + value.len() - pad));
                 }
                 from = i + 1;
             }
@@ -66,6 +60,22 @@ pub fn fields(entry: &str) -> BTreeMap<String, String> {
         }
     }
     fields
+}
+
+pub fn fields(entry: &str) -> BTreeMap<String, String> {
+    field_ranges(entry)
+        .into_iter()
+        .map(|(name, range)| {
+            (
+                name.to_ascii_lowercase(),
+                entry[range]
+                    .replace(['{', '}'], "")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        })
+        .collect()
 }
 
 pub fn records(path: &str, source: &str, zotero: bool) -> Vec<Record> {

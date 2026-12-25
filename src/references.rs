@@ -2,6 +2,7 @@
 pub mod definition;
 pub mod health;
 pub mod lookup;
+pub mod rename;
 use crate::{
     bibliography::Files,
     latex,

@@ -1,4 +1,5 @@
 pub(super) mod citations;
+pub(super) mod rename;
 use super::*;
 use gpui_component::{
     Sizable as _,
@@ -348,6 +349,9 @@ impl Workspace {
         }
         if dialog == &Dialog::Citations {
             return self.citation_card(card, p, cx);
+        }
+        if dialog == &Dialog::RenameSymbol {
+            return self.rename_card(card, p, cx);
         }
         if dialog == &Dialog::Debug {
             let info = format!(
@@ -839,6 +843,23 @@ impl Workspace {
                             }),
                         ),
                     );
+                if self
+                    .active_tab()
+                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Bib | Kind::Style))
+                {
+                    count += 1;
+                    menu = menu.child(
+                        menu_item("rename-symbol", "pencil", "Rename symbol…   F2", p)
+                            .on_click(cx.listener(|s, _, w, cx| s.open_rename(false, w, cx))),
+                    );
+                    if self.rename.can_undo() {
+                        count += 1;
+                        menu = menu.child(
+                            menu_item("undo-rename", "undo-2", "Revert last rename…", p)
+                                .on_click(cx.listener(|s, _, w, cx| s.open_rename(true, w, cx))),
+                        );
+                    }
+                }
                 if self.active_tab().is_some_and(|t| t.kind == Kind::Tex) {
                     count += 1;
                     menu = menu.child(
