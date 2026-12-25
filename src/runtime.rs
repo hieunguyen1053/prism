@@ -131,8 +131,8 @@ pub fn tex_cache() -> Result<PathBuf> {
         "Unexpected TeX cache link"
     );
     // Track new fonts separately so an existing installation at the same
-    // application version can pick up the journal fixture on its next build.
-    let journal_fonts = target.join(".journal-fonts-1");
+    // application version can pick up the journal and aligned math fixtures.
+    let journal_fonts = target.join(".journal-fonts-2");
     let mut refresh = seed.is_dir() && !journal_fonts.is_file();
     let _guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION")));
