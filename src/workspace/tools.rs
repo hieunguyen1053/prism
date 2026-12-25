@@ -1,3 +1,4 @@
+mod access;
 mod citations;
 mod live;
 mod problems;
@@ -11,6 +12,7 @@ pub(super) struct Tools {
     live: live::Live,
     problems: problems::Problems,
     citations: citations::Status,
+    access: access::Access,
     versions: Vec<history::Snapshot>,
     loaded: usize,
     limit: usize,
@@ -476,6 +478,7 @@ impl Workspace {
                 .pt(px(24.))
                 .overflow_y_scroll()
                 .gap(px(16.))
+                .child(self.access_panel(p, cx))
                 .child(self.health_panel(p, cx))
                 .child(self.word_card(p, cx)),
         )

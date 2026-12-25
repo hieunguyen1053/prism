@@ -14,6 +14,7 @@ enum Command {
     Format,
     Comment,
     Log,
+    Mcp,
     Metrics,
     History,
     Pdf,
@@ -33,6 +34,7 @@ impl Command {
         Self::Format,
         Self::Comment,
         Self::Log,
+        Self::Mcp,
         Self::Metrics,
         Self::History,
         Self::Pdf,
@@ -55,6 +57,7 @@ impl Command {
             Self::Metrics => ("Show word count and document information", ""),
             Self::History => ("Show version history", ""),
             Self::Pdf => ("Show PDF preview", ""),
+            Self::Mcp => ("Manage MCP access for this project", ""),
             Self::Debug => (
                 "Show debug information",
                 shortcut_static("⇧⌘D", "Ctrl+Shift+D"),
@@ -74,7 +77,7 @@ impl Command {
             }
             Self::Find | Self::Replace | Self::Comment => editor,
             Self::Save => s.tabs.iter().any(|t| t.editor.is_some()),
-            Self::Log | Self::Pdf | Self::History | Self::Metrics => {
+            Self::Log | Self::Pdf | Self::History | Self::Mcp | Self::Metrics => {
                 s.chat.mode != ChatMode::Maximum
             }
             Self::OpenFile => s.files.iter().any(|f| f.kind != Kind::Folder),
@@ -162,7 +165,7 @@ impl Workspace {
             Command::Format => self.format(w, cx),
             Command::Comment => self.comment(w, cx),
             Command::Log => self.show_panel(Panel::Log, cx),
-            Command::Metrics => self.show_panel(Panel::Info, cx),
+            Command::Metrics | Command::Mcp => self.show_panel(Panel::Info, cx),
             Command::History => self.show_panel(Panel::Version, cx),
             Command::Pdf => self.show_panel(Panel::Pdf, cx),
             Command::Debug => self.modal(Dialog::Debug, w, cx),

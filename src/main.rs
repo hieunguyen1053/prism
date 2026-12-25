@@ -7,6 +7,7 @@ mod conversation;
 mod exercise;
 mod history;
 mod latex;
+mod mcp;
 mod net;
 mod pdf;
 mod picker;
@@ -31,6 +32,15 @@ use ui::*;
 
 actions!(prism, [Quit, NewWindow, CloseWindow, ShowSettings]);
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
+        if mcp::bridge().is_err() {
+            eprintln!(
+                "Prism MCP session unavailable. Enable access in the project window and copy the new client configuration."
+            );
+            std::process::exit(1);
+        }
+        return;
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--self-check")) {
         if let Err(error) = runtime::self_check() {
             eprintln!("Prism self-check: {error:#}");

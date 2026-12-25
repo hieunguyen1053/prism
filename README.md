@@ -98,6 +98,15 @@ Prism keeps Versions in `.prism/history.git`. Keep `.prism/` and credentials out
 
 Click a fold control in the gutter or use **Cmd+Option+[** on macOS and **Ctrl+Alt+[** on Windows and Linux to collapse the current section, environment, or preamble. Use the same modifiers with **]** to expand it. Navigating to a hidden match opens its enclosing folds.
 
+### Connect a local MCP client
+
+1. Open the project, save the files you intend to share and select **Tools → Project Info → MCP access**. Access starts off. Select **Enable for this project** and inspect **Show files**.
+2. Choose **Copy client config** and paste it into a trusted local client's private MCP settings. The config runs this Prism executable with `--mcp` over [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). It contains a temporary session key. Keep it out of the project, version control, logs and shared clipboards.
+3. The client can use `list_sources` and `read_source` to inspect the snapshot. To propose one replacement, send `propose_edit` with the listed `path`, the returned `revision`, a unique `old_text` passage and its `new_text`. Review the diff in Project Info. **Decline** keeps the original. **Apply for review** writes the change and opens the usual hunk controls for keeping or undoing it.
+4. Use `compile` for offline diagnostics from a temporary copy of the snapshot. It leaves the project's published PDF alone. **Revoke access** or close the project window to disconnect the client and discard pending proposals. Enable access again and replace the client's configuration to share an updated snapshot.
+
+Each session serves one connected client at a time. The snapshot includes saved UTF-8 TeX, LTX, BibTeX, STY, CLS and BST sources up to 4 MiB each. Compilation can use PNG, JPEG and PDF assets under `figures/` up to 32 MiB each. The total limit is 128 MiB and 4,096 files. The client cannot read images, private app storage, hidden files, linked files, attachments, or project history. Check manuscript contents for sensitive material before sharing. A client may retain content it has already received.
+
 ## Privacy and security
 
 - API keys and account tokens are stored in the operating system credential store: Keychain on macOS, Credential Manager on Windows, and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.
