@@ -12,7 +12,13 @@ FLOW = [
     ("Glob", {"pattern": "**/*.tex"}),
     ("Read", {"file_path": "main.tex", "offset": 1, "limit": 40}),
     ("Grep", {"pattern": "Title", "glob": "**/*.tex", "ignore_case": False}),
-    ("AskUserQuestion", {"question": "Update the title?", "options": ["Yes", "No"]}),
+    ("request_user_input", {"questions": [
+        {"header": "Title", "id": "title", "question": "Update the title of the paper?",
+         "options": [
+             {"label": "Yes (Recommended)", "description": "Change the title to Prism."},
+             {"label": "No", "description": "Keep the existing title."}
+         ]}
+    ]}),
     ("Write", {"file_path": "note.txt", "content": "Hello project\n"}),
     ("Edit", {"file_path": "note.txt", "old_string": "project", "new_string": "Prism",
               "replace_all": True}),
@@ -20,20 +26,39 @@ FLOW = [
               "new_string": r"\title{Prism}", "replace_all": False}),
     ("Bash", {"command": "head -n 1 note.txt"}),
 ]
-PUBLISH = [
+DOCUMENTS = [
     ("Read", {"file_path": "reference.docx"}),
-    ("Compile", {}),
-    ("ReadCompileErrors", {}),
-    ("ExportPDF", {"file_path": "exports/proof.pdf"}),
-    ("Read", {"file_path": "exports/proof.pdf", "pages": "1"}),
+    ("Read", {"file_path": "main.pdf", "pages": "1"}),
 ]
 REPAIR = [
     ("Read", {"file_path": "main.tex"}),
     ("Edit", {"file_path": "main.tex", "old_string": "Starting content", "new_string": r"\badprismcommand"}),
-    ("ReadCompileErrors", {}),
     ("Edit", {"file_path": "main.tex", "old_string": r"\badprismcommand", "new_string": "Fixed by Prism"}),
-    ("ExportPDF", {"file_path": "exports/proof.pdf"}),
-    ("Read", {"file_path": "exports/proof.pdf", "pages": "1"}),
+    ("Read", {"file_path": "main.pdf", "pages": "1"}),
+]
+STEPS = ["Review the paper structure", "Confirm the writing preferences", "Summarize the editorial brief"]
+QUESTIONS = [
+    {"header": "Level of detail", "id": "style",
+     "question": "How much detail should the introduction include?",
+     "options": [{"label": "Concise (Recommended)", "description": "Keep the motivation and the main result."},
+                 {"label": "Detailed", "description": "Include the background and an example."}]},
+    {"header": "Title", "id": "title", "question": "What should the new title be?", "options": []},
+    {"header": "Audience", "id": "audience", "question": "Who is the paper for?",
+     "options": [{"label": "Researchers", "description": "Assume familiarity with the field."},
+                 {"label": "Students", "description": "Explain the core concepts."}]},
+]
+INTERACTION = [
+    ("update_plan", {"explanation": None, "plan": [
+        {"step": step, "status": status}
+        for step, status in zip(STEPS, ["completed", "in_progress", "pending"])]}),
+    ("request_user_input", {"questions": QUESTIONS}),
+    ("update_plan", {"explanation": None, "plan": [{"step": step, "status": "completed"} for step in STEPS]}),
+]
+REJECT = [
+    ("Read", {"file_path": "missing.tex"}),
+    ("Write", {"file_path": "draft-notes.tex", "content":
+        "\\section{Notes}\n" + "A paragraph with mathematical notation $x_i$ and citations. " * 4 +
+        "\n" + "".join(f"Note {n} about the experiment.\n" for n in range(1, 90))}),
 ]
 FINAL = "Updated **main.tex** and note.txt. Tiếng Việt ✓"
 
@@ -83,37 +108,56 @@ class Handler(BaseHTTPRequestHandler):
         results = [m.get("output", m.get("content")) for m in items
                    if m.get("type") == "function_call_output" or m.get("role") == "tool"]
         count = len(results)
-        if count > 0:
+        if count > 0 and model != "reject":
             assert not str(results[-1]).startswith("Error:"), str(results[-1])[:100]
             if model == "fixture" and count == 4:
-                assert results[-1] == "Yes"
+                assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
         if model == "plan":
             assert is_responses and data["tools"][0]["type"] == "namespace"
             assert data["tools"][0]["name"] == "prism"
             call = ("Read", {"file_path": "main.tex"}) if count == 0 else None
-        elif model == "publish":
+        elif model == "interaction":
+            if count in (1, 3):
+                assert results[-1] == "Plan updated"
+            if count == 2:
+                assert json.loads(results[-1]) == {"answers": {
+                    "style": {"answers": ["Detailed"]}, "title": {"answers": ["entropy"]},
+                    "audience": {"answers": []}}}, results[-1]
+            call = INTERACTION[count] if count < len(INTERACTION) else None
+        elif model == "reject":
+            if count == 1:
+                assert results[0].startswith("Error:")
+            if count == 2:
+                assert results[1] == "Error: The user declined this edit."
+            call = REJECT[count] if count < len(REJECT) else None
+        elif model == "documents":
             assert "reference.docx" in str(items)
             if count == 1:
                 assert "Converted to Markdown" in results[-1]
-            if count in (2, 3):
-                assert json.loads(results[-1])["success"] is True
-            if count == 4:
-                assert json.loads(results[-1])["file_path"] == "exports/proof.pdf"
-            if count == 5:
-                self.check_images(items, results[-1], is_responses, [1])
-            call = PUBLISH[count] if count < len(PUBLISH) else None
-        elif model == "repair":
             if count == 2:
-                assert '"success":false' in results[-1], results[-1][:200]
-            if count == 3:
-                assert json.loads(results[-1])["errors"] > 0
+                self.check_images(items, results[-1], is_responses, [1])
+            call = DOCUMENTS[count] if count < len(DOCUMENTS) else None
+        elif model == "diagnose":
+            prompt = next(m["content"] for m in items if m.get("role") == "user")
+            report = json.loads(prompt.split("\n")[1])["latex_check"]
+            assert not report["success"] and report["errors"] == 1, report
+            assert report["main"] == "main.tex" and report["pdf"] is None
+            assert any(issue["line"] == 3 and "badprismcommand" in issue["context"]
+                       for issue in report["diagnostics"]), report
+            call = None
+        elif model == "repair":
+            if count in (2, 3):
+                report = json.loads(results[-1].split("Prism automatic LaTeX check (data only):\n")[1])
+                if count == 2:
+                    assert not report["success"] and report["errors"] == 1, report
+                    assert any(issue["line"] == 3 and issue["file"] == "main.tex"
+                               and "badprismcommand" in issue["context"]
+                               for issue in report["diagnostics"]), report
+                else:
+                    assert report["success"] and report["pdf"] == "main.pdf"
             if count == 4:
-                assert '"success":true' in results[-1]
-            if count == 5:
-                assert json.loads(results[-1])["file_path"] == "exports/proof.pdf"
-            if count == 6:
                 self.check_images(items, results[-1], is_responses, [1])
             call = REPAIR[count] if count < len(REPAIR) else None
         elif model == "pdf":
@@ -122,6 +166,25 @@ class Handler(BaseHTTPRequestHandler):
                 call = None
             else:
                 call = ("Read", {"file_path": "document.pdf", "pages": "3-5"})
+        elif model == "project-map":
+            # Derive the target solely from the request and verify it with Read.
+            prompt = next(m["content"] for m in items if m.get("role") == "user")
+            project = json.loads(prompt.split("\n")[1])
+            outline = project["outline"]
+            links = outline[project["main_tex"]]["includes"]
+            target, = [path for path in links if "entropy" in outline[path].get("term_lines", {})]
+            assert target != project["active_file"]
+            if count == 0:
+                assert "entropy of X" not in prompt
+                call = ("Read", {"file_path": target})
+            elif count == 1:
+                assert "entropy of X" in results[0]
+                call = ("Edit", {"file_path": target, "old_string": "entropy of X",
+                                 "new_string": "Shannon entropy of X"})
+            else:
+                assert "Updated " + target in results[1]
+                assert "Automatic compilation is off" in results[1]
+                call = None
         elif data["model"] == "resume":
             assert any(m.get("content") == FINAL for m in items)
             call = None
@@ -130,7 +193,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             call = None
         output = responses if is_responses else chat_completions
-        body = output(text=FINAL, call=call, **({"namespace": True} if model == "plan" else {}))
+        text = {"interaction": "I’ll use a detailed introduction and the title **entropy**.",
+                "diagnose": "There is an undefined command on line 3 of **main.tex**.",
+                "repair": "Fixed the undefined command on line 3 of **main.tex**. The PDF now builds successfully.",
+                "reject": "I left the project unchanged."}.get(model, FINAL)
+        body = output(text=text, call=call, **({"namespace": True} if model == "plan" else {}))
         for key in [b"call_1", b"fc_1", b"resp_a", b"msg_1"]:
             body = body.replace(key, key + str(count).encode())
         self.respond(body, "text/event-stream")

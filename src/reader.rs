@@ -92,6 +92,25 @@ pub fn bytes(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Read a bounded source prefix without loading the rest of a large document.
+/// A split UTF-8 character at the boundary is safe to drop.
+pub(crate) fn text_prefix(path: &Path, limit: usize) -> Result<String> {
+    ensure!(path.symlink_metadata()?.is_file(), "Choose a regular file");
+    let file = open_regular_file(path)?;
+    ensure!(file.metadata()?.is_file(), "Choose a regular file");
+    let mut data = Vec::new();
+    file.take(limit as u64).read_to_end(&mut data)?;
+    ensure!(!data.contains(&0), "Binary file");
+    if let Err(error) = std::str::from_utf8(&data) {
+        ensure!(
+            data.len() == limit && error.error_len().is_none(),
+            "Invalid UTF-8"
+        );
+        data.truncate(error.valid_up_to());
+    }
+    Ok(String::from_utf8(data)?)
+}
+
 #[cfg(unix)]
 fn open_regular_file(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;

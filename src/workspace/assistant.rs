@@ -1,19 +1,104 @@
 use super::*;
 use crate::{
-    agent::{self, Event, Question, QuestionKind},
+    agent::{self, ApprovalAction, Event},
     conversation::{self, Conversation, Message, Role},
+    review::{EditPreview, PreviewLine},
     storage::Provider,
 };
+use gpui_component::button::ButtonVariants as _;
+use similar::ChangeTag;
+
+fn change_colors(tag: ChangeTag, p: Palette) -> (Hsla, Hsla) {
+    match tag {
+        ChangeTag::Insert => (
+            rgb(if p.dark { 0x79dfa3 } else { 0x167044 }).into(),
+            rgba(if p.dark { 0x22c55e2b } else { 0x22c55e1c }).into(),
+        ),
+        ChangeTag::Delete => (
+            rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into(),
+            rgba(if p.dark { 0xef44442b } else { 0xef444419 }).into(),
+        ),
+        ChangeTag::Equal => (p.muted, transparent_black()),
+    }
+}
+
+fn preview_line(line: &PreviewLine, p: Palette) -> Div {
+    let (accent, bg) = change_colors(line.tag, p);
+    let text = line
+        .text
+        .trim_end_matches(['\r', '\n'])
+        .replace('\t', "    ");
+    let mark = match line.tag {
+        ChangeTag::Insert => "+",
+        ChangeTag::Delete => "−",
+        ChangeTag::Equal => " ",
+    };
+    row()
+        .w_full()
+        .flex_shrink_0()
+        .items_start()
+        .gap(px(8.))
+        .px(px(10.))
+        .py(px(1.))
+        .bg(bg)
+        .font_family(MONO)
+        .when(line.separated, |s| {
+            s.mt(px(6.)).border_t_1().border_color(p.border)
+        })
+        .child(
+            label(format!("{:>3} {mark}", line.number), 12., 19.)
+                .flex_shrink_0()
+                .text_color(accent),
+        )
+        .child(
+            label(text, 12., 19.)
+                .min_w_0()
+                .flex_1()
+                .whitespace_normal()
+                .text_color(if line.tag == ChangeTag::Equal {
+                    p.secondary
+                } else {
+                    p.text
+                }),
+        )
+}
+
+pub(super) fn diff_view(
+    preview: Arc<EditPreview>,
+    state: ListState,
+    index: usize,
+    limit: Pixels,
+    p: Palette,
+) -> AnyElement {
+    // Infer uses the measured height of *all* rows visited so far. In a
+    // flex column that can displace the approval footer while scrolling.
+    // Short diffs size to the wrapped text, long ones get a fixed viewport.
+    if px(preview.lines.len() as f32 * 21.) <= limit {
+        return col()
+            .id(("diff-body", index))
+            .w_full()
+            .flex_shrink_0()
+            .max_h(limit)
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis()
+            .bg(p.conversation)
+            .children(preview.lines.iter().map(|line| preview_line(line, p)))
+            .into_any_element();
+    }
+    list(state, move |i, _, _| {
+        preview_line(&preview.lines[i], p).into_any_element()
+    })
+    .w_full()
+    .h(limit)
+    .flex_shrink_0()
+    .bg(p.conversation)
+    .into_any_element()
+}
+
 impl Workspace {
     pub(super) fn submit_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let prompt = self.chat.draft(cx).trim().to_string();
         if prompt.is_empty() {
-            return;
-        }
-        if let Some(q) = &self.chat.question {
-            if q.kind == QuestionKind::Author {
-                self.answer_question(prompt, w, cx);
-            }
             return;
         }
         if self.chat.busy() || self.chat.pending_pins > 0 {
@@ -71,6 +156,7 @@ impl Workspace {
         if self.chat.current.id.is_empty() {
             self.chat.current = Conversation::begin(&prompt, &self.settings);
         }
+        self.chat.current.permission_mode = self.chat.permission_mode;
         let context = std::mem::take(&mut self.chat.pins);
         self.chat.current.messages.push(Message {
             role: Role::User,
@@ -83,11 +169,23 @@ impl Workspace {
         self.chat.show_conversation();
         self.chat.follow_latest();
         self.save_chat(cx);
+        // A turn submitted just after typing should see the same diagnostics
+        // as the preview. Flush only an already scheduled automatic build.
+        if self.build.scheduled.is_some() && self.settings.realtime {
+            self.compile(false, w, cx);
+        }
+        let pending = self.build.job.as_ref().map(|_| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.build.agent_reply = Some(tx);
+            rx
+        });
         let input = agent::Turn {
             root: self.root.clone(),
             active: self.active_tab().map(|t| t.rel.clone()).unwrap_or_default(),
             transcript: self.chat.current.clone(),
             settings: self.settings.clone(),
+            latex: self.build.report.clone(),
+            permission_mode: self.chat.permission_mode,
             extra_dirs: self.chat.extra_dirs.clone(),
             allowed,
         };
@@ -98,7 +196,7 @@ impl Workspace {
                 pin.inline = Default::default();
             }
         }
-        let (running, events) = agent::start(input);
+        let (running, events) = agent::start(input, pending);
         self.chat.running = Some(running);
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
@@ -128,10 +226,11 @@ impl Workspace {
         if let Some(job) = self.chat.running.as_ref() {
             job.cancel();
         }
-        self.chat.question = None;
-        if self.build.agent_reply.is_some() {
-            self.interrupt_build(cx);
-        }
+        self.chat.approval = None;
+        self.chat.form = None;
+        self.chat.pending_tools.clear();
+        // Stop listening without cancelling the editor's automatic preview.
+        self.build.agent_reply = None;
         cx.notify();
     }
     fn process_agent(&mut self, event: Event, w: &mut Window, cx: &mut Context<Self>) {
@@ -162,26 +261,18 @@ impl Workspace {
                 self.chat.current.tokens = tokens;
                 self.chat.current.limit = limit;
             }
-            Event::Action(text, detail) => {
-                self.chat.current.messages.push(Message {
-                    role: Role::Tool,
-                    text,
-                    detail,
-                    context: vec![],
-                });
-            }
-            Event::Question(question) => {
-                if question.kind == QuestionKind::Author {
-                    self.chat
-                        .current
-                        .messages
-                        .push(Message::new(Role::Question, question.text.clone()));
+            Event::Activity(calls) => self.chat.pending_tools = calls,
+            Event::Action(text, detail) => self.chat.complete_tool(text, detail),
+            Event::Input(request) => self.request_input(request, w, cx),
+            Event::Approval(approval) => {
+                if let ApprovalAction::Edit(preview) = &approval.action {
+                    self.chat.preview_lines.reset(preview.lines.len());
                 }
-                self.chat.question = Some(question);
+                self.chat.approval = Some(approval);
                 self.expand_chat(w, cx);
             }
-            Event::Build(mode, reply) => self.agent_build(mode, reply, w, cx),
-            Event::Change(edit, reply) => {
+            Event::AfterEdits(reply) => self.after_agent_edits(reply, w, cx),
+            Event::Change(edit, preview, reply) => {
                 let conflict = self.tabs.iter().any(|t| t.rel == edit.path && t.dirty);
                 let result = if conflict {
                     Err(anyhow::anyhow!(
@@ -192,6 +283,7 @@ impl Workspace {
                     self.chat.review.apply(&self.root, edit)
                 };
                 if result.is_ok() {
+                    self.chat.applied_edit = Some(preview);
                     self.save_review(cx);
                     self.refresh_project(w, cx);
                 }
@@ -199,7 +291,10 @@ impl Workspace {
             }
             Event::End(result) => {
                 self.chat.running = None;
-                self.chat.question = None;
+                self.chat.applied_edit = None;
+                self.chat.approval = None;
+                self.chat.form = None;
+                self.chat.pending_tools.clear();
                 if cancelled {
                     self.chat
                         .current
@@ -225,75 +320,193 @@ impl Workspace {
         }
         cx.notify()
     }
-    fn answer_question(&mut self, answer: String, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(q) = self.chat.question.take() {
-            if q.kind == QuestionKind::Author {
-                self.chat
-                    .current
-                    .messages
-                    .push(Message::new(Role::Answer, answer.clone()));
-                self.chat.set(String::new(), w, cx);
-            }
-            let _ = q.answer.send(answer);
-        }
-        self.focus_chat(w, cx)
-    }
-    pub(super) fn question_card(
+    pub(super) fn approval_card(
         &self,
-        question: &Question,
+        action: &ApprovalAction,
+        height: Pixels,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut choices = row().gap(px(6.)).flex_wrap().w_full();
-        for (i, option) in question.choices.iter().enumerate() {
-            let answer = option.clone();
+        let approve = match action {
+            ApprovalAction::Edit(_) => "Allow edit",
+            ApprovalAction::Shell(_) => "Run once",
+        };
+        let mut choices = row()
+            .gap(px(6.))
+            .flex_wrap()
+            .w_full()
+            .flex_shrink_0()
+            .justify_end();
+        for (i, text) in ["Deny", approve].into_iter().enumerate() {
             choices = choices.child(
-                button(("answer", i))
-                    .min_h(px(30.))
+                button(("approval", i))
+                    .h(px(30.))
                     .max_w_full()
                     .px(px(12.))
-                    .bg(p.hover)
-                    .hover(move |s| s.bg(p.active))
-                    .child(label(answer.clone(), 13., 18.).truncate())
-                    .on_click(
-                        cx.listener(move |s, _, w, cx| s.answer_question(answer.clone(), w, cx)),
-                    ),
+                    .when_else(i == 1, |s| s.primary(), |s| s.bg(p.hover))
+                    .child(label(text, 13., 18.).truncate())
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        if let Some(approval) = s.chat.approval.take() {
+                            let _ = approval.reply.send(i == 1);
+                        }
+                        s.focus_chat(w, cx);
+                    })),
             );
         }
         #[cfg(feature = "visual-tests")]
         let choices = choices.on_children_prepainted({
             let layout = self.chat.layout.clone();
-            let index = usize::from(question.kind != QuestionKind::Author);
             move |bounds, _, _| {
-                if let Some(button) = bounds.get(index) {
-                    layout.answer.set(button.center());
-                }
+                layout.answer.set(bounds[1].center());
+                layout.decline.set(bounds[0].center());
             }
         });
+        match action {
+            ApprovalAction::Edit(preview) => self.edit_approval(preview, choices, height, p),
+            ApprovalAction::Shell(command) => {
+                let card = col()
+                    .w_full()
+                    .flex_shrink_0()
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(p.border_heavy)
+                    .bg(p.card)
+                    .p(px(10.))
+                    .gap(px(10.))
+                    .child(
+                        row()
+                            .gap(px(8.))
+                            .child(icon("terminal", 15.).text_color(p.secondary))
+                            .child(title("Run this read-only command in your project?").flex_1()),
+                    )
+                    .child(
+                        col()
+                            .id("approval-command")
+                            .w_full()
+                            .max_h(px(138.))
+                            .overflow_y_scroll()
+                            .bg(p.hover)
+                            .rounded(px(8.))
+                            .px(px(10.))
+                            .py(px(8.))
+                            .child(
+                                label(command.clone(), 13., 19.)
+                                    .font_family(MONO)
+                                    .flex_shrink_0(),
+                            ),
+                    )
+                    .child(choices);
+                col()
+                    .occlude()
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(px(16.))
+                    .py(px(10.))
+                    .child(card)
+            }
+        }
+    }
+
+    fn edit_approval(
+        &self,
+        preview: &Arc<EditPreview>,
+        choices: Div,
+        height: Pixels,
+        p: Palette,
+    ) -> Div {
+        let preview = preview.clone();
+        let preview_creating = preview.creating;
+        let limit = (height - px(170.)).clamp(px(54.), px(248.));
+        let mut header = row()
+            .w_full()
+            .h(px(36.))
+            .px(px(10.))
+            .gap(px(8.))
+            .flex_shrink_0()
+            .child(
+                icon(
+                    if preview.creating {
+                        "file-plus"
+                    } else {
+                        "file-pen-line"
+                    },
+                    15.,
+                )
+                .text_color(p.secondary),
+            )
+            .child(
+                label(preview.path.clone(), 13., 18.)
+                    .font_weight(FontWeight::MEDIUM)
+                    .flex_1()
+                    .truncate()
+                    .id("approval-path")
+                    .tooltip(tip(preview.path.clone())),
+            );
+        for (amount, tag, sign) in [
+            (preview.additions, ChangeTag::Insert, "+"),
+            (preview.deletions, ChangeTag::Delete, "−"),
+        ] {
+            if amount > 0 {
+                header = header.child(
+                    label(format!("{sign}{amount}"), 12., 18.)
+                        .font_family(MONO)
+                        .text_color(change_colors(tag, p).0),
+                );
+            }
+        }
+        let mut card = col()
+            .w_full()
+            .flex_shrink_0()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(p.border_heavy)
+            .bg(p.card)
+            .child(header);
+        if preview.lines.is_empty() {
+            card = card.child(
+                label("Empty file", 13., 22.)
+                    .px(px(12.))
+                    .text_color(p.secondary),
+            );
+        } else {
+            card = card.child(diff_view(
+                preview,
+                self.chat.preview_lines.clone(),
+                self.chat.current.messages.len(),
+                limit,
+                p,
+            ));
+        }
         col()
             .occlude()
+            .flex_shrink_0()
             .w_full()
-            .gap(px(10.))
-            .bg(p.conversation)
-            .p(px(14.))
-            .child(title(match question.kind {
-                QuestionKind::Author => "Choose a response or type your own",
-                QuestionKind::Shell => "Run this read-only command in your project?",
-                QuestionKind::Overwrite => "Overwrite this PDF in your project?",
-            }))
+            .px(px(16.))
+            .py(px(10.))
             .child(
-                col()
-                    .id("question")
-                    .max_h(px(138.))
-                    .overflow_y_scroll()
-                    .child(
-                        label(question.text.clone(), 13., 19.)
-                            .when(question.kind != QuestionKind::Author, |s| {
-                                s.font_family(MONO)
-                            }),
-                    ),
+                card.child(
+                    row()
+                        .w_full()
+                        .p(px(10.))
+                        .flex_shrink_0()
+                        .when(self.editor_width >= 400., |s| {
+                            s.child(
+                                label(
+                                    if preview_creating {
+                                        "Create this file?"
+                                    } else {
+                                        "Apply this change?"
+                                    },
+                                    13.,
+                                    18.,
+                                )
+                                .font_weight(FontWeight::MEDIUM)
+                                .flex_shrink_0(),
+                            )
+                        })
+                        .child(choices.flex_1()),
+                ),
             )
-            .child(choices)
     }
     fn save_review(&mut self, cx: &mut Context<Self>) {
         self.chat.revision = self.chat.revision.wrapping_add(1);

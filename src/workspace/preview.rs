@@ -525,11 +525,7 @@ impl Workspace {
                     .h(px(32.))
                     .px(px(12.))
                     .border_1()
-                    .border_color(if p.dark {
-                        p.border
-                    } else {
-                        rgb(0xe4e4e7).into()
-                    })
+                    .border_color(p.border_heavy)
                     .text_size(px(12.))
                     .gap(px(6.))
                     .shadow_sm()
@@ -537,11 +533,11 @@ impl Workspace {
                     .when(width >= 396. || view.pages.is_empty(), |s| {
                         s.child(if busy { "Compiling..." } else { "Recompile" })
                     })
-                    .tooltip(tip(if busy {
+                    .tooltip(if busy {
                         "Cancel compilation".to_owned()
                     } else {
                         format!("Recompile  {}", crate::runtime::shortcut_label("↵"))
-                    }))
+                    })
                     .on_click(cx.listener(|s, _, w, cx| {
                         if s.build.job.is_some() {
                             s.interrupt_build(cx)
@@ -555,22 +551,13 @@ impl Workspace {
         if !view.pages.is_empty() {
             let page = view.page;
             let count = view.pages.len();
-            let muted = if p.dark {
-                p.secondary
-            } else {
-                rgb(0x71717a).into()
-            };
-            let hover = if p.dark {
-                p.active
-            } else {
-                rgba(0xffffff80).into()
-            };
+            let muted = p.secondary;
             let item = |key, symbol| icon_btn(key, symbol, p).size(px(28.)).text_color(muted);
             if width > 305. {
                 bar = bar.child(
                     item(if inline { "up-i" } else { "up" }, "chevron-up")
                         .when(page == 0, |s| s.opacity(0.5))
-                        .tooltip(tip("Page Up"))
+                        .tooltip("Page Up")
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if let Some(pdf) = v.pdf_mut(inline) {
                                 pdf.go(page.saturating_sub(1));
@@ -602,9 +589,8 @@ impl Workspace {
                         .text_size(px(12.))
                         .min_w(px(32.))
                         .h(px(24.))
-                        .hover(move |s| s.bg(hover))
                         .child((page + 1).to_string())
-                        .tooltip(tip("Click to jump to page"))
+                        .tooltip("Click to jump to page")
                         .on_click(cx.listener(move |v, _, w, cx| {
                             if let Some(pdf) = v.pdf_mut(inline) {
                                 pdf.editing_page = true;
@@ -624,7 +610,7 @@ impl Workspace {
                 bar = bar.child(
                     item(if inline { "down-i" } else { "down" }, "chevron-down")
                         .when(page + 1 >= count, |s| s.opacity(0.5))
-                        .tooltip(tip("Page Down"))
+                        .tooltip("Page Down")
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if let Some(pdf) = v.pdf_mut(inline) {
                                 pdf.go(page + 1);
@@ -639,25 +625,16 @@ impl Workspace {
                 Zoom::Percent(n) => format!("{:.0}%", n * 100.),
             };
             bar = bar
-                .child(div().h(px(36.)).w(px(1.)).ml(px(4.)).bg(if p.dark {
-                    p.border
-                } else {
-                    rgba(0xffffff66).into()
-                }))
+                .child(div().h(px(36.)).w(px(1.)).ml(px(4.)).bg(p.border_light))
                 .child(
                     button(if inline { "zoom-i" } else { "zoom" })
                         .h(px(28.))
                         .px(px(13.))
-                        .bg(if p.dark {
-                            p.hover
-                        } else {
-                            rgba(0xffffff38).into()
-                        })
+                        .bg(p.hover)
                         .text_size(px(12.))
                         .font_weight(FontWeight::NORMAL)
                         .child(zoom)
                         .child(icon("chevron-down", 14.).text_color(muted))
-                        .hover(move |s| s.bg(hover))
                         .on_click(cx.listener(move |s, e: &ClickEvent, _, cx| {
                             s.menu(Popup::Zoom(inline), e.position(), cx)
                         })),
@@ -670,9 +647,8 @@ impl Workspace {
                     .size(px(36.))
                     .text_color(p.text)
                     .child(icon("rotate-ccw-clock", 16.))
-                    .hover(move |s| s.bg(p.hover))
                     .when(open, |s| s.bg(p.active))
-                    .tooltip(tip("History"))
+                    .tooltip("History")
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |s, e: &MouseDownEvent, _, cx| {
@@ -714,7 +690,7 @@ impl Workspace {
             .size_full()
             .relative()
             .when(inline, |s| s.rounded(px(PANEL_RADIUS)))
-            .bg(p.panel)
+            .bg(if inline { p.panel } else { p.right_panel })
             .text_color(p.text)
             .child(self.pdf_toolbar(inline, width, p, cx));
         if let Some(error) = &view.error {

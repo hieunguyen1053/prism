@@ -18,6 +18,15 @@ use std::{
 const TEXT_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 10 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PermissionMode {
+    ReadOnly,
+    #[default]
+    AskForApproval,
+    FullAccess,
+}
+
 /// A chat can grant read access to one file, never to its containing folder.
 /// This capability and the rendered pages are deliberately absent from SQLite.
 #[derive(Clone, Debug)]
@@ -147,6 +156,7 @@ pub struct Conversation {
     pub id: String,
     pub title: String,
     pub scope: String,
+    pub permission_mode: PermissionMode,
     pub messages: Vec<Message>,
     /// Hashes of versions seen by Read or written in this live conversation.
     /// Restoring an archived chat always requires a fresh read.
@@ -264,6 +274,95 @@ pub struct Slash {
     pub body: String,
     pub allowed: Vec<String>,
 }
+
+#[derive(Clone, Debug)]
+pub struct Skill {
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+}
+
+fn parse_skill(path: &Path, contents: &str) -> Skill {
+    let fallback = path
+        .parent()
+        .and_then(Path::file_name)
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Skill".into());
+    let (header, body) = contents
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .map(|(header, body)| (Some(header), body))
+        .unwrap_or((None, contents));
+    let mut name = fallback;
+    let mut description = String::new();
+    if let Some(header) = header {
+        for line in header.lines() {
+            if let Some(value) = line.strip_prefix("name:") {
+                let value = value.trim().trim_matches(['"', '\'']);
+                if !value.is_empty() {
+                    name = value.into();
+                }
+            } else if let Some(value) = line.strip_prefix("description:") {
+                description = value.trim().trim_matches(['"', '\'']).into();
+            }
+        }
+    }
+    Skill {
+        name,
+        description,
+        instructions: body.trim().into(),
+    }
+}
+
+fn add_skill_scope(path: &Path, list: &mut Vec<Skill>) {
+    if !path.is_dir()
+        || path
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return;
+    }
+    for entry in walkdir::WalkDir::new(path)
+        .max_depth(4)
+        .follow_links(false)
+        .sort_by_file_name()
+        .into_iter()
+        .flatten()
+    {
+        if entry.file_name() != "SKILL.md"
+            || !entry.file_type().is_file()
+            || entry
+                .metadata()
+                .map_or(true, |metadata| metadata.len() > TEXT_LIMIT as u64)
+        {
+            continue;
+        }
+        if let Ok(contents) = fs::read_to_string(entry.path()) {
+            let skill = parse_skill(entry.path(), &contents);
+            if !skill.name.is_empty()
+                && !list
+                    .iter()
+                    .any(|existing| existing.name.eq_ignore_ascii_case(&skill.name))
+            {
+                list.push(skill);
+            }
+        }
+    }
+}
+
+pub fn skills(root: &Path, home: Option<PathBuf>) -> Vec<Skill> {
+    let mut list = Vec::new();
+    for base in [root.join(".agents/skills"), root.join(".codex/skills")] {
+        add_skill_scope(&base, &mut list);
+    }
+    if let Some(home) = home {
+        for base in [home.join(".agents/skills"), home.join(".codex/skills")] {
+            add_skill_scope(&base, &mut list);
+        }
+    }
+    list
+}
+
 impl Slash {
     fn parse(name: String, contents: String) -> Self {
         let contents = contents.replace("\r\n", "\n");
@@ -342,7 +441,7 @@ pub fn commands(root: &Path, home: Option<PathBuf>) -> Vec<Slash> {
     let mut list=vec![
         Slash{name:"add-dir".into(),desc:"Add additional working directories".into(),body:String::new(),allowed:vec![]},
         Slash{name:"init".into(),desc:"Initialize project with AGENTS.md guide".into(),body:"Inspect this LaTeX project. Create or update AGENTS.md with a concise project guide, build steps, files and writing conventions. Preserve existing guidance.".into(),allowed:vec![]},
-        Slash{name:"review".into(),desc:"Request code review".into(),body:"Review this project for LaTeX errors, logical issues, citation problems, and inconsistencies. Report concrete findings with files and line numbers. Do not change any files.".into(),allowed:vec!["Read".into(),"Glob".into(),"Grep".into(),"ReadCompileErrors".into()]},
+        Slash{name:"review".into(),desc:"Request code review".into(),body:"Review this project for LaTeX errors, logical issues, citation problems, and inconsistencies. Report concrete findings with files and line numbers. Do not change any files.".into(),allowed:vec!["Read".into(),"Glob".into(),"Grep".into()]},
     ];
     add_scope(&root.join(".prism/commands"), &mut list);
     if let Some(home) = home {

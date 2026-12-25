@@ -4,10 +4,16 @@ use super::*;
 use crate::storage::Provider;
 use crate::{auth, zotero};
 use dialog::menu_item;
+use gpui_component::{
+    IndexPath, Selectable as _, Sizable as _,
+    button::{ButtonRounded, ButtonVariants as _},
+    select::{SearchableVec, Select, SelectEvent, SelectState},
+    switch::Switch,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "visual-tests")]
 pub(crate) use window::settings_scene;
-pub(crate) use window::{SettingsWindow, current, open_from_picker};
+pub(crate) use window::{SettingsWindow, current, is_open_for, open_from_picker};
 const TABS: [(&str, &str); 4] = [
     ("Editor", "pencil"),
     ("PDF Viewer", "file-spreadsheet"),
@@ -23,6 +29,8 @@ impl Global for SettingsUpdate {}
 
 pub(super) struct Preferences {
     pub tab: usize,
+    pub theme_select: Entity<SelectState<SearchableVec<String>>>,
+    pub theme_focus: FocusHandle,
     font: Entity<InputState>,
     patterns: Entity<TextareaState>,
     pub base: Entity<InputState>,
@@ -39,6 +47,32 @@ pub(super) struct Preferences {
 }
 impl Preferences {
     pub fn new(settings: &Settings, w: &mut Window, cx: &mut Context<SettingsWindow>) -> Self {
+        let themes = vec!["Light".to_owned(), "Dark".to_owned(), "System".to_owned()];
+        let selected_theme = themes.iter().position(|theme| theme == &settings.theme);
+        let theme_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(themes),
+                selected_theme.map(IndexPath::new),
+                w,
+                cx,
+            )
+        });
+        let theme_focus = theme_select.read(cx).focus_handle(cx);
+        cx.subscribe_in(
+            &theme_select,
+            w,
+            |s, _, event: &SelectEvent<SearchableVec<String>>, w, cx| {
+                if let SelectEvent::Confirm(Some(theme)) = event
+                    && s.settings.theme != *theme
+                {
+                    s.settings.theme = theme.clone();
+                    s.p(w).apply(w, cx);
+                    s.save_settings(cx);
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         let font =
             cx.new(|cx| InputState::new(w, cx).default_value(settings.font_size.to_string()));
         let patterns = cx.new(|cx| {
@@ -93,6 +127,8 @@ impl Preferences {
                 .masked(true)
         });
         Self {
+            theme_select,
+            theme_focus,
             font,
             patterns,
             tab: 0,
@@ -125,24 +161,30 @@ fn option_row(name: impl Into<SharedString>, desc: impl Into<SharedString>, p: P
         .flex_shrink_0()
         .child(heading(name, desc, p))
 }
-fn choice(
+fn section_label(name: &'static str, p: Palette) -> Div {
+    label(name, 12., 16.)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.secondary)
+        .mb(px(2.))
+}
+fn menu_choice(
     key: &'static str,
     text: impl Into<SharedString>,
     p: Palette,
     cx: &mut Context<SettingsWindow>,
-) -> Stateful<Div> {
-    row()
-        .id(key)
-        .gap(px(10.))
-        .px(px(13.))
-        .h(px(36.))
+) -> gpui_component::button::Button {
+    button(key)
+        .outline()
+        .small()
         .w(px(176.))
-        .rounded_full()
-        .bg(p.hover)
-        .hover(move |s| s.bg(p.active))
-        .cursor_pointer()
-        .child(label(text, 14., 20.).truncate().flex_1())
-        .child(icon("chevron-down", 14.).text_color(p.muted))
+        .border_color(p.border)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .child(label(text, 13., 18.).truncate().flex_1())
+                .child(icon("chevron-down", 14.).text_color(p.muted)),
+        )
         .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| v.menu(key, e.position(), cx)))
 }
 impl Drop for Preferences {
@@ -197,6 +239,10 @@ impl SettingsWindow {
             set_input(&self.prefs.font, self.settings.font_size.to_string(), w, cx);
         }
         if was.theme != self.settings.theme {
+            let theme = self.settings.theme.clone();
+            self.prefs
+                .theme_select
+                .update(cx, |select, cx| select.set_selected_value(&theme, w, cx));
             self.p(w).apply(w, cx);
         }
         cx.notify();
@@ -213,105 +259,98 @@ impl SettingsWindow {
     ) -> Div {
         let checked = *key(&mut self.settings.clone());
         option_row(name, desc, p).child(
-            row()
-                .id(id)
-                .w(px(44.))
-                .h(px(20.))
-                .px(px(2.))
-                .rounded_full()
-                .cursor_pointer()
-                .when(checked, |s| s.justify_end().bg(p.btn))
-                .when(!checked, |s| {
-                    s.bg(if p.dark { rgb(0x3f3f46) } else { rgb(0xe5e5e5) })
-                })
-                .child(
-                    div()
-                        .w(px(24.))
-                        .h(px(16.))
-                        .rounded_full()
-                        .bg(if checked && p.dark { black() } else { white() })
-                        .shadow_sm(),
-                )
-                .on_click(cx.listener(move |s, _, _, cx| {
+            Switch::new(id)
+                .checked(checked)
+                .accessibility_label(name)
+                .on_change(cx.listener(move |s, checked, _, cx| {
                     let value = key(&mut s.settings);
-                    *value = !*value;
+                    *value = *checked;
                     s.save_settings(cx);
                     cx.notify()
                 })),
         )
     }
-    fn editor_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn editor_settings(&self, p: Palette, width: f32, cx: &mut Context<Self>) -> Div {
         col()
-            .gap(px(24.))
-            .w_full()
+            .gap(px(20.))
+            .w(px(width))
             .child(
-                option_row("Interface Theme", "Select your interface color scheme.", p)
-                    .child(choice("theme", self.settings.theme.clone(), p, cx)),
-            )
-            .child(
-                option_row("Language", "Choose the interface language.", p).child(
-                    row()
-                        .w(px(176.))
-                        .px(px(13.))
-                        .h(px(36.))
-                        .rounded_full()
-                        .bg(p.hover)
-                        .opacity(0.5)
-                        .child("English")
-                        .child(spacer())
-                        .child(icon("chevron-down", 14.).text_color(p.muted)),
-                ),
-            )
-            .child(
-                option_row("Font Size", "Adjust the editor font size.", p).child(
-                    row()
-                        .w(px(96.))
-                        .h(px(36.))
-                        .rounded_full()
-                        .bg(p.hover)
-                        .px(px(13.))
+                col()
+                    .w(px(width))
+                    .gap(px(14.))
+                    .child(section_label("Appearance", p))
+                    .child(
+                        option_row(
+                            "Interface theme",
+                            "Choose Light, Dark, or System appearance.",
+                            p,
+                        )
+                        .w(px(width))
                         .child(
-                            Input::new(&self.prefs.font)
-                                .appearance(false)
-                                .bordered(false)
-                                .text_size(px(14.))
-                                .p_0(),
+                            div().w(px(176.)).h(px(36.)).flex_shrink_0().child(
+                                Select::new(&self.prefs.theme_select)
+                                    .accessibility_label("Interface theme"),
+                            ),
                         ),
-                ),
+                    )
+                    .child(
+                        option_row("Editor font size", "Set the text size in the editor.", p)
+                            .w(px(width))
+                            .child(
+                                row()
+                                    .w(px(96.))
+                                    .h(px(36.))
+                                    .rounded_full()
+                                    .bg(p.hover)
+                                    .px(px(13.))
+                                    .child(
+                                        Input::new(&self.prefs.font)
+                                            .appearance(false)
+                                            .bordered(false)
+                                            .text_size(px(14.))
+                                            .p_0(),
+                                    ),
+                            ),
+                    ),
             )
-            .child(div().h(px(1.)).w_full().bg(p.border))
-            .child(self.toggle(
-                "autofmt",
-                "Auto Formatting",
-                "Automatically add the correct number of spaces before each code command",
-                |s| &mut s.auto_format,
-                p,
-                cx,
-            ))
-            .child(self.toggle(
-                "autocompile",
-                "Realtime Compilation",
-                "Automatically compile the document as you type",
-                |s| &mut s.realtime,
-                p,
-                cx,
-            ))
-            .child(self.toggle(
-                "hover",
-                "Equation Hover",
-                "Show live equation previews when hovering LaTeX math.",
-                |s| &mut s.hover,
-                p,
-                cx,
-            ))
-            .child(self.toggle(
-                "wrap",
-                "Disable Word Wrap",
-                "Prevents lines from wrapping, requiring horizontal scrolling for long lines.",
-                |s| &mut s.nowrap,
-                p,
-                cx,
-            ))
+            .child(
+                col()
+                    .w(px(width))
+                    .gap(px(14.))
+                    .child(section_label("Editing", p))
+                    .child(self.toggle(
+                        "autofmt",
+                        "Auto-formatting",
+                        "Indent each LaTeX command automatically as you type.",
+                        |s| &mut s.auto_format,
+                        p,
+                        cx,
+                    ))
+                    .child(self.toggle(
+                        "autocompile",
+                        "Compile as you type",
+                        "Recompile the document automatically after edits.",
+                        |s| &mut s.realtime,
+                        p,
+                        cx,
+                    ))
+                    .child(self.toggle(
+                        "hover",
+                        "Equation previews",
+                        "Preview an equation when you hover over it.",
+                        |s| &mut s.hover,
+                        p,
+                        cx,
+                    ))
+                    .child(self.toggle(
+                        "wrap",
+                        "No word wrap",
+                        "Keep long source lines on one line and scroll horizontally.",
+                        |s| &mut s.nowrap,
+                        p,
+                        cx,
+                    )),
+            )
     }
     fn file_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         col()
@@ -428,12 +467,16 @@ impl SettingsWindow {
     }
     pub(super) fn render_settings(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let selected = self.prefs.tab;
+        let sidebar_width = if f32::from(w.viewport_size().width) > 970. {
+            212.
+        } else {
+            186.
+        };
+        let content_width = (f32::from(w.viewport_size().width) - sidebar_width - 48.)
+            .min(720.)
+            .max(0.);
         let mut side = col()
-            .w(px(if f32::from(w.viewport_size().width) > 970. {
-                212.
-            } else {
-                186.
-            }))
+            .w(px(sidebar_width))
             .flex_shrink_0()
             .gap(px(2.))
             .p(px(8.))
@@ -442,25 +485,20 @@ impl SettingsWindow {
             .border_color(p.border);
         for (i, (text, sym)) in TABS.iter().copied().enumerate() {
             side = side.child(
-                row()
-                    .id(("settings-tab", i))
+                button(("settings-tab", i))
+                    .ghost()
+                    .small()
+                    .w_full()
                     .h(px(36.))
-                    .px(px(12.))
-                    .gap(px(8.))
-                    .rounded(px(16.))
-                    .cursor_pointer()
-                    .when(selected == i, |s| {
-                        s.bg(if p.dark { rgb(0x27272a) } else { rgb(0xf5f5f5) })
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .when(selected != i, |s| s.hover(move |s| s.bg(p.hover)))
-                    .child(icon(sym, 16.))
-                    .child(text)
+                    .px(px(10.))
+                    .rounded(ButtonRounded::Medium)
+                    .selected(selected == i)
+                    .child(row().w_full().gap(px(8.)).child(icon(sym, 16.)).child(text))
                     .on_click(cx.listener(move |v, _, _, cx| v.select_tab(i, cx))),
             );
         }
         let body = match selected {
-            0 => self.editor_settings(p, cx),
+            0 => self.editor_settings(p, content_width, cx),
             1 => self.pdf_settings(p, cx),
             2 => self.file_settings(p, cx),
             _ => self.integrations(p, cx),
@@ -468,14 +506,21 @@ impl SettingsWindow {
         let content = col()
             .id(("settings-content", selected))
             .flex_1()
+            .w_full()
+            .items_stretch()
             .p(px(24.))
             .overflow_y_scroll()
             .child(
-                label(TABS[selected].0, 18., 28.)
-                    .font_weight(FontWeight::MEDIUM)
-                    .mb(px(if selected == 3 { 0. } else { 24. })),
-            )
-            .child(body);
+                col()
+                    .w(px(content_width))
+                    .flex_shrink_0()
+                    .child(
+                        label(TABS[selected].0, 18., 28.)
+                            .font_weight(FontWeight::MEDIUM)
+                            .mb(px(if selected == 3 { 0. } else { 24. })),
+                    )
+                    .child(body),
+            );
         row()
             .size_full()
             .items_stretch()
@@ -977,7 +1022,7 @@ impl SettingsWindow {
                 row()
                     .gap(px(12.))
                     .flex_wrap()
-                    .child(choice(
+                    .child(menu_choice(
                         "accounts",
                         self.settings
                             .registration_label()
@@ -1027,10 +1072,10 @@ impl SettingsWindow {
                 row()
                     .gap(px(10.))
                     .flex_wrap()
-                    .child(choice("plan-models", name, p, cx))
+                    .child(menu_choice("plan-models", name, p, cx))
                     .child(
                         icon_btn("refresh-plan", "refresh-cw", p)
-                            .tooltip(tip("Refresh models"))
+                            .tooltip("Refresh models")
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 v.connection(
                                     Network::Models(
@@ -1071,7 +1116,7 @@ impl SettingsWindow {
         }
         let endpoint=card()
             .child(row().gap(px(8.)).child(col().flex_1().child(title("OpenAI compatible")).child(label(if api{"Using API · billed by your provider"}else{"Use a separate API key and billing account."},13.,18.).text_color(p.muted)))
-               .child(choice("api",if self.settings.use_responses{"Responses"}else{"Chat Completions"},p,cx)))
+               .child(menu_choice("api",if self.settings.use_responses{"Responses"}else{"Chat Completions"},p,cx)))
             .child(row().gap(px(12.)).child(label("Base URL",13.,18.).w(px(74.))).child(spacer().child(field(&self.prefs.base,p))))
             .child(row().gap(px(12.)).child(label("API key",13.,18.).w(px(74.))).child(spacer().child(field(&self.prefs.api_key,p)))
              .child(regular("reset-key","Forget key").on_click(cx.listener(|v,_,w,cx|{

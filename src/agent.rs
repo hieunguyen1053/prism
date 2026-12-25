@@ -1,22 +1,25 @@
 //! A turn owns its model connection, stateless request history and cancellation.
 //! The UI is the sole authority for applying edits, prompting and compiling.
 mod actions;
-mod build;
+mod context;
 mod edit;
+mod interaction;
+mod latex;
 mod model;
 mod stream;
 mod tools;
 
 use crate::{
     auth, compiler,
-    conversation::{Conversation, Role},
+    conversation::{Conversation, PermissionMode, Role},
     history, project,
     reader::{Output, Part},
-    review::Proposal,
+    review::{EditPreview, Proposal},
     storage::{Provider, Settings},
 };
 use anyhow::{Context, Result, bail, ensure};
 use async_channel::{Receiver, Sender};
+pub(crate) use interaction::{InputRequest, StepStatus};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -26,42 +29,40 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 use tools::Tool;
+pub(crate) use tools::UpdatePlan;
 
 pub struct Turn {
     pub root: PathBuf,
     pub active: String,
     pub settings: Settings,
+    pub latex: Option<compiler::Report>,
     pub transcript: Conversation,
+    pub permission_mode: PermissionMode,
     pub extra_dirs: Vec<PathBuf>,
     pub allowed: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QuestionKind {
-    Author,
-    Shell,
-    Overwrite,
+/// Only explicit permission buttons can satisfy a write or shell request.
+#[derive(Clone)]
+pub enum ApprovalAction {
+    Edit(Arc<EditPreview>),
+    Shell(String),
 }
-pub struct Question {
-    pub text: String,
-    pub choices: Vec<String>,
-    pub kind: QuestionKind,
-    pub answer: mpsc::Sender<String>,
+pub struct Approval {
+    pub action: ApprovalAction,
+    pub reply: mpsc::Sender<bool>,
 }
-#[derive(Clone, Copy)]
-pub enum BuildMode {
-    Compile,
-    Diagnostics,
-    Current,
-}
-pub type BuildReply = mpsc::Sender<Result<Option<compiler::Report>>>;
+pub type LatexReply = mpsc::Sender<Result<compiler::Report>>;
 pub enum Event {
     Text(String),
     Usage(u64, u64),
+    /// Live tool calls. Only completed results go into the conversation.
+    Activity(Vec<String>),
     Action(String, String),
-    Question(Question),
-    Change(Proposal, mpsc::Sender<Result<()>>),
-    Build(BuildMode, BuildReply),
+    Approval(Approval),
+    Input(InputRequest),
+    Change(Proposal, Arc<EditPreview>, mpsc::Sender<Result<()>>),
+    AfterEdits(LatexReply),
     End(Result<()>),
 }
 
@@ -117,22 +118,36 @@ impl Worker {
             }
         }
     }
-    fn build(&self, mode: BuildMode) -> Result<Option<compiler::Report>> {
-        let (tx, rx) = mpsc::channel();
-        self.send(Event::Build(mode, tx))?;
-        self.reply(rx)?
-    }
     fn action(&self, name: &str, label: &str, detail: &str) -> Result<()> {
+        let mut output = detail[..detail.floor_char_boundary(12_000)].to_owned();
+        if output.len() < detail.len() {
+            output.push_str("\n[Output truncated]");
+        }
         self.send(Event::Action(
             format!("{name}  {label}").trim_end().to_owned(),
-            detail[..detail.floor_char_boundary(12_000)].into(),
+            output,
         ))
     }
 
-    fn run(&mut self) -> Result<()> {
+    fn run(&mut self, pending: Option<mpsc::Receiver<Result<compiler::Report>>>) -> Result<()> {
         self.check()?;
         let (base, key) = auth::connection(&self.turn.settings)?;
         let mut key = zeroize::Zeroizing::new(key);
+        if let Some(rx) = pending {
+            // Don't stall an unrelated conversation on a long build or
+            // package download. The post-edit hook always waits for its job.
+            for _ in 0..20 {
+                self.check()?;
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(result) => {
+                        self.turn.latex = result.ok();
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        }
         let mut model = model::Model::new(&self.turn, &base)?;
         // Model owns the wire representation. Keep only attachment capabilities
         // in the worker's copy of the transcript for later Read calls.
@@ -152,7 +167,7 @@ impl Worker {
         self.check()?;
         history::snapshot(&self.turn.root, "[auto] Before agent edits")?;
         let mut seen = HashSet::new();
-        let mut builds = build::Builds::default();
+        let mut hook = latex::Hook::default();
         for step in 0..MAX_TURNS {
             self.check()?;
             // Refresh long-running ChatGPT turns on the worker, outside the
@@ -160,12 +175,12 @@ impl Worker {
             if step > 0 && model.plan {
                 key = zeroize::Zeroizing::new(auth::connection(&self.turn.settings)?.1);
             }
-            let sample = rt.block_on(model.sample(&key, self, builds.stopped))?;
+            let sample = rt.block_on(model.sample(&key, self, hook.stopped))?;
             if sample.calls.is_empty() {
                 return Ok(());
             }
             ensure!(
-                !builds.stopped,
+                !hook.stopped,
                 "Stopped after repeated compilation errors. See the build log."
             );
             ensure!(
@@ -178,16 +193,24 @@ impl Worker {
                     "Repeated tool call ID. No call in the repeated batch was executed."
                 );
             }
-            let results = self.execute(&sample.calls, &mut builds)?;
+            let results = self.execute(&sample.calls, &mut hook)?;
             model.append(sample, results)?;
         }
         bail!("Reached the agent step limit")
     }
 
-    fn execute(&self, calls: &[stream::Call], builds: &mut build::Builds) -> Result<Vec<Output>> {
+    fn execute(&self, calls: &[stream::Call], hook: &mut latex::Hook) -> Result<Vec<Output>> {
+        let permission_mode = self.turn.permission_mode;
         let tools = calls
             .iter()
-            .map(|c| Tool::parse(&c.name, &c.args, &self.turn.allowed))
+            .map(|c| {
+                let tool = Tool::parse(&c.name, &c.args, &self.turn.allowed)?;
+                ensure!(
+                    tool.allowed_in(permission_mode),
+                    "This action is unavailable in Read only mode."
+                );
+                Ok(tool)
+            })
             .collect::<Vec<_>>();
         let mut results = Vec::with_capacity(calls.len());
         let mut last_edit = None;
@@ -200,12 +223,21 @@ impl Worker {
                 .take(4)
                 .take_while(|t| t.as_ref().is_ok_and(Tool::concurrent))
                 .count();
-            let batch = if builds.stopped {
-                vec![Err(anyhow::anyhow!(
-                    "Repair limit reached. This call was skipped."
-                ))]
-            } else if concurrent > 1 {
-                // Drain in call order. A write, a prompt or a build is a barrier.
+            let live = (i..i + concurrent.max(1))
+                .filter_map(|n| {
+                    let tool = tools[n].as_ref().ok()?;
+                    let label = match tool {
+                        Tool::Bash(b) => b.command.clone(),
+                        _ => tool.label(),
+                    };
+                    Some(format!("{}  {label}", calls[n].name).trim_end().to_owned())
+                })
+                .collect::<Vec<_>>();
+            if !live.is_empty() {
+                self.send(Event::Activity(live))?;
+            }
+            let batch = if concurrent > 1 {
+                // Drain in call order. Writes and interactive prompts are barriers.
                 std::thread::scope(|scope| {
                     let jobs = tools[i..i + concurrent]
                         .iter()
@@ -221,13 +253,14 @@ impl Worker {
             } else {
                 vec![match &tools[i] {
                     Err(e) => Err(anyhow::anyhow!("{e:#}")),
-                    Ok(tool) => builds.execute(self, tool),
+                    Ok(tool) => self.invoke(tool),
                 }]
             };
             for result in batch {
                 self.check()?;
                 let index = results.len();
-                if result.is_ok() && tools[index].as_ref().is_ok_and(Tool::affects_build) {
+                let succeeded = result.is_ok();
+                if succeeded && tools[index].as_ref().is_ok_and(Tool::affects_build) {
                     last_edit = Some(index);
                 }
                 let mut output = result.unwrap_or_else(|e| Output::text(format!("Error: {e:#}")));
@@ -240,34 +273,25 @@ impl Worker {
                     image_bytes += bytes;
                 }
                 let label = tools[index].as_ref().map(Tool::label).unwrap_or_default();
-                self.action(&calls[index].name, &label, &output.summary())?;
+                let detail = match &tools[index] {
+                    Ok(Tool::UpdatePlan(plan)) if succeeded => serde_json::to_string(plan)?,
+                    _ => output.summary(),
+                };
+                self.action(&calls[index].name, &label, &detail)?;
                 results.push(output);
             }
         }
-        if let Some(index) = last_edit
-            && builds.changed
-            && tools::permits(&self.turn.allowed, "Compile")
-            && project::scan(&self.turn.root)?
-                .iter()
-                .any(|f| f.kind == project::Kind::Tex)
-        {
-            let status = match builds.compile(self, true) {
-                Ok(output) => output.summary(),
-                Err(e) => {
-                    self.check()?;
-                    self.action("Compile", "", &format!("Error: {e:#}"))?;
-                    format!("Compilation unavailable: {e:#}")
-                }
-            };
-            results[index].parts.push(Part::Text(format!(
-                "Prism build after this batch:\n{status}"
-            )));
+        if let Some(index) = last_edit {
+            hook.after_edits(self, &mut results[index])?;
         }
         Ok(results)
     }
 }
 
-pub fn start(turn: Turn) -> (Running, Receiver<Event>) {
+pub fn start(
+    turn: Turn,
+    pending: Option<mpsc::Receiver<Result<compiler::Report>>>,
+) -> (Running, Receiver<Event>) {
     let job = Arc::new(Job::default());
     let (sender, rx) = async_channel::bounded(96);
     let mut worker = Worker {
@@ -276,16 +300,16 @@ pub fn start(turn: Turn) -> (Running, Receiver<Event>) {
         turn,
     };
     std::thread::spawn(move || {
-        let result = worker.run();
+        let result = worker.run(pending);
         let _ = worker.sender.send_blocking(Event::End(result));
     });
     (Running { job }, rx)
 }
 
 pub fn check_runtime() -> Result<()> {
-    let registry = tools::list(&[], true, false);
+    let registry = tools::list(&[], true, false, PermissionMode::AskForApproval);
     // Windows intentionally omits the Bash tool from the public registry.
-    let expected_tools = if cfg!(target_os = "windows") { 9 } else { 10 };
+    let expected_tools = if cfg!(target_os = "windows") { 7 } else { 8 };
     ensure!(
         registry.len() == expected_tools
             && registry.iter().all(|t| t["parameters"]["type"] == "object"),

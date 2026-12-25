@@ -373,12 +373,12 @@ impl Workspace {
                         )
                         .child(
                             icon_btn("replace", "replace", p)
-                                .tooltip(tip("Replace"))
+                                .tooltip("Replace")
                                 .on_click(cx.listener(|s, _, w, cx| s.replace_match(false, w, cx))),
                         )
                         .child(
                             icon_btn("replace-all", "replace-all", p)
-                                .tooltip(tip("Replace All"))
+                                .tooltip("Replace All")
                                 .on_click(cx.listener(|s, _, w, cx| s.replace_match(true, w, cx))),
                         ),
                 )
@@ -391,52 +391,47 @@ impl Workspace {
             .flex_1()
             .overflow_x_scroll()
             .gap(px(4.))
-            .h(px(38.));
+            .h(px(32.));
         for (i, t) in self.tabs.iter().enumerate() {
-            let active = Some(i) == self.active;
+            let selected = self.active == Some(i);
             strip = strip.child(
-                row()
-                    .id(("tab", i))
+                button(("tab", i))
                     .group("tab")
-                    .rounded(px(12.))
-                    .px(px(10.))
-                    .h(px(30.))
-                    .gap(px(6.))
-                    .flex_shrink_0()
+                    .h(px(32.))
                     .max_w(px(240.))
-                    .border_1()
-                    .border_color(transparent_black())
+                    .px(px(10.))
+                    .gap(px(6.))
+                    .rounded(px(12.))
                     .text_size(px(13.))
-                    .cursor_pointer()
-                    .when(active, |s| {
-                        s.bg(if p.dark { rgb(0x1c1c1e).into() } else { p.code })
-                            .border_color(p.border)
-                            .shadow_xs()
-                    })
-                    .when(!active, |s| {
-                        s.text_color(p.muted).hover(move |s| s.bg(p.hover))
-                    })
-                    .child(icon("file-text", 14.).text_color(p.secondary))
+                    .text_color(if selected { p.text } else { p.muted })
+                    .icon(icon("file-text", 14.))
                     .child(
                         label(basename(&t.rel).to_owned(), 13., 20.)
-                            .truncate()
-                            .max_w(px(157.)),
+                            .min_w_0()
+                            .max_w(px(157.))
+                            .truncate(),
                     )
-                    .when(t.dirty, |d| {
-                        d.child(div().size(px(6.)).rounded_full().bg(rgb(0xfbbf24)))
+                    .when(t.dirty, |s| {
+                        s.child(div().size(px(6.)).rounded_full().bg(rgb(0xfbbf24)))
                     })
                     .child(
                         icon_btn(("close", i), "x", p)
-                            .size(px(16.))
-                            .ml(px(4.))
+                            .size(px(18.))
                             .opacity(0.)
                             .group_hover("tab", |s| s.opacity(1.))
-                            .tooltip(tip(format!("Close {}", t.rel)))
+                            .tooltip(format!("Close {}", t.rel))
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 cx.stop_propagation();
                                 v.close_tab(i, w, cx)
                             })),
                     )
+                    .when(selected, |s| {
+                        s.bg(p.card)
+                            .border_1()
+                            .border_color(p.border)
+                            .shadow_xs()
+                            .text_color(p.text)
+                    })
                     .on_click(cx.listener(move |v, _, w, cx| v.switch_tab(i, w, cx))),
             );
         }
@@ -444,11 +439,14 @@ impl Workspace {
             .flex_shrink_0()
             .w_full()
             .h(px(64.))
-            .px(px(8.))
-            .gap(px(8.))
+            .px(px(6.))
+            .gap(px(6.))
             .child(
                 icon_btn("chat", "message-square-plus", p)
-                    .tooltip(tip("New chat tab"))
+                    .size(px(32.))
+                    .w(px(32.))
+                    .h(px(32.))
+                    .tooltip("New chat tab")
                     .on_click(cx.listener(|v, _, w, cx| v.expand_chat(w, cx))),
             )
             .child(strip)
@@ -461,7 +459,6 @@ impl Workspace {
                     .text_color(rgb(0x1d4ed8))
                     .border_1()
                     .border_color(rgb(0xcfe0fb))
-                    .hover(|s| s.bg(rgb(0xc7ddfb)))
                     .child(icon("grid-2x2", 14.))
                     .child("Tools")
                     .on_click(cx.listener(|v, _, _, cx| {
@@ -503,14 +500,12 @@ impl Workspace {
     }
     fn text_view(&self, editor: Entity<EditorState>, p: Palette, cx: &mut Context<Self>) -> Div {
         let fs = self.settings.font_size as f32 * self.font_scale();
-        let code_bg = if p.dark { rgb(0x282c34) } else { rgb(0xffffff) };
-        let gutter_bg = if p.dark { rgb(0x282c34) } else { rgb(0xf5f5f5) };
-        let number = rgb(if p.dark { 0x7d8799 } else { 0x6c6c6c });
-        let foreground = rgb(if p.dark { 0xabb2bf } else { 0x111111 });
+        let code_bg = p.code;
+        let gutter_bg = if p.dark { p.code } else { p.side };
         let gutter = GutterStyle::default()
             .with_gap(px(24.))
-            .with_line_number_color(number.into())
-            .with_active_line_number_color(number.into())
+            .with_line_number_color(p.muted)
+            .with_active_line_number_color(p.muted)
             .with_line_number_font_family(MONO)
             .with_line_number_font_size(px(fs));
         let full = Editor::new(&editor)
@@ -520,7 +515,7 @@ impl Workspace {
             .font_family(MONO)
             .text_size(px(fs))
             .line_height(px((fs * 1.4 * 64.).floor() / 64.))
-            .text_color(foreground)
+            .text_color(p.text)
             .gutter_style(gutter);
         let mut view = col()
             .relative()
@@ -543,7 +538,8 @@ impl Workspace {
                     .top(px(-5.))
                     .left(px(-6.))
                     .right(px(2.))
-                    .bottom_0()
+                    // Keep the source viewport above the floating chat dock.
+                    .bottom(self.chat.dock_height())
                     .child(full),
             )
             .overflow_hidden()
@@ -699,6 +695,7 @@ impl Workspace {
             .relative()
             .w(px(self.editor_width))
             .flex_shrink_0()
+            .rounded(px(WORKSPACE_RADIUS))
             .overflow_hidden()
             .bg(p.code)
             .child(bar)

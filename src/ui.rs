@@ -1,11 +1,18 @@
 use gpui::{prelude::*, *};
+use gpui_component::Sizable as _;
+use gpui_component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 #[cfg(feature = "visual-tests")]
 use std::time::Duration;
 
 pub const FONT: &str = "Geist";
 pub const MONO: &str = "Menlo";
-pub const BLUE: u32 = 0x2563eb;
+pub const BLUE: u32 = 0x3a83f7;
+pub const FOCUS_BLUE: u32 = 0x63a8f8;
+pub const UI_FONT_SIZE: f32 = 14.;
+pub const UI_LINE_HEIGHT: f32 = 20.;
+pub const CHAT_COMPOSER_RADIUS: f32 = 22.;
+pub const CHAT_BUBBLE_RADIUS: f32 = 20.;
 pub const FRAME_GAP: f32 = 8.;
 pub const WORKSPACE_RADIUS: f32 = 18.;
 pub const PANEL_RADIUS: f32 = WORKSPACE_RADIUS - FRAME_GAP;
@@ -66,8 +73,14 @@ pub struct Palette {
     pub code: Hsla,
     pub conversation: Hsla,
     pub composer: Hsla,
+    pub user_message: Hsla,
+    pub user_message_text: Hsla,
     pub chat_border: Hsla,
+    pub border_heavy: Hsla,
+    pub border_light: Hsla,
+    pub focus: Hsla,
     pub panel: Hsla,
+    pub right_panel: Hsla,
     pub panel_control: Hsla,
     pub text: Hsla,
     pub secondary: Hsla,
@@ -88,27 +101,82 @@ impl Palette {
                     w.appearance(),
                     WindowAppearance::Dark | WindowAppearance::VibrantDark
                 ));
-        let c = |light, d| -> Hsla { rgb(if dark { d } else { light }).into() };
+        // ChatGPT/Codex's installed app uses a neutral gray scale and alpha
+        // overlays for interaction states. Keep Prism's surface hierarchy and
+        // map its roles to those tokens instead of taking gpui-component's
+        // stock palette.
+        let c = |light, dark_color| -> Hsla { rgb(if dark { dark_color } else { light }).into() };
+        let text = c(0x1a1c1f, 0xdfdfdf);
+        let black: Hsla = rgb(0x000000).into();
+        let white: Hsla = rgb(0xffffff).into();
+        let focus: Hsla = rgb(FOCUS_BLUE).into();
+        let border = if dark {
+            white.opacity(0.08)
+        } else {
+            text.opacity(0.08)
+        };
+        let border_heavy = if dark {
+            white.opacity(0.16)
+        } else {
+            text.opacity(0.12)
+        };
+        let border_light = if dark {
+            white.opacity(0.04)
+        } else {
+            text.opacity(0.05)
+        };
+        let hover = if dark {
+            white.opacity(0.08)
+        } else {
+            text.opacity(0.05)
+        };
+        let active = if dark {
+            white.opacity(0.12)
+        } else {
+            text.opacity(0.04)
+        };
         Self {
             dark,
-            app: c(0xf3f2ee, 0x050505),
-            side: c(0xe7e5df, 0x171717),
-            code: c(0xffffff, 0x0b0b0d),
-            conversation: c(0xf6f5f1, 0x1e2127),
-            composer: c(0xeeede8, 0x17191d),
-            chat_border: c(0xdedcd4, 0x353940),
-            panel: c(0xd6d4ce, 0x171717),
-            panel_control: c(0xffffff, 0x2c2c2e),
-            text: c(0x111111, 0xffffff),
-            secondary: c(0x6b6b6b, 0xa1a1aa),
-            muted: c(0x737373, 0xa1a1aa),
-            nav: c(0x3d3d3d, 0xa1a1aa),
-            border: c(0, 0xffffff).opacity(0.08),
-            hover: c(0, 0xffffff).opacity(if dark { 0.05 } else { 0.04 }),
-            active: c(0, 0xffffff).opacity(if dark { 0.08 } else { 0.06 }),
-            btn: c(0x171717, 0xe5e5e5),
-            btn_text: c(0xffffff, 0x111111),
-            card: c(0xffffff, 0x171717),
+            app: c(0xffffff, 0x181818),
+            side: c(0xf9f9f9, 0x181818),
+            code: c(0xffffff, 0x212121),
+            conversation: c(0xffffff, 0x181818),
+            composer: c(0xffffff, 0x282828),
+            user_message: if dark {
+                white.opacity(0.08)
+            } else {
+                black.opacity(0.05)
+            },
+            user_message_text: c(0x0d0d0d, 0xf2f2f2),
+            chat_border: border,
+            border_heavy,
+            border_light,
+            focus: focus.opacity(if dark { 0.7 } else { 1. }),
+            panel: c(0xededed, 0x212121),
+            right_panel: c(0xededed, 0x1c1c1c),
+            panel_control: c(0xffffff, 0x282828),
+            text,
+            secondary: if dark {
+                white.opacity(0.7)
+            } else {
+                text.opacity(0.7)
+            },
+            muted: if dark {
+                white.opacity(0.5)
+            } else {
+                text.opacity(0.5)
+            },
+            nav: if dark {
+                white.opacity(0.7)
+            } else {
+                text.opacity(0.7)
+            },
+            border,
+            hover,
+            active,
+            btn: c(0x0d0d0d, 0xffffff),
+            btn_text: c(0xffffff, 0x0d0d0d),
+            card: c(0xffffff, 0x282828),
         }
     }
     pub fn apply(self, w: &mut Window, cx: &mut App) {
@@ -125,14 +193,71 @@ impl Palette {
         Theme::update(cx, |t| {
             t.font_family = FONT.into();
             t.mono_font_family = MONO.into();
+            t.radius = px(8.);
+            t.radius_lg = px(18.);
+
+            // Base component tokens follow the app palette, while Prism's
+            // own layout continues to set its original radii and borders.
+            t.background = self.card;
             t.foreground = self.text;
-            t.background = self.code;
+            t.border = self.border;
+            t.input = self.border_heavy;
+            t.popover = self.card;
+            t.popover_foreground = self.text;
+            t.secondary = self.panel_control;
+            t.secondary_foreground = self.secondary;
+            t.muted = self.panel;
             t.muted_foreground = self.muted;
+            t.accent = self.hover;
+            t.accent_foreground = self.text;
+            t.sidebar = self.side;
+            t.sidebar_foreground = self.nav;
+            t.sidebar_border = self.border_light;
+            t.sidebar_accent = self.hover;
+            t.sidebar_accent_foreground = self.text;
+            t.colors.list = self.code;
+            t.list_hover = self.hover;
+            t.list_active = self.active;
+            t.list_active_border = self.border;
+            t.tab_bar = self.side;
+            t.tab_bar_segmented = transparent_black();
+            t.tab = self.side;
+            t.tab_active = self.panel_control;
+            t.tab_foreground = self.nav;
+            t.tab_active_foreground = self.text;
+
+            // The original Prism button helper was borderless. Keep that
+            // treatment and let explicit .outline() calls add a stroke.
+            t.button = transparent_black();
+            t.button_foreground = self.text;
+            t.button_hover = self.hover;
+            t.button_active = self.active;
+
+            let primary = self.btn;
+            let primary_foreground = self.btn_text;
+            let primary_hover = rgb(if self.dark { 0xededed } else { 0x303030 }).into();
+            let primary_active = rgb(if self.dark { 0xcdcdcd } else { 0x414141 }).into();
+            t.primary = primary;
+            t.primary_hover = primary_hover;
+            t.primary_active = primary_active;
+            t.primary_foreground = primary_foreground;
+            t.button_primary = primary;
+            t.button_primary_hover = primary_hover;
+            t.button_primary_active = primary_active;
+            t.button_primary_foreground = primary_foreground;
+            t.button_secondary = self.panel_control;
+            t.button_secondary_hover = self.hover;
+            t.button_secondary_active = self.active;
+            t.button_secondary_foreground = self.text;
+            t.ring = self.focus;
+            t.link = rgb(BLUE).into();
+            t.link_hover = rgb(BLUE).into();
+
+            // Keep client-side frame color in sync with the active GPUI theme.
+            t.window_border = self.border;
             let editor = &mut std::sync::Arc::make_mut(&mut t.highlight_theme).style;
-            editor.editor_background =
-                Some(rgb(if self.dark { 0x282c34 } else { 0xffffff }).into());
-            editor.editor_active_line =
-                Some(rgb(if self.dark { 0x2c313c } else { 0xf2fbff }).into());
+            editor.editor_background = Some(self.code);
+            editor.editor_active_line = Some(self.hover);
             editor.editor_gutter_background = Some(transparent_black());
         });
     }
@@ -157,7 +282,7 @@ pub fn label(s: impl Into<SharedString>, font: f32, height: f32) -> Div {
         .child(s.into())
 }
 pub fn title(s: impl Into<SharedString>) -> Div {
-    label(s, 14., 20.).font_weight(FontWeight::MEDIUM)
+    label(s, UI_FONT_SIZE, UI_LINE_HEIGHT).font_weight(FontWeight::MEDIUM)
 }
 pub fn icon(name: &str, size: f32) -> gpui_component::Icon {
     gpui_component::Icon::default()
@@ -165,24 +290,24 @@ pub fn icon(name: &str, size: f32) -> gpui_component::Icon {
         .size(px(size))
         .flex_shrink_0()
 }
-pub fn button(id: impl Into<ElementId>) -> Stateful<Div> {
-    center()
-        .id(id)
-        .flex_shrink_0()
-        .cursor_pointer()
+pub fn button(id: impl Into<ElementId>) -> Button {
+    Button::new(id)
+        .ghost()
+        .rounded(ButtonRounded::Size(px(999.)))
         .text_size(px(14.))
         .line_height(px(20.))
         .font_weight(FontWeight::MEDIUM)
         .gap(px(8.))
-        .rounded_full()
-        .active(|s| s.opacity(0.74))
+        .cursor_pointer()
 }
-pub fn icon_btn(id: impl Into<ElementId>, name: &str, p: Palette) -> Stateful<Div> {
-    button(id)
+pub fn icon_btn(id: impl Into<ElementId>, name: &str, _p: Palette) -> Button {
+    Button::new(id)
+        .ghost()
+        .compact()
+        .xsmall()
         .size(px(32.))
-        .text_color(p.nav)
-        .hover(move |s| s.bg(p.hover).text_color(p.text))
-        .child(icon(name, 14.))
+        .rounded(ButtonRounded::Size(px(16.)))
+        .icon(icon(name, 14.))
 }
 pub fn tip(s: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let s = s.into();
@@ -193,6 +318,23 @@ pub fn panel_shadows() -> [BoxShadow; 2] {
         BoxShadow::new(px(0.), px(14.), rgba(0x0f172a29).into()).blur_radius(px(16.)),
         BoxShadow::new(px(0.), px(6.), rgba(0x0f172a14).into()).blur_radius(px(6.)),
     ]
+}
+pub fn composer_shadows(p: Palette) -> Vec<BoxShadow> {
+    if p.dark {
+        vec![
+            BoxShadow::new(px(0.), px(0.), rgba(0xffffff33).into())
+                .blur_radius(px(1.))
+                .inset(),
+        ]
+    } else {
+        vec![
+            BoxShadow::new(px(0.), px(0.), rgba(0x0000000a).into()).spread_radius(px(1.)),
+            BoxShadow::new(px(0.), px(2.), rgba(0x0000000a).into()).blur_radius(px(8.)),
+            BoxShadow::new(px(0.), px(4.), rgba(0x00000006).into())
+                .blur_radius(px(80.))
+                .spread_radius(px(8.)),
+        ]
+    }
 }
 pub fn overlay() -> Div {
     center()

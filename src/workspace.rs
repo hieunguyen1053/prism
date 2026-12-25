@@ -66,6 +66,8 @@ enum Popup {
     File(String),
     Zoom(bool),
     Model,
+    Effort,
+    Permission,
     Editor,
     Chat(usize),
     History,
@@ -83,18 +85,19 @@ enum Dialog {
     RenameChat(usize),
     DeleteChat(usize),
     Conflict(String),
+    FullAccess,
 }
 #[derive(Default)]
 struct BuildState {
     job: Option<compiler::Job>,
     report: Option<compiler::Report>,
-    agent_reply: Option<crate::agent::BuildReply>,
+    agent_reply: Option<crate::agent::LatexReply>,
     seq: u64,
     logs: Vec<String>,
     error: Option<String>,
     root: String,
     elapsed: Option<Duration>,
-    auto_seq: u64,
+    scheduled: Option<Task<()>>,
 }
 struct Notice {
     message: String,
@@ -426,7 +429,8 @@ impl Workspace {
             | Dialog::Debug
             | Dialog::Restore(_)
             | Dialog::Delete(_)
-            | Dialog::Conflict(_) => self.focus.focus(w, cx),
+            | Dialog::Conflict(_)
+            | Dialog::FullAccess => self.focus.focus(w, cx),
             _ => {
                 let text = match &d {
                     Dialog::Rename(path) => basename(path).to_owned(),
@@ -687,6 +691,7 @@ impl Render for Workspace {
                     .flex_1()
                     .items_stretch()
                     .bg(p.code)
+                    .rounded(px(WORKSPACE_RADIUS))
                     .overflow_hidden()
                     .child(editor)
                     .child(
@@ -758,8 +763,8 @@ impl Render for Workspace {
             .bg(p.app)
             .font_family(FONT)
             .font_weight(FontWeight::NORMAL)
-            .text_size(px(14. * self.font_scale()))
-            .line_height(px(20. * self.font_scale()))
+            .text_size(px(UI_FONT_SIZE * self.font_scale()))
+            .line_height(px(UI_LINE_HEIGHT * self.font_scale()))
             .text_color(p.text)
             .track_focus(&self.focus)
             .on_action(

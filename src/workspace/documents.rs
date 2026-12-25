@@ -369,19 +369,17 @@ impl Workspace {
             self.update_metrics();
         }
         if builds && self.settings.realtime {
-            self.build.auto_seq += 1;
-            let seq = self.build.auto_seq;
-            cx.spawn_in(w, async move |this, cx| {
+            self.build.scheduled = Some(cx.spawn_in(w, async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(1500))
                     .await;
                 let _ = this.update_in(cx, |v, w, cx| {
-                    if v.build.auto_seq == seq && v.settings.realtime {
+                    v.build.scheduled = None;
+                    if v.settings.realtime {
                         v.compile(false, w, cx)
                     }
                 });
-            })
-            .detach();
+            }));
         }
         cx.notify()
     }
@@ -633,50 +631,27 @@ impl Workspace {
         }
     }
 
-    pub(super) fn agent_build(
+    pub(super) fn after_agent_edits(
         &mut self,
-        mode: crate::agent::BuildMode,
-        tx: crate::agent::BuildReply,
+        reply: crate::agent::LatexReply,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use crate::agent::BuildMode;
-        let answer = match mode {
-            BuildMode::Compile => match self.begin_build(false, Some(tx.clone()), w, cx) {
-                Ok(()) => return,
-                Err(e) => Err(e),
-            },
-            BuildMode::Diagnostics => {
-                if self.build.job.is_some() {
-                    Err(anyhow::anyhow!("Compilation is still running"))
-                } else {
-                    Ok(self.build.report.clone())
-                }
-            }
-            BuildMode::Current => {
-                let active = self
-                    .active_tab()
-                    .map(|t| t.rel.as_str())
-                    .unwrap_or_default();
-                let tex = project::tex_root(&self.root, &self.files, active);
-                Ok(self.build.report.clone().filter(|r| {
-                    self.build.job.is_none()
-                        && !self.tabs.iter().any(|t| t.dirty)
-                        && tex.as_ref() == Some(&r.tex)
-                }))
-            }
-        };
-        let _ = tx.send(answer);
+        if !self.settings.realtime {
+            let _ = reply.send(Err(anyhow::anyhow!("Automatic compilation is off")));
+        } else if let Err(err) = self.begin_build(false, Some(reply.clone()), w, cx) {
+            let _ = reply.send(Err(err));
+        }
     }
 
     fn begin_build(
         &mut self,
         manual: bool,
-        reply: Option<crate::agent::BuildReply>,
+        reply: Option<crate::agent::LatexReply>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        self.build.auto_seq += 1;
+        self.build.scheduled = None;
         if self.settings.auto_format && manual {
             self.format(w, cx)
         }
@@ -703,6 +678,7 @@ impl Workspace {
         self.build.root = root.clone();
         let (job, rx) = compiler::Job::start(self.root.clone(), root);
         self.build.job = Some(job);
+        let mut stamp = None;
         cx.spawn_in(w, async move |this, cx| {
             while let Ok(msg) = rx.recv().await {
                 let messages = std::iter::once(msg)
@@ -715,10 +691,11 @@ impl Workspace {
                         }
                         for msg in messages {
                             match msg {
+                                compiler::Message::Sources(source) => stamp = Some(source),
                                 compiler::Message::Line(line) => v.build.logs.push(line),
                                 compiler::Message::Done(result) => {
                                     v.build.job = None;
-                                    let mut artifact = None;
+                                    let mut pdf = None;
                                     let load = result.and_then(|output| {
                                         v.build.root = output.tex;
                                         v.build.elapsed = Some(output.elapsed);
@@ -729,11 +706,7 @@ impl Workspace {
                                             w,
                                             cx,
                                         )?;
-                                        artifact = Some(compiler::Artifact {
-                                            name: output.pdf,
-                                            stamp: output.stamp,
-                                            data: v.preview.data.clone(),
-                                        });
+                                        pdf = Some(output.pdf);
                                         Ok(())
                                     });
                                     if let Err(e) = load {
@@ -745,19 +718,25 @@ impl Workspace {
                                     } else {
                                         v.load_files(cx);
                                     }
-                                    v.build.report = Some(compiler::Report {
+                                    let report = compiler::Report {
                                         id: seq,
                                         tex: v.build.root.clone(),
                                         elapsed: v
                                             .build
                                             .elapsed
                                             .unwrap_or_else(|| started.elapsed()),
-                                        issues: compiler::diagnostics(&v.build.logs),
-                                        artifact,
-                                    });
+                                        issues: compiler::diagnostics(
+                                            &v.build.logs,
+                                            &v.build.root,
+                                            &v.files,
+                                        ),
+                                        pdf,
+                                        stamp,
+                                    };
                                     if let Some(tx) = v.build.agent_reply.take() {
-                                        let _ = tx.send(Ok(v.build.report.clone()));
+                                        let _ = tx.send(Ok(report.clone()));
                                     }
+                                    v.build.report = Some(report);
                                 }
                             }
                         }

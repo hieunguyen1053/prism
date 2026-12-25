@@ -27,23 +27,29 @@ impl<'a, T: 'static> Driver<'a, T> {
         Self { view, cx }
     }
     pub fn read<R>(&self, f: impl FnOnce(&T, &App) -> R) -> Result<R> {
-        self.view.read_with(self.cx, f)
+        self.view
+            .read_with(self.cx, f)
+            .context("read GUI test state")
     }
     pub fn change<R>(
         &mut self,
         f: impl FnOnce(&mut T, &mut Window, &mut Context<T>) -> R,
     ) -> Result<R> {
-        self.view.update_in(self.cx, f)
+        self.view
+            .update_in(self.cx, f)
+            .context("update GUI test state")
     }
     pub async fn frame(&mut self) -> Result<()> {
         self.cx
             .background_executor()
             .timer(Duration::from_millis(24))
             .await;
-        self.cx.update(|w, cx| {
-            w.refresh();
-            w.draw(cx).clear(cx)
-        })?;
+        self.cx
+            .update(|w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx)
+            })
+            .context("draw GUI test window")?;
         Ok(())
     }
     pub async fn until(&mut self, desc: &str, condition: impl Fn(&T, &App) -> bool) -> Result<()> {
@@ -68,9 +74,11 @@ impl<'a, T: 'static> Driver<'a, T> {
     /// A close accelerator removes the window, so do not request another frame.
     pub fn dispatch_key(&mut self, key: &str) -> Result<()> {
         let k = Keystroke::parse_with_os(key, OperatingSystem::Mac)?;
-        self.cx.update(|w, cx| {
-            w.dispatch_keystroke(k, cx);
-        })?;
+        self.cx
+            .update(|w, cx| {
+                w.dispatch_keystroke(k, cx);
+            })
+            .context("dispatch key in GUI test window")?;
         Ok(())
     }
     pub async fn type_text(&mut self, text: &str) -> Result<()> {

@@ -426,35 +426,73 @@ pub fn read(root: &Path, rel: &str) -> Result<String> {
 }
 
 pub fn tex_root(root: &Path, files: &[Entry], active: &str) -> Option<String> {
+    tex_root_with(root, files, active, |file| read(root, &file.rel).ok())
+}
+
+/// Resolve a source reference lexically before looking it up in the inventory.
+/// Both the base directory and result are relative to the opened project.
+pub(crate) fn source_reference(dir: &Path, target: &str) -> Option<PathBuf> {
+    let mut path = dir.to_path_buf();
+    for part in Path::new(target).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if path.pop() => {}
+            Component::Normal(part) => path.push(part),
+            _ => return None,
+        }
+    }
+    Some(path)
+}
+
+pub(crate) fn declared_root(source: &str) -> Option<&str> {
+    static MAGIC: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)^\s*%\s*!TEX\s+root\s*=\s*(.+)").unwrap());
+    source.lines().take(20).find_map(|line| {
+        let target = MAGIC
+            .captures(line)?
+            .get(1)?
+            .as_str()
+            .trim()
+            .trim_matches('"');
+        (!target.is_empty()).then_some(target)
+    })
+}
+
+/// Share the compiler's root selection with callers that only need a bounded
+/// look at the source headers.
+pub(crate) fn tex_root_with(
+    root: &Path,
+    files: &[Entry],
+    active: &str,
+    mut source: impl FnMut(&Entry) -> Option<String>,
+) -> Option<String> {
     let tex = files
         .iter()
         .filter(|e| e.kind == Kind::Tex)
         .collect::<Vec<_>>();
-    let has_class = |e: &&Entry| read(root, &e.rel).is_ok_and(|s| s.contains("\\documentclass"));
-    if let Some(e) = tex.iter().find(|e| e.rel == active) {
-        if let Ok(s) = read(root, active) {
-            let magic = regex::Regex::new(r"(?i)^%\s*!TEX\s+root\s*=\s*(.+)").unwrap();
-            for line in s.lines().take(20) {
-                if let Some(m) = magic.captures(line) {
-                    let target = m[1].trim();
-                    if let Some(x) = tex.iter().find(|f| f.rel == target || f.name() == target) {
-                        return Some(x.rel.clone());
-                    }
-                    if let Some(p) = root
-                        .join(active)
-                        .parent()
-                        .and_then(|d| d.join(target).canonicalize().ok())
-                        && let Some(x) = tex.iter().find(|f| root.join(&f.rel) == p)
-                    {
-                        return Some(x.rel.clone());
-                    }
-                }
+    if let Some(e) = tex.iter().find(|e| e.rel == active)
+        && let Some(s) = source(e)
+    {
+        if let Some(target) = declared_root(&s) {
+            let dir = Path::new(active).parent().unwrap_or(Path::new(""));
+            let relative = Path::new(target)
+                .strip_prefix(root)
+                .ok()
+                .map(Path::to_path_buf)
+                .or_else(|| source_reference(dir, target));
+            if let Some(x) = tex
+                .iter()
+                .find(|f| Some(Path::new(&f.rel)) == relative.as_deref())
+                .or_else(|| tex.iter().find(|f| f.rel == target || f.name() == target))
+            {
+                return Some(x.rel.clone());
             }
         }
-        if has_class(e) {
+        if s.contains("\\documentclass") {
             return Some(active.into());
         }
     }
+    let mut has_class = |e: &&Entry| source(e).is_some_and(|s| s.contains("\\documentclass"));
     tex.iter()
         .find(|e| matches!(e.name(), "main.tex" | "document.tex") && has_class(e))
         .or_else(|| tex.iter().find(|e| has_class(e)))

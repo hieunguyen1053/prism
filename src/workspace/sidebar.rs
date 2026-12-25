@@ -1,4 +1,5 @@
 use super::*;
+use gpui_component::tab::{Tab, TabBar};
 
 #[derive(Clone)]
 struct FileDrag {
@@ -25,64 +26,60 @@ impl Render for FileDrag {
 impl Workspace {
     pub(super) fn sidebar(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let files = self.side == Side::Files;
-        let mut header = row()
+        let settings_open = settings::is_open_for(w.window_handle(), cx);
+        let header = row()
             .flex_shrink_0()
             .w_full()
             .px(px(24.))
             .h(px(76.))
             .pb(px(7.))
-            .gap(px(12.));
-        for (id, side, text) in [
-            ("files", Side::Files, "Files"),
-            ("chats", Side::Chats, "Chats"),
-        ] {
-            header = header.child(
-                center()
-                    .id(id)
-                    .h(px(46.))
-                    .px(px(1.))
-                    .cursor_pointer()
-                    .text_color(p.muted)
-                    .border_b_2()
-                    .border_color(transparent_black())
-                    .when(side == self.side, |s| {
-                        s.text_color(p.text).border_color(p.text)
-                    })
-                    .child(title(text))
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.side = side;
-                        cx.notify()
-                    })),
-            );
-        }
-        header = header.child(spacer()).child(
-            row()
-                .pb(px(5.))
-                .child(
-                    icon_btn("global-search", "search", p)
-                        .tooltip(tip("Search"))
-                        .on_click(cx.listener(|v, _, w, cx| v.modal(Dialog::Search, w, cx))),
-                )
-                .child(
-                    icon_btn("add-menu", "plus", p)
-                        .tooltip(tip(if files {
-                            "Add file or folder"
+            .gap(px(12.))
+            .child(
+                TabBar::new("sidebar-tabs")
+                    .underline()
+                    .selected_index(usize::from(!files))
+                    .w(px(144.))
+                    .h(px(44.))
+                    .child(Tab::new().label("Files"))
+                    .child(Tab::new().label("Chats"))
+                    .on_click(cx.listener(|v, index, _, cx| {
+                        v.side = if *index == 0 {
+                            Side::Files
                         } else {
-                            "New chat"
-                        }))
-                        .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
-                            v.menu(
-                                if files {
-                                    Popup::Add(String::new())
-                                } else {
-                                    Popup::NewChat
-                                },
-                                e.position(),
-                                cx,
-                            )
-                        })),
-                ),
-        );
+                            Side::Chats
+                        };
+                        cx.notify();
+                    })),
+            )
+            .child(spacer())
+            .child(
+                row()
+                    .pb(px(5.))
+                    .child(
+                        icon_btn("global-search", "search", p)
+                            .tooltip("Search")
+                            .on_click(cx.listener(|v, _, w, cx| v.modal(Dialog::Search, w, cx))),
+                    )
+                    .child(
+                        icon_btn("add-menu", "plus", p)
+                            .tooltip(if files {
+                                "Add file or folder"
+                            } else {
+                                "New chat"
+                            })
+                            .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+                                v.menu(
+                                    if files {
+                                        Popup::Add(String::new())
+                                    } else {
+                                        Popup::NewChat
+                                    },
+                                    e.position(),
+                                    cx,
+                                )
+                            })),
+                    ),
+            );
         let mut main = col()
             .w(px(self.sidebar_width))
             .h_full()
@@ -169,8 +166,8 @@ impl Workspace {
                         .rounded(px(11.))
                         .cursor_pointer()
                         .font_weight(FontWeight::LIGHT)
-                        .text_color(if p.dark { rgb(0x71717a) } else { rgb(0x666666) })
-                        .when(selected, |s| s.bg(p.active))
+                        .text_color(p.nav)
+                        .when(selected, |s| s.bg(p.active).text_color(p.text))
                         .when(!selected, |s| {
                             s.hover(move |s| s.bg(p.hover).text_color(p.text))
                         })
@@ -320,27 +317,29 @@ impl Workspace {
             main = main.child(outline);
         }
         main.child(
-            row()
-                .flex_shrink_0()
-                .h(px(65.))
-                .w_full()
-                .px(px(12.))
-                .border_t_1()
-                .border_color(p.border)
-                .child(
-                    row()
-                        .id("settings")
-                        .h(px(40.))
-                        .w_full()
-                        .px(px(8.))
-                        .gap(px(8.))
-                        .rounded(px(12.))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover))
-                        .child(icon("settings", 16.).text_color(p.secondary))
-                        .child(title("Settings"))
-                        .on_click(cx.listener(|s, _, w, cx| s.open_settings(None, w, cx))),
-                ),
+            row().flex_shrink_0().h(px(65.)).w_full().px(px(12.)).child(
+                row()
+                    .id("settings")
+                    .h(px(44.))
+                    .w_full()
+                    .px(px(10.))
+                    .gap(px(10.))
+                    .rounded(px(12.))
+                    .cursor_pointer()
+                    .when(settings_open, |s| s.bg(p.active).text_color(p.text))
+                    .hover(move |s| s.bg(p.hover).text_color(p.text))
+                    .child(icon("settings", 16.).text_color(if settings_open {
+                        p.text
+                    } else {
+                        p.secondary
+                    }))
+                    .child(title("Settings"))
+                    .tooltip(tip(format!(
+                        "Settings  {}",
+                        crate::runtime::shortcut_label(",")
+                    )))
+                    .on_click(cx.listener(|s, _, w, cx| s.open_settings(None, w, cx))),
+            ),
         )
     }
 }

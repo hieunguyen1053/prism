@@ -18,9 +18,16 @@ grep -q '^http://127.0.0.1:[0-9]*/v1$' "$dir/url"
 echo "GPUI test directory: $dir"
 export PRISM_HOME="$dir/home" PRISM_SCENE=exercise PRISM_SCREENSHOT="$dir/native.png"
 unset OPENAI_API_KEY
-"$py" -I -B - "${1:-target/debug/prism}" <<'PY'
+app=("${1:-target/debug/prism}")
+if [[ "${2:-}" == chat ]]; then
+  mkdir -p "$dir/projects"
+  cp -R tests/fixtures/paper-standard "$dir/projects/sample"
+  touch "$dir/chat-activity"
+  app+=("$dir/projects/sample")
+fi
+"$py" -I -B - "${app[@]}" <<'PY'
 import subprocess, sys
-subprocess.run([sys.argv[1]], check=True, timeout=90)
+subprocess.run(sys.argv[1:], check=True, timeout=90)
 PY
 [[ -e "$dir/passed" ]] && [[ ! -s "$dir/server.log" ]] || { cat "$dir/server.log"; exit 1; }
 echo "Native GUI and agent integration passed."
