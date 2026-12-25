@@ -1,3 +1,6 @@
+mod paste;
+pub use paste::spreadsheet;
+
 use crate::latex::plain::{escape, valid_label};
 use anyhow::{Result, ensure};
 use std::fmt::Write as _;
@@ -86,7 +89,12 @@ impl Table {
                         lines.join(r" \\ ")
                     )?;
                 } else {
-                    out.push_str(&escape(cell));
+                    // A leading bracket after a row break would be read as an optional length.
+                    if i == 0 && cell.trim_start().starts_with('[') {
+                        write!(out, "{{{}}}", escape(cell))?;
+                    } else {
+                        out.push_str(&escape(cell));
+                    }
                 }
             }
             out.push_str(" \\\\\n");
@@ -100,7 +108,7 @@ impl Table {
 mod tests {
     use super::*;
 
-    fn compile(table: &Table) -> Result<()> {
+    pub(super) fn compile(table: &Table) -> Result<()> {
         let root = tempfile::tempdir()?;
         let doc = format!(
             "\\documentclass{{article}}\n\\begin{{document}}\n{}\\end{{document}}\n",
