@@ -328,29 +328,45 @@ impl Workspace {
             main = main.child(outline);
         }
         main.child(
-            row().flex_shrink_0().h(px(65.)).w_full().px(px(12.)).child(
-                row()
-                    .id("settings")
-                    .h(px(44.))
-                    .w_full()
-                    .px(px(10.))
-                    .gap(px(10.))
-                    .rounded(px(12.))
-                    .cursor_pointer()
-                    .when(settings_open, |s| s.bg(p.active).text_color(p.text))
-                    .hover(move |s| s.bg(p.hover).text_color(p.text))
-                    .child(icon("settings", 16.).text_color(if settings_open {
-                        p.text
-                    } else {
-                        p.secondary
-                    }))
-                    .child(title("Settings"))
-                    .tooltip(tip(format!(
-                        "Settings  {}",
-                        crate::runtime::shortcut_label(",")
-                    )))
-                    .on_click(cx.listener(|s, _, w, cx| s.open_settings(None, w, cx))),
-            ),
+            row()
+                .flex_shrink_0()
+                .h(px(65.))
+                .w_full()
+                .px(px(12.))
+                .child(
+                    row()
+                        .id("settings")
+                        .h(px(44.))
+                        .flex_1()
+                        .px(px(10.))
+                        .gap(px(10.))
+                        .rounded(px(12.))
+                        .cursor_pointer()
+                        .when(settings_open, |s| s.bg(p.active).text_color(p.text))
+                        .hover(move |s| s.bg(p.hover).text_color(p.text))
+                        .child(icon("settings", 16.).text_color(if settings_open {
+                            p.text
+                        } else {
+                            p.secondary
+                        }))
+                        .child(title("Settings"))
+                        .tooltip(tip(format!(
+                            "Settings  {}",
+                            crate::runtime::shortcut_label(",")
+                        )))
+                        .on_click(cx.listener(|s, _, w, cx| s.open_settings(None, w, cx))),
+                )
+                .child(
+                    button("project-git")
+                        .gap(px(6.))
+                        .px(px(10.))
+                        .h(px(36.))
+                        .when(self.panel == Panel::Git, |b| b.bg(p.active))
+                        .child(icon("git-branch", 16.))
+                        .child(label("Git", 13., 18.))
+                        .tooltip("Open project Git and discussions")
+                        .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(false, w, cx))),
+                ),
         )
     }
 }

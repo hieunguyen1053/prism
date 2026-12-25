@@ -15,7 +15,9 @@ impl Workspace {
         self.save_settings(cx);
         cx.spawn_in(w, async move |this, cx| {
             let mut d = Driver::new(this, cx);
-            let result = if dir.join("chat-activity").is_file() {
+            let result = if dir.join("git-activity").is_file() {
+                Self::exercise_git(&mut d).await
+            } else if dir.join("chat-activity").is_file() {
                 Self::exercise_activity(&mut d).await
             } else {
                 Self::exercise(&mut d).await

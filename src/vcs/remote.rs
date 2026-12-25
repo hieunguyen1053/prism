@@ -1,0 +1,295 @@
+//! Use the system Git transport and its OS credential helper. Network calls
+//! always specify one destination and refspec. Never show a credential URL,
+//! run a project hook, follow tags, recurse into submodules or alter FETCH_HEAD.
+use anyhow::{Context, Result, bail, ensure};
+use git2::Repository;
+use std::{
+    io::Read,
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Remote {
+    pub name: String,
+    fetch: String,
+    push: String,
+}
+
+fn endpoint(raw: &str) -> Result<String> {
+    ensure!(
+        !raw.is_empty() && !raw.starts_with('-') && !raw.chars().any(char::is_control),
+        "Invalid Git remote"
+    );
+    if let Some((host, path)) = raw.strip_prefix("git@").and_then(|s| s.split_once(':')) {
+        ensure!(
+            !host.starts_with('-')
+                && !host.is_empty()
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+                && !path.is_empty()
+                && path
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b)),
+            "Unsupported SSH remote"
+        );
+        return Ok(raw.into());
+    }
+    let local = if Path::new(raw).is_absolute() {
+        Path::new(raw).to_path_buf()
+    } else {
+        let url = url::Url::parse(raw)
+            .map_err(|_| anyhow::anyhow!("Use an HTTPS, SSH or absolute local Git remote."))?;
+        ensure!(
+            url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && (url.username().is_empty() || url.scheme() == "ssh" && url.username() == "git"),
+            "Remove embedded credentials and use your Git credential manager or SSH agent."
+        );
+        if matches!(url.scheme(), "https" | "ssh") && url.host_str().is_some() {
+            return Ok(raw.into());
+        }
+        ensure!(
+            url.scheme() == "file",
+            "Use an HTTPS, SSH or local Git remote."
+        );
+        url.to_file_path()
+            .map_err(|_| anyhow::anyhow!("Invalid local remote"))?
+    };
+    let path = local
+        .canonicalize()
+        .context("Local remote is unavailable.")?;
+    ensure!(
+        path.is_dir()
+            && !path
+                .components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case(".prism")),
+        "Choose a project repository as remote."
+    );
+    Ok(path.to_str().context("Unsupported remote path")?.to_owned())
+}
+
+impl Remote {
+    pub fn configured(repo: &Repository) -> Result<Self> {
+        let remotes = repo.remotes()?;
+        let upstream = repo.head().ok().and_then(|head| {
+            let name = head.shorthand()?;
+            repo.config()
+                .ok()?
+                .get_string(&format!("branch.{name}.remote"))
+                .ok()
+        });
+        let name = upstream
+            .or_else(|| {
+                remotes
+                    .iter()
+                    .flatten()
+                    .find(|r| *r == "origin")
+                    .map(String::from)
+            })
+            .or_else(|| {
+                (remotes.len() == 1)
+                    .then(|| remotes.get(0).map(String::from))
+                    .flatten()
+            })
+            .context("Configure a Git remote or upstream branch first.")?;
+        ensure!(
+            !name.is_empty()
+                && name.len() <= 128
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                && name != "."
+                && name != "..",
+            "Invalid remote name."
+        );
+        let remote = repo.find_remote(&name)?;
+        let fetch = endpoint(remote.url().context("Missing Git URL")?)?;
+        let push = remote
+            .pushurl()
+            .map(endpoint)
+            .transpose()?
+            .unwrap_or_else(|| fetch.clone());
+        Ok(Self { name, fetch, push })
+    }
+
+    pub fn destination(&self, publish: bool) -> String {
+        let url = if publish { &self.push } else { &self.fetch };
+        if Path::new(url).is_absolute() {
+            format!(
+                "{} · local {}",
+                self.name,
+                Path::new(url)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            )
+        } else {
+            format!("{} · {url}", self.name)
+        }
+    }
+
+    pub fn fetch(&self, root: &Path, source: &str, destination: &str) -> Result<()> {
+        self.run(
+            root,
+            false,
+            &[
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--no-recurse-submodules",
+                "--no-auto-maintenance",
+                "--refmap=",
+                "--",
+                &self.fetch,
+                &format!("+{source}:{destination}"),
+            ],
+        )
+    }
+    pub fn push(&self, root: &Path, source: git2::Oid, destination: &str) -> Result<()> {
+        self.run(
+            root,
+            true,
+            &[
+                "push",
+                "--porcelain",
+                "--no-follow-tags",
+                "--recurse-submodules=no",
+                "--",
+                &self.push,
+                &format!("{source}:{destination}"),
+            ],
+        )
+    }
+
+    fn run(&self, root: &Path, publish: bool, args: &[&str]) -> Result<()> {
+        if publish {
+            let repo = super::repository(root)?;
+            let configured = repo.config()?.get_path("core.hooksPath").ok();
+            let hooks = configured
+                .map(|path| root.join(path))
+                .unwrap_or_else(|| repo.commondir().join("hooks"));
+            ensure!(
+                !hooks.join("pre-push").exists(),
+                "Use Git to publish this repository with its configured pre-push hook."
+            );
+        }
+        let hooks = tempfile::tempdir()?;
+        let helper = if cfg!(target_os = "macos") {
+            "osxkeychain"
+        } else if cfg!(windows) {
+            "manager"
+        } else {
+            "libsecret"
+        };
+        let mut cmd = Command::new("git");
+        cmd.current_dir(root)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_ASKPASS")
+            .env_remove("SSH_ASKPASS")
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_OBJECT_DIRECTORY")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oConnectTimeout=15")
+            .env(
+                "GIT_ALLOW_PROTOCOL",
+                if Path::new(if publish { &self.push } else { &self.fetch }).is_absolute() {
+                    "file"
+                } else {
+                    "https:ssh"
+                },
+            )
+            .env("LC_ALL", "C")
+            .args([
+                "--no-pager",
+                "-c",
+                &format!("core.hooksPath={}", hooks.path().display()),
+                "-c",
+                "credential.helper=",
+                "-c",
+                &format!("credential.helper={helper}"),
+                "-c",
+                "http.lowSpeedLimit=1",
+                "-c",
+                "http.lowSpeedTime=30",
+                "-c",
+                "fetch.writeCommitGraph=false",
+                "-c",
+                "fetch.fsckObjects=true",
+            ])
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let mut child = cmd.spawn().context("Install Git to sync with a remote.")?;
+        let mut pipe = child.stderr.take().unwrap();
+        let reader = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = pipe.by_ref().take(16 * 1024).read_to_end(&mut bytes);
+            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+            String::from_utf8_lossy(&bytes).to_lowercase()
+        });
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if start.elapsed() > Duration::from_secs(90) {
+                let _ = child.kill();
+                let _ = child.wait();
+                bail!("Git timed out. Fetch to verify the remote state before retrying.");
+            }
+            thread::sleep(Duration::from_millis(25));
+        };
+        let message = reader.join().unwrap_or_default();
+        if status.success() {
+            return Ok(());
+        }
+        if [
+            "authentication",
+            "permission denied",
+            "username",
+            "could not read password",
+            "access denied",
+            "403",
+            "401",
+        ]
+        .iter()
+        .any(|s| message.contains(s))
+        {
+            bail!(
+                "Git authentication failed. Check your OS credential manager or SSH agent and repository permissions."
+            );
+        }
+        if message.contains("couldn't find remote ref") {
+            bail!("The requested branch has not been published on this remote.")
+        }
+        if publish
+            && [
+                "rejected",
+                "fetch first",
+                "non-fast-forward",
+                "failed to push",
+            ]
+            .iter()
+            .any(|s| message.contains(s))
+        {
+            bail!("Push rejected. Fetch current changes and review the branch before retrying.");
+        }
+        bail!("Git could not reach the remote. Check the connection, repository and credentials.");
+    }
+}

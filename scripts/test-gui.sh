@@ -19,10 +19,10 @@ echo "GPUI test directory: $dir"
 export PRISM_HOME="$dir/home" PRISM_SCENE=exercise PRISM_SCREENSHOT="$dir/native.png"
 unset OPENAI_API_KEY
 app=("${1:-target/debug/prism}")
-if [[ "${2:-}" == chat ]]; then
+if [[ "${2:-}" == chat || "${2:-}" == git ]]; then
   mkdir -p "$dir/projects"
   cp -R tests/fixtures/paper-standard "$dir/projects/sample"
-  touch "$dir/chat-activity"
+  touch "$dir/${2}-activity"
   app+=("$dir/projects/sample")
 fi
 "$py" -I -B - "${app[@]}" <<'PY'

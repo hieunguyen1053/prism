@@ -66,6 +66,12 @@ On a line of its own, type `fig`, `eq`, or `align` and press **Tab** to expand a
 - With **Compile as you type** enabled, Prism checks the document once per batch of accepted source edits. The assistant receives the result automatically. Open **LaTeX check** in chat to inspect errors and warnings. The arrow opens the first reported location in a project file. Use **Review request** to return to a pending approval.
 - Successful builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
 
+### Discuss a manuscript with Git
+
+Open the top-level folder of a Git checkout that has an initial commit. Select a passage, right-click and choose **Comment on selection**, or open **Git** in the sidebar. Type a comment and press **Enter** to post locally. Select a quotation to jump to it. You can reply, resolve or reopen a discussion. If the passage moved, use **Refresh**. If it was deleted or occurs in several indistinguishable places, select the intended text and choose **Reattach**.
+
+Discussion commits use a separate local ref, `refs/prism/comments`. They never stage a manuscript or use the private Versions history. **Fetch comments** merges discussion events from the configured remote. **Publish comments…** asks before pushing the discussion history to the remote branch `prism-comments`. This includes quoted text, Git display names, timestamps, replies and earlier versions of anchors. Treat them as shared content. If another author has published first, fetch their comments and review the result before publishing again. Remote operations require Git on your PATH.
+
 ### Folding LaTeX source
 
 Click a fold control in the gutter or use **Cmd+Option+[** on macOS and **Ctrl+Alt+[** on Windows and Linux to collapse the current section, environment, or preamble. Use the same modifiers with **]** to expand it. Navigating to a hidden match opens its enclosing folds.

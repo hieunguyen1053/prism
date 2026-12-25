@@ -1,5 +1,6 @@
 mod actions;
 mod assistant;
+mod collaboration;
 mod completion;
 mod compose;
 mod dialog;
@@ -55,6 +56,7 @@ enum Side {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Panel {
+    Git,
     Pdf,
     Info,
     Version,
@@ -145,6 +147,7 @@ pub struct Workspace {
     document_outline: outline::Outline,
     outline: bool,
     outline_height: f32,
+    collaboration: collaboration::State,
     resize: Option<Resize>,
     commands: actions::Commands,
     project_search: project_search::Search,
@@ -294,6 +297,7 @@ impl Workspace {
             document_outline: Default::default(),
             outline: true,
             outline_height: 0.,
+            collaboration: collaboration::State::new(w, cx),
             resize: None,
             commands: actions::Commands::new(w, cx),
             project_search: project_search::Search::new(w, cx),
