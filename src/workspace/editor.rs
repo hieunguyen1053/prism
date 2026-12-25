@@ -241,7 +241,7 @@ impl Workspace {
                 .or(matches.first()),
         };
         if let Some(r) = range {
-            editor.update(cx, |s, cx| s.set_selected_range(r.clone(), cx));
+            editor.update(cx, |s, cx| folding::reveal(s,r.clone(),cx));
         }
         cx.notify()
     }

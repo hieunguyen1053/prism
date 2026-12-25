@@ -1,3 +1,4 @@
+mod folds;
 use crate::project::Kind;
 use gpui::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle, px, rgb};
 use gpui_component::input::TextDecoration;

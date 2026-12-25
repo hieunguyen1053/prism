@@ -116,6 +116,7 @@ impl Workspace {
         })?;
         d.frame().await?;
         eprintln!("✓ sidebar drag to folder and back, retaining open tab");
+        Self::exercise_folding(d).await?;
         d.click(415., 285.).await?;
         d.type_text("xyz").await?;
         ensure!(

@@ -5,6 +5,7 @@ mod documents;
 mod editor;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod folding;
 mod merge;
 mod pictures;
 mod preview;
@@ -495,6 +496,17 @@ impl Workspace {
                 return;
             }
         } else if self.chat_key(e, w, cx) {
+        } else if cmd
+            && m.alt
+            && matches!(key, "[" | "]")
+            && self
+                .active_tab()
+                .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style))
+            && self
+                .active_editor()
+                .is_some_and(|ed| ed.focus_handle(cx).is_focused(w))
+        {
+            self.fold_here(key == "[", cx)
         } else if cmd
             && m.alt
             && key == "f"
