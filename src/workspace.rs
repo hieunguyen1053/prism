@@ -1,19 +1,26 @@
+mod actions;
 mod assistant;
 mod completion;
 mod compose;
 mod dialog;
 mod documents;
+mod editing;
 mod editor;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod folding;
 mod merge;
+mod outline;
 mod pictures;
 mod preview;
+mod project_search;
 mod selection;
 pub(crate) mod settings;
 mod sidebar;
 mod snippets;
 mod tools;
+
+mod insert;
 
 use crate::{
     compiler, history, latex, pdf,
@@ -25,7 +32,7 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use compose::{Chat, ChatMode};
 use documents::Tab;
-use editor::Find;
+use editor::{Find, symbols};
 use gpui::{prelude::*, *};
 use gpui_component::input::{
     Editor, EditorState, GutterStyle, Input, InputEvent, InputState, Textarea, TextareaState,
@@ -62,6 +69,7 @@ enum Resize {
 #[derive(Clone, Debug, PartialEq)]
 enum Popup {
     Add(String),
+    Insert,
     NewChat,
     ImageZoom,
     OpenEditor,
@@ -78,16 +86,22 @@ enum Popup {
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Dialog {
+    Insert,
     New(String, bool),
     Rename(String),
     Delete(String),
+    Commands,
+    ProjectSearch,
     Search,
     Debug,
     Label(String),
     Restore(String),
+    Citations,
     RenameChat(usize),
+    RenameSymbol,
     DeleteChat(usize),
     Conflict(String),
+    Symbols,
     FullAccess,
 }
 #[derive(Default)]
@@ -113,6 +127,7 @@ pub struct Workspace {
     settings: Settings,
     focus: FocusHandle,
     image_focus: FocusHandle,
+    insert: Option<insert::Insert>,
     _shortcuts: Subscription,
     files: Vec<Entry>,
     macros: completion::Catalog,
@@ -122,12 +137,16 @@ pub struct Workspace {
     build: BuildState,
     preview: Preview,
     panel: Panel,
+    rename: dialog::rename::Rename,
     tools: Tools,
     side: Side,
     open_dirs: HashSet<String>,
+    document_outline: outline::Outline,
     outline: bool,
     outline_height: f32,
     resize: Option<Resize>,
+    commands: actions::Commands,
+    project_search: project_search::Search,
     menu: Option<(Popup, Point<Pixels>)>,
     dialog: Option<Dialog>,
     entry: Entity<InputState>,
@@ -137,10 +156,13 @@ pub struct Workspace {
     find: Find,
     selection_input: Entity<InputState>,
     chat: Chat,
+    symbols: symbols::Symbols,
     settings_error: Option<String>,
     notice: Option<Notice>,
+    citations: dialog::citations::Picker,
     next_notice: u64,
     sidebar_width: f32,
+    editing: editing::Editing,
     editor_width: f32,
     quitting: bool,
     spell: documents::spelling::State,
@@ -233,9 +255,16 @@ impl Workspace {
         let handle = w.window_handle();
         let view = cx.weak_entity();
         let shortcuts = cx.intercept_keystrokes(move |e, w, cx| {
-            if w.window_handle() == handle && e.input_preference != InputPreference::CharacterInput
-            {
-                let _ = view.update(cx, |s, cx| s.key(e, w, cx));
+            if w.window_handle() == handle {
+                let _ = view.update(cx, |s, cx| {
+                    if s.editor_binding(e, w, cx) {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        cx.notify();
+                    } else if e.input_preference != InputPreference::CharacterInput {
+                        s.key(e, w, cx);
+                    }
+                });
             }
         });
         cx.observe_global_in::<settings::SettingsUpdate>(w, Self::sync_settings)
@@ -243,6 +272,7 @@ impl Workspace {
         let mut this = Self {
             _shortcuts: shortcuts,
             image_focus: cx.focus_handle(),
+            insert: None,
             chat: Chat::new(&root, &store, prompt, w, cx),
             preview: Preview::new(w, cx),
             root,
@@ -256,12 +286,16 @@ impl Workspace {
             active: None,
             build: BuildState::default(),
             panel: Panel::Pdf,
+            rename: dialog::rename::Rename::new(w, cx),
             tools: Tools::default(),
             side: Side::Files,
             open_dirs: HashSet::new(),
+            document_outline: Default::default(),
             outline: true,
             outline_height: 0.,
             resize: None,
+            commands: actions::Commands::new(w, cx),
+            project_search: project_search::Search::new(w, cx),
             menu: None,
             dialog: None,
             entry,
@@ -270,10 +304,13 @@ impl Workspace {
             stops: None,
             find: Find::new(w, cx),
             selection_input,
+            symbols: symbols::Symbols::new(w, cx),
             settings_error,
             notice: None,
+            citations: dialog::citations::Picker::new(w, cx),
             next_notice: 0,
             sidebar_width: 280.,
+            editing: Default::default(),
             editor_width: split_width(pane_space(1400., 280.), 0.595),
             quitting: false,
             spell: Default::default(),
@@ -421,18 +458,49 @@ impl Workspace {
         cx.notify()
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(Dialog::Citations) {
+            self.citations.clear();
+        }
+        if self.dialog == Some(Dialog::RenameSymbol) {
+            self.rename.reset();
+            if let Some(editor) = self.active_editor() {
+                cx.defer_in(w, move |_, w, cx| editor.update(cx, |s, cx| s.focus(w, cx)));
+            }
+        }
         self.menu = None;
+        self.project_search.stop();
+        let previous = self.commands.previous.take();
         self.dialog = None;
-        self.focus.focus(w, cx);
+        previous.as_ref().unwrap_or(&self.focus).focus(w, cx);
         cx.notify()
     }
     fn modal(&mut self, d: Dialog, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.project_search.stop();
         match &d {
+            Dialog::Commands => {
+                self.commands.previous = w.focused(cx);
+                self.commands.reset();
+                set_input(&self.commands.field, "", w, cx);
+                focus_input(&self.commands.field, w, cx);
+            }
+            Dialog::ProjectSearch => {
+                self.query_project(cx);
+                let input = &self.project_search.input;
+                input.update(cx, |field, cx| {
+                    field.focus(w, cx);
+                    field.set_selected_range(0..field.value().len(), cx);
+                });
+            }
             Dialog::Search => {
                 self.search_index = 0;
                 set_input(&self.search, "", w, cx);
                 focus_input(&self.search, w, cx);
+            }
+            Dialog::Symbols => {
+                if !self.start_symbols(w, cx) {
+                    return;
+                }
             }
             Dialog::DeleteChat(_)
             | Dialog::Debug
@@ -465,10 +533,13 @@ impl Workspace {
         if self.snippet_key(e, w, cx) {
         } else if key == "escape" {
             if self.menu.take().is_some() {
+            } else if self.dialog == Some(Dialog::Symbols) {
+                self.cancel_symbols(w, cx)
             } else if self.dialog.is_some() {
-                self.dismiss(w, cx)
+                self.cancel_dialog(w, cx)
             } else if self.active_tab().is_some_and(|t| t.crop.is_some()) {
                 self.toggle_crop(cx)
+            } else if self.close_reference(cx) {
             } else if self.preview.capture {
                 self.toggle_capture(w, cx)
             } else if self.find.visible {
@@ -479,15 +550,36 @@ impl Workspace {
             {
                 return;
             }
+        } else if self.rename_key(key, w, cx) {
         } else if self.dialog.is_some() {
-            if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
+            if self.dialog == Some(Dialog::Commands) && matches!(key, "up" | "down") {
+                self.move_command(if key == "up" { -1 } else { 1 }, cx)
+            } else if self.dialog == Some(Dialog::ProjectSearch) && matches!(key, "up" | "down") {
+                self.project_search
+                    .move_by(if key == "up" { -1 } else { 1 });
+            } else if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
                 self.move_search(if key == "up" { -1 } else { 1 }, cx)
+            } else if self.dialog == Some(Dialog::Symbols) && matches!(key, "up" | "down") {
+                self.symbols.step(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
                 self.dismiss(w, cx)
+            } else if self.dialog == Some(Dialog::Citations) && self.citation_key(key, w, cx) {
             } else {
                 return;
             }
+        } else if self.definition_key(key, w, cx) {
         } else if self.chat_key(e, w, cx) {
+        } else if cmd
+            && m.alt
+            && matches!(key, "[" | "]")
+            && self
+                .active_tab()
+                .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style))
+            && self
+                .active_editor()
+                .is_some_and(|ed| ed.focus_handle(cx).is_focused(w))
+        {
+            self.fold_here(key == "[", cx)
         } else if cmd
             && m.alt
             && key == "f"
@@ -507,13 +599,29 @@ impl Workspace {
                 "d" if m.shift => self.modal(Dialog::Debug, w, cx),
                 "," => self.open_settings(None, w, cx),
                 "x" if !m.shift => self.toggle_capture(w, cx),
+                "c" if m.shift
+                    && in_editor
+                    && self.active_tab().is_some_and(|t| t.kind == Kind::Tex) =>
+                {
+                    self.open_citations(w, cx)
+                }
                 "c" if self
                     .focused_pdf(w)
                     .is_some_and(|inline| self.pdf_copy(inline, cx)) => {}
+                "f" if m.shift => self.modal(Dialog::ProjectSearch, w, cx),
                 "f" if self.chat.mode != ChatMode::Maximum => self.search_editor(w, cx),
+                "p" if m.shift => self.modal(Dialog::Commands, w, cx),
                 "p" | "k" => self.modal(Dialog::Search, w, cx),
                 "b" if in_editor => self.wrap(0, w, cx),
                 "i" if in_editor => self.wrap(1, w, cx),
+                "l" if in_editor
+                    && m.shift
+                    && self
+                        .active_tab()
+                        .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style)) =>
+                {
+                    self.modal(Dialog::Symbols, w, cx)
+                }
                 "/" if in_editor => self.comment(w, cx),
                 "v" if !in_editor => {
                     let files = cx
@@ -725,6 +833,12 @@ impl Render for Workspace {
         {
             workspace = workspace.child(toolbar);
         }
+        if self.dialog.is_none()
+            && self.menu.is_none()
+            && let Some(card) = self.reference_card(p, w, cx)
+        {
+            workspace = workspace.child(card);
+        }
         if self.dialog.is_some() {
             workspace = workspace.child(self.render_dialog(p, cx))
         }
@@ -785,6 +899,7 @@ impl Render for Workspace {
                     w.remove_window()
                 }
             }))
+            .on_mouse_move(cx.listener(Self::reference_at))
             .on_mouse_move(cx.listener(Self::drag_divider))
             .on_mouse_up(
                 MouseButton::Left,

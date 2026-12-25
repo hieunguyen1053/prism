@@ -1,5 +1,6 @@
 mod agent;
 mod auth;
+mod bibliography;
 mod compiler;
 mod conversation;
 #[cfg(feature = "visual-tests")]
@@ -11,11 +12,13 @@ mod pdf;
 mod picker;
 mod project;
 mod reader;
+mod references;
 mod review;
 mod runtime;
 mod spelling;
 mod storage;
 mod synctex;
+mod table;
 mod ui;
 mod workspace;
 mod zotero;

@@ -1,5 +1,8 @@
+pub(super) mod symbols;
 use super::*;
 use regex::RegexBuilder;
+
+mod peek;
 
 type EquationPreview = (Range<usize>, Point<Pixels>, Option<Arc<Image>>);
 pub(super) struct Find {
@@ -12,6 +15,7 @@ pub(super) struct Find {
     regex: bool,
     pub selection: Option<(Point<Pixels>, Range<usize>)>,
     pub hover: Option<EquationPreview>,
+    peek: Option<peek::Peek>,
     pub hover_id: u64,
 }
 impl Find {
@@ -40,6 +44,7 @@ impl Find {
             replace,
             selection: None,
             hover: None,
+            peek: None,
             hover_id: 0,
         }
     }
@@ -166,6 +171,7 @@ impl Workspace {
         cx.notify()
     }
     pub(super) fn reset_find(&mut self, cx: &mut Context<Self>) {
+        self.close_reference(cx);
         if self.find.visible
             && let Some(m) = self.active_tab().and_then(|t| t.matches.as_ref())
         {
@@ -241,7 +247,7 @@ impl Workspace {
                 .or(matches.first()),
         };
         if let Some(r) = range {
-            editor.update(cx, |s, cx| s.set_selected_range(r.clone(), cx));
+            editor.update(cx, |s, cx| folding::reveal(s,r.clone(),cx));
         }
         cx.notify()
     }
@@ -449,7 +455,42 @@ impl Workspace {
                     .tooltip("New chat tab")
                     .on_click(cx.listener(|v, _, w, cx| v.expand_chat(w, cx))),
             )
+            .when(
+                self.settings.keymap == crate::storage::Keymap::Vim
+                    && self.active_editor().is_some(),
+                |r| {
+                    r.child(
+                        label(
+                            if self.editing.insert {
+                                "INSERT"
+                            } else {
+                                "NORMAL"
+                            },
+                            11.,
+                            18.,
+                        )
+                        .font_family(MONO)
+                        .text_color(p.secondary)
+                        .px(px(6.))
+                        .rounded(px(5.))
+                        .bg(p.hover),
+                    )
+                },
+            )
             .child(strip)
+            .when(
+                self.active_tab()
+                    .is_some_and(|t| t.kind == Kind::Tex && t.editor.is_some()),
+                |bar| {
+                    bar.child(
+                        icon_btn("insert", "plus", p)
+                            .tooltip("Insert LaTeX")
+                            .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
+                                s.menu(Popup::Insert, e.position(), cx)
+                            })),
+                    )
+                },
+            )
             .child(
                 button("tools")
                     .h(px(32.))
@@ -553,6 +594,13 @@ impl Workspace {
                     cx.stop_propagation();
                     w.prevent_default()
                 } else if event.button == MouseButton::Left {
+                    if (event.modifiers.platform || event.modifiers.control)
+                        && s.definition_click(event.position, w, cx)
+                    {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
                     s.find.pressed = true;
                     if s.find.selection.take().is_some() {
                         cx.notify()
@@ -576,6 +624,9 @@ impl Workspace {
                     });
                 }),
             )
+            .on_scroll(cx.listener(|s, _, _, cx| {
+                s.close_reference(cx);
+            }))
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|s, _, _, _| s.find.pressed = false),

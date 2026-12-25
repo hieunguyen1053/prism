@@ -1,3 +1,4 @@
+mod folds;
 use crate::project::Kind;
 use gpui::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle, px, rgb};
 use gpui_component::input::TextDecoration;
@@ -5,11 +6,19 @@ use regex::Regex;
 use std::{ops::Range, sync::LazyLock};
 use tree_sitter::{InputEdit, Parser, Point, Tree};
 
+pub mod plain;
+
+#[derive(Debug, Clone)]
+pub enum OutlineKind {
+    Section(usize),
+    Object,
+    Include,
+}
 #[derive(Debug, Clone)]
 pub struct Heading {
     pub title: String,
     pub line: usize,
-    pub level: usize,
+    pub kind: OutlineKind,
 }
 #[derive(Debug, Clone)]
 pub struct Problem {
@@ -59,6 +68,71 @@ fn input_edit(old: &str, new: &str) -> InputEdit {
         new_end_position: position(new, new_end),
     }
 }
+fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
+    let field = |node: tree_sitter::Node<'_>, name: &str| {
+        let group = node.child_by_field_name(name)?;
+        Some(trim_braces(span(text, group.byte_range())))
+    };
+    let kind = n.kind();
+    let (kind, title) = match kind {
+        "latex_include" => (OutlineKind::Include, field(n, "path")?.to_owned()),
+        "import_include" => (
+            OutlineKind::Include,
+            format!("{}/{}", field(n, "directory")?, field(n, "file")?),
+        ),
+        "generic_environment" | "math_environment" | "displayed_equation" => {
+            let name = n
+                .child_by_field_name("begin")
+                .and_then(|b| field(b, "name"))
+                .unwrap_or("");
+            let category = match name.trim_end_matches('*') {
+                "figure" | "wrapfigure" => "Figure",
+                "table" | "longtable" | "wraptable" => "Table",
+                "equation" | "align" | "gather" | "multline" | "alignat" | "flalign" => "Equation",
+                _ if kind == "displayed_equation" => "Equation",
+                _ => return None,
+            };
+            let mut cursor = n.walk();
+            let mut detail = None;
+            for child in n.named_children(&mut cursor) {
+                match child.kind() {
+                    "caption" => {
+                        detail = field(child, "short").or_else(|| field(child, "long"));
+                        break;
+                    }
+                    "label_definition" => detail = field(child, "name"),
+                    _ => {}
+                }
+            }
+            let title = match detail {
+                Some(t) => format!("{category} · {t}"),
+                None => format!("{category} · Line {}", n.start_position().row + 1),
+            };
+            (OutlineKind::Object, title)
+        }
+        _ => {
+            let level = [
+                "part",
+                "chapter",
+                "section",
+                "subsection",
+                "subsubsection",
+                "paragraph",
+                "subparagraph",
+            ]
+            .iter()
+            .position(|v| *v == kind)?;
+            let title = field(n, "text").or_else(|| field(n, "toc"))?;
+            (OutlineKind::Section(level), title.to_owned())
+        }
+    };
+    Some(Heading {
+        kind,
+        title: title.replace('\n', " "),
+        line: n.start_position().row + 1,
+    })
+}
+
 fn trim_braces(s: &str) -> &str {
     s.strip_prefix('{')
         .and_then(|s| s.strip_suffix('}'))
@@ -160,30 +234,10 @@ impl Syntax {
             let n = cur.node();
             let kind = n.kind();
             let line = n.start_position().row + 1;
-            if let Some(level) = [
-                "part",
-                "chapter",
-                "section",
-                "subsection",
-                "subsubsection",
-                "paragraph",
-                "subparagraph",
-            ]
-            .iter()
-            .position(|s| *s == kind)
-            {
-                if let Some(arg) = n
-                    .child_by_field_name("text")
-                    .or_else(|| n.child_by_field_name("toc"))
-                {
-                    let value = span(&self.text, arg.byte_range());
-                    self.outline.push(Heading {
-                        title: trim_braces(value).replace('\n', " "),
-                        line,
-                        level,
-                    });
-                }
-            } else if matches!(
+            if let Some(heading) = heading(n, &self.text) {
+                self.outline.push(heading);
+            }
+            if matches!(
                 kind,
                 "inline_formula" | "displayed_equation" | "math_environment"
             ) {
@@ -234,10 +288,6 @@ impl Syntax {
                             line,
                             message: format!("Missing \\end{{{env}}}"),
                         })
-                    }
-                    let min = self.outline.iter().map(|h| h.level).min().unwrap_or(0);
-                    for h in &mut self.outline {
-                        h.level -= min;
                     }
                     return;
                 }
@@ -515,9 +565,11 @@ mod tests {
     fn incremental_headings_and_math() {
         let s = r"\section{Mở đầu} $x+y$ \subsection{A} \[P\] % \section{Ignored}";
         let mut doc = Syntax::new(Kind::Tex, s.to_string());
-        assert_eq!(doc.outline.len(), 2);
+        assert_eq!(doc.outline.len(), 3);
+        assert!(matches!(doc.outline[2].kind, OutlineKind::Object));
+        assert!(doc.outline[2].title.starts_with("Equation"));
         assert_eq!(doc.outline[0].title, "Mở đầu");
-        assert_eq!(doc.outline[1].level, 1);
+        assert!(matches!(doc.outline[1].kind, OutlineKind::Section(3)));
         assert_eq!(doc.math.len(), 2);
         assert_eq!(
             parse_math(&s[doc.math[1].clone()]),

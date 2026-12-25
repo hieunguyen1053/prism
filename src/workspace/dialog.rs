@@ -1,3 +1,5 @@
+pub(super) mod citations;
+pub(super) mod rename;
 use super::*;
 use gpui_component::{
     Sizable as _,
@@ -216,6 +218,14 @@ impl Workspace {
         }
         Ok(())
     }
+    pub(super) fn cancel_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss(w, cx);
+        if self.insert.take().is_some()
+            && let Some(editor) = self.active_editor()
+        {
+            editor.update(cx, |field, cx| field.focus(w, cx));
+        }
+    }
     pub(super) fn submit_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.dialog.clone() else {
             return;
@@ -246,6 +256,12 @@ impl Workspace {
             .rounded(px(24.))
             .shadow(panel_shadows().to_vec())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
+        if dialog == &Dialog::Commands {
+            return self.command_card(card, p, cx);
+        }
+        if dialog == &Dialog::ProjectSearch {
+            return self.search_card(card, p, cx);
+        }
         if dialog == &Dialog::Search {
             let files = self.search_results(cx);
             let mut list = col()
@@ -311,6 +327,18 @@ impl Workspace {
                 )
                 .child(list)
                 .child(
+                    row().px(px(12.)).pb(px(10.)).child(
+                        button("search-project-text")
+                            .label(crate::runtime::shortcut_static(
+                                "Search project text    ⇧⌘F",
+                                "Search project text    Ctrl+Shift+F",
+                            ))
+                            .on_click(
+                                cx.listener(|s, _, w, cx| s.modal(Dialog::ProjectSearch, w, cx)),
+                            ),
+                    ),
+                )
+                .child(
                     icon_btn("close-search", "x", p)
                         .absolute()
                         .top(px(17.))
@@ -318,6 +346,12 @@ impl Workspace {
                         .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                 ),
             );
+        }
+        if dialog == &Dialog::Citations {
+            return self.citation_card(card, p, cx);
+        }
+        if dialog == &Dialog::RenameSymbol {
+            return self.rename_card(card, p, cx);
         }
         if dialog == &Dialog::Debug {
             let info = format!(
@@ -355,6 +389,9 @@ impl Workspace {
                             }),
                     ),
             );
+        }
+        if dialog == &Dialog::Symbols {
+            return self.symbols_card(p, cx);
         }
         if dialog == &Dialog::FullAccess {
             let permission = |symbol: &str, name: &str, detail: &str| {
@@ -450,6 +487,7 @@ impl Workspace {
             );
         }
         let (heading, desc, submit, editable) = match dialog {
+            Dialog::Insert => return self.insert_card(p, cx),
             Dialog::New(parent, folder) => (
                 format!(
                     "New {}{}",
@@ -621,6 +659,7 @@ impl Workspace {
             }));
         let (mut count, mut width) = (3, 178.);
         match popup {
+            Popup::Insert => (menu, count, width) = self.insert_menu(menu, p, cx),
             Popup::NewChat => {
                 count = 1;
                 menu = menu.child(
@@ -786,7 +825,10 @@ impl Workspace {
                 );
             }
             Popup::Editor => {
-                count = 11;
+                let math = self
+                    .active_tab()
+                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style));
+                count = 11 + usize::from(math);
                 width = 256.;
                 for (i, (name, sym, _, _)) in editor::WRAPS.iter().copied().enumerate() {
                     if matches!(i, 3 | 6) {
@@ -798,6 +840,20 @@ impl Workspace {
                             s.wrap(i, w, cx)
                         },
                     )));
+                }
+                if math {
+                    menu = menu.child(
+                        menu_item(
+                            "symbol-palette",
+                            "sigma",
+                            crate::runtime::shortcut_static(
+                                "Math symbols    ⇧⌘L",
+                                "Math symbols    Ctrl+Shift+L",
+                            ),
+                            p,
+                        )
+                        .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::Symbols, w, cx))),
+                    );
                 }
                 menu = menu
                     .child(
@@ -830,6 +886,30 @@ impl Workspace {
                             }),
                         ),
                     );
+                if self
+                    .active_tab()
+                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Bib | Kind::Style))
+                {
+                    count += 1;
+                    menu = menu.child(
+                        menu_item("rename-symbol", "pencil", "Rename symbol…   F2", p)
+                            .on_click(cx.listener(|s, _, w, cx| s.open_rename(false, w, cx))),
+                    );
+                    if self.rename.can_undo() {
+                        count += 1;
+                        menu = menu.child(
+                            menu_item("undo-rename", "undo-2", "Revert last rename…", p)
+                                .on_click(cx.listener(|s, _, w, cx| s.open_rename(true, w, cx))),
+                        );
+                    }
+                }
+                if self.active_tab().is_some_and(|t| t.kind == Kind::Tex) {
+                    count += 1;
+                    menu = menu.child(
+                        menu_item("citation", "search", "Find reference…", p)
+                            .on_click(cx.listener(|s, _, w, cx| s.open_citations(w, cx))),
+                    );
+                }
             }
             Popup::Model | Popup::Effort | Popup::Permission | Popup::Chat(_) => {
                 (menu, count, width) = self.chat_menu(menu, popup, p, cx);

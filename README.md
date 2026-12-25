@@ -41,6 +41,16 @@ The macOS build is ad hoc signed and is not notarized. Linux needs a Wayland or 
 
 For multi-file documents, use **Open Folder** on the directory containing the main document and its chapters. Opening a single file in a new workspace sets its parent directory as the project boundary. You can ask the assistant to work across chapters while a single chapter is open, or narrow the request to a file or selected text.
 
+### Editor keybindings
+
+Pick **Default**, **Vim** or **Emacs** under **Settings → Editor → Keybindings**. The choice is saved and applies only to source editors. Chat, search fields and system shortcuts keep their normal behavior.
+
+| Mode | Supported keys |
+| --- | --- |
+| Vim normal | `h j k l` move, `w b` move by word, `0 $` go to line boundaries, `gg G` jump to the first or last line. Use `x` to delete a character, `dd` to delete a line, `yy` to copy a line, `p` to put it below and `u` to undo. |
+| Vim insert | Enter with `i a I A` or open a new line with `o O`. Press Escape to return to normal mode. |
+| Emacs | Ctrl+B/F move by character, Ctrl+P/N move by line and Ctrl+A/E move to the line boundaries. Ctrl+D deletes forward. Ctrl+K kills the selection or the rest of the line and Ctrl+Y yanks the last kill. |
+
 Prism refreshes a compact project map for each chat turn. It helps the assistant locate the main document, follow LaTeX includes and bibliography links, and find relevant sections. Large projects may have a partial map. The assistant can search the project and read specific sources or PDF pages as needed.
 
 ### LaTeX snippets
@@ -55,6 +65,10 @@ On a line of its own, type `fig`, `eq`, or `align` and press **Tab** to expand a
 - In **Ask for approval**, inspect the proposed additions and deletions before choosing **Allow edit** or **Deny**. Answering an assistant question cannot grant file or shell permissions. Review applied changes individually or undo them in the editor.
 - With **Compile as you type** enabled, Prism checks the document once per batch of accepted source edits. The assistant receives the result automatically. Open **LaTeX check** in chat to inspect errors and warnings. The arrow opens the first reported location in a project file. Use **Review request** to return to a pending approval.
 - Successful builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
+
+### Folding LaTeX source
+
+Click a fold control in the gutter or use **Cmd+Option+[** on macOS and **Ctrl+Alt+[** on Windows and Linux to collapse the current section, environment, or preamble. Use the same modifiers with **]** to expand it. Navigating to a hidden match opens its enclosing folds.
 
 ## Privacy and security
 

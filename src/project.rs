@@ -2,6 +2,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::{
+    collections::HashMap,
     fs,
     io::Write,
     path::{Component, Path, PathBuf},
@@ -442,6 +443,38 @@ pub(crate) fn source_reference(dir: &Path, target: &str) -> Option<PathBuf> {
         }
     }
     Some(path)
+}
+
+// Resolve only names already present in the visible file inventory. Even a
+// malicious TeX argument cannot cause a filesystem lookup outside the project.
+pub(crate) struct Sources<'a> {
+    pub files: HashMap<&'a Path, &'a Entry>,
+    pub main_dir: &'a Path,
+}
+
+impl<'a> Sources<'a> {
+    pub fn resolve(&self, from: &Path, arg: &str, extensions: &[&str]) -> Option<&'a str> {
+        let name = arg.trim().trim_matches('"');
+        if name.is_empty() || name.len() > 1024 || name.contains(['\\', '#', '\0']) {
+            return None;
+        }
+        for dir in [self.main_dir, from, Path::new("")] {
+            let Some(path) = source_reference(dir, name) else {
+                continue;
+            };
+            if let Some(file) = self.files.get(path.as_path()) {
+                return Some(&file.rel);
+            }
+            for extension in extensions {
+                let mut candidate = path.clone();
+                candidate.add_extension(extension);
+                if let Some(file) = self.files.get(candidate.as_path()) {
+                    return Some(&file.rel);
+                }
+            }
+        }
+        None
+    }
 }
 
 pub(crate) fn declared_root(source: &str) -> Option<&str> {

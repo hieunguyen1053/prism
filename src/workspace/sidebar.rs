@@ -243,9 +243,9 @@ impl Workspace {
         } else {
             self.outline_height
         };
-        if self
-            .active_tab()
-            .is_some_and(|t| !t.syntax.outline.is_empty())
+        let doc = &self.document_outline;
+        if self.active_tab().is_some_and(|t| t.kind == Kind::Tex)
+            && (!doc.targets.is_empty() || !doc.warnings.is_empty())
         {
             let mut outline = col()
                 .relative()
@@ -274,6 +274,20 @@ impl Workspace {
                             .text_color(p.secondary),
                         )
                         .child(label("Outline", 12., 16.).font_weight(FontWeight::MEDIUM))
+                        .when(!doc.warnings.is_empty(), |r| {
+                            r.child(
+                                label(format!("{} skipped", doc.warnings.len()), 11., 16.)
+                                    .id("outline-skipped")
+                                    .text_color(p.muted)
+                                    .tooltip(tip(doc
+                                        .warnings
+                                        .iter()
+                                        .take(10)
+                                        .cloned()
+                                        .collect::<Vec<_>>()
+                                        .join("\n"))),
+                            )
+                        })
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.outline = !s.outline;
                             cx.notify()
@@ -288,27 +302,24 @@ impl Workspace {
                     .px(px(16.))
                     .pb(px(12.))
                     .overflow_y_scroll();
-                if let Some(t) = self.active_tab() {
-                    for (i, h) in t.syntax.outline.iter().enumerate() {
-                        let rel = t.rel.clone();
-                        let line = h.line;
-                        items = items.child(
-                            row()
-                                .id(("heading", i))
-                                .w_full()
-                                .flex_shrink_0()
-                                .h(px(24.))
-                                .rounded(px(8.))
-                                .pl(px(24. + 16. * h.level as f32))
-                                .text_color(p.nav)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(p.hover).text_color(p.text))
-                                .child(label(h.title.clone(), 11., 17.).truncate())
-                                .on_click(
-                                    cx.listener(move |s, _, w, cx| s.jump(&rel, line, w, cx)),
-                                ),
-                        );
-                    }
+                for (i, h) in doc.targets.iter().enumerate() {
+                    let rel = h.path.clone();
+                    let line = h.line;
+                    items = items.child(
+                        row()
+                            .id(("heading", i))
+                            .tooltip(tip(format!("{rel}:{line}")))
+                            .w_full()
+                            .flex_shrink_0()
+                            .h(px(24.))
+                            .rounded(px(8.))
+                            .pl(px(24. + 16. * h.level as f32))
+                            .text_color(p.nav)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(p.hover).text_color(p.text))
+                            .child(label(h.title.clone(), 11., 17.).truncate())
+                            .on_click(cx.listener(move |s, _, w, cx| s.jump(&rel, line, w, cx))),
+                    );
                 }
                 outline = outline
                     .child(items)

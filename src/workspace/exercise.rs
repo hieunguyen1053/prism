@@ -57,7 +57,7 @@ impl Workspace {
         Self::exercise_snippets(d, &skeleton).await?;
         Self::exercise_completions(d, &skeleton).await?;
         d.change(|s, w, cx| s.replace(0..skeleton.len(), original.into(), Some(0..0), w, cx))?;
-        d.key("cmd-enter").await?;
+        Self::exercise_commands(d).await?;
         d.until("recompile full paper", |s, _| s.build.job.is_none())
             .await?;
         ensure!(
@@ -72,11 +72,19 @@ impl Workspace {
             s.restyle(w, cx);
         })?;
         d.frame().await?;
+        Self::exercise_outline(d).await?;
         Self::check_panel_inset(d)?;
+        Self::exercise_rename(d).await?;
+        Self::exercise_definition(d).await?;
+        Self::exercise_reference_card(d).await?;
+        Self::exercise_labels(d).await?;
         d.shot("workspace")?;
+        Self::exercise_symbols(d).await?;
         d.click(100., 73.).await?;
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
+        Self::exercise_citations(d).await?;
         d.click(42., 72.).await?;
+        Self::exercise_table(d).await?;
         d.click(70., 205.).await?;
         ensure!(
             d.read(|s, _| s.active_tab().is_some_and(|t| t.kind == Kind::Bib))?,
@@ -93,6 +101,7 @@ impl Workspace {
             d.read(|s, _| s.active_tab().is_some_and(|t| t.rel == "main.tex"))?,
             "Open main.tex via quick search"
         );
+        Self::exercise_project_search(d).await?;
         fs::create_dir(root.join("sources"))?;
         d.change(|s, _, cx| {
             s.load_files(cx);
@@ -118,6 +127,7 @@ impl Workspace {
         })?;
         d.frame().await?;
         eprintln!("✓ sidebar drag to folder and back, retaining open tab");
+        Self::exercise_folding(d).await?;
         d.click(415., 285.).await?;
         d.type_text("xyz").await?;
         ensure!(
@@ -134,6 +144,7 @@ impl Workspace {
         d.key("cmd-z").await?;
         d.key("cmd-s").await?;
         ensure!(fs::read_to_string(&main)? == original, "Undo editor input");
+        Self::exercise_keymaps(d).await?;
         d.key("cmd-f").await?;
         d.type_text("abstract").await?;
         ensure!(
@@ -235,6 +246,7 @@ impl Workspace {
         Self::check_panel_inset(d)?;
         d.click(895., 42.).await?;
         ensure!(d.read(|s, _| s.panel == Panel::Info)?, "Tools");
+        Self::exercise_health(d).await?;
         Self::check_chat_border(d)?;
         for (x, tab) in [
             (1012., Panel::Info),
@@ -366,8 +378,10 @@ impl Workspace {
             s.dialog.is_none() && settings::current(cx).is_none() && cx.windows().len() == 1
         })
         .await?;
-        d.key("cmd-,").await?;
-        d.until("Reopen Settings via shortcut", |_, cx| {
+        d.key("cmd-shift-p").await?;
+        d.type_text("settings").await?;
+        d.key("enter").await?;
+        d.until("Reopen Settings via the command palette", |_, cx| {
             settings::current(cx).is_some()
         })
         .await?;

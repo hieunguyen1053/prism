@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod references;
 
 pub(super) mod spelling;
 
@@ -61,6 +62,7 @@ impl Workspace {
             }
             Err(e) => self.error(e, cx),
         }
+        self.update_outline(cx);
     }
     pub(super) fn active_tab(&self) -> Option<&Tab> {
         self.active.and_then(|i| self.tabs.get(i))
@@ -217,6 +219,12 @@ impl Workspace {
                     colors = Some(
                         e.update(cx, |s, cx| s.create_decorations_collection(decorations, cx)),
                     );
+                    if matches!(kind, Kind::Tex | Kind::Style) {
+                        e.update(cx, |ed, cx| {
+                            ed.set_folding(true, w, cx);
+                            folding::sync(&syntax, ed, cx);
+                        });
+                    }
                     cx.subscribe_in(&e, w, |s, editor, ev: &InputEvent, w, cx| match ev {
                         InputEvent::Change => s.changed(editor, w, cx),
                         InputEvent::Blur if s.dialog.is_none() => s.delayed_save(cx),
@@ -231,6 +239,9 @@ impl Workspace {
                         }
                     })
                     .detach();
+                    if kind == Kind::Tex {
+                        self.label_completions(&e, cx);
+                    }
                     editor = Some(e);
                 }
             }
@@ -272,6 +283,7 @@ impl Workspace {
         if i >= self.tabs.len() {
             return;
         }
+        self.update_outline(cx);
         self.reset_find(cx);
         self.stops = None;
         self.active = Some(i);
@@ -279,6 +291,9 @@ impl Workspace {
         self.find.hover = None;
         if self.chat.mode == ChatMode::Maximum {
             self.chat.mode = ChatMode::Minimal;
+        }
+        if self.panel == Panel::Info {
+            self.refresh_citations(cx);
         }
         let rel = &self.tabs[i].rel;
         for dir in Path::new(rel).ancestors().skip(1) {
@@ -380,11 +395,15 @@ impl Workspace {
         if let Some(colors) = &t.colors {
             colors.set(dec, cx)
         }
+        if matches!(t.kind, Kind::Tex | Kind::Style) {
+            editor.update(cx, |ed, cx| folding::sync(&t.syntax, ed, cx));
+        }
         let builds = matches!(t.kind, Kind::Tex | Kind::Style | Kind::Bib);
         if !t.dirty {
             let rel = t.rel.clone();
             let _ = self.store.set(&self.recovery_key(&rel), &());
         }
+        self.close_reference(cx);
         if self.find.visible {
             self.mark_matches(cx);
         }
@@ -393,7 +412,11 @@ impl Workspace {
         }
         self.delayed_save(cx);
         if self.panel == Panel::Info {
+            self.refresh_citations(cx);
             self.update_metrics();
+        }
+        if builds {
+            self.update_outline(cx);
         }
         if builds && self.settings.realtime {
             self.build.scheduled = Some(cx.spawn_in(w, async move |this, cx| {
@@ -621,8 +644,10 @@ impl Workspace {
             }
         }
         if self.panel == Panel::Info {
+            self.refresh_citations(cx);
             self.update_metrics();
         }
+        self.update_outline(cx);
         if rebuild
             && self.settings.realtime
             && !self.chat.busy()
@@ -802,11 +827,10 @@ impl Workspace {
             && let Some(e) = self.active_editor()
         {
             e.update(cx, |s, cx| {
-                s.set_cursor_position(
-                    gpui_component::input::Position::new(line.saturating_sub(1) as u32, 0),
-                    w,
-                    cx,
-                )
+                let position =
+                    gpui_component::input::Position::new(line.saturating_sub(1) as u32, 0);
+                s.unfold_at(position, cx);
+                s.set_cursor_position(position, w, cx)
             });
         }
     }

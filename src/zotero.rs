@@ -313,7 +313,7 @@ pub fn download(id: &str, c: &Collection, cancel: &AtomicBool) -> Result<Synced>
         entries,
     })
 }
-fn citekey(bib: &str) -> Option<&str> {
+pub(crate) fn citekey(bib: &str) -> Option<&str> {
     let (kind, body) = bib.trim_start().strip_prefix('@')?.split_once(['{', '('])?;
     if matches!(
         kind.trim().to_ascii_lowercase().as_str(),
@@ -327,7 +327,7 @@ fn citekey(bib: &str) -> Option<&str> {
 
 /// Locate an entire entry without consuming a following comment or a manual
 /// reference. Braces inside quoted and nested field values are common in TeX.
-fn entry_end(bib: &str) -> Option<usize> {
+pub(crate) fn entry_end(bib: &str) -> Option<usize> {
     let start = bib.find(['{', '('])?;
     let parens = bib.as_bytes()[start] == b'(';
     let mut braces = 0usize;

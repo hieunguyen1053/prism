@@ -318,6 +318,29 @@ impl SettingsWindow {
                     .w(px(width))
                     .gap(px(14.))
                     .child(section_label("Editing", p))
+                    .child({
+                        use crate::storage::Keymap;
+                        let mut choices = row().gap(px(3.)).p(px(3.)).bg(p.hover).rounded_full();
+                        for (name, map) in [
+                            ("Default", Keymap::Default),
+                            ("Vim", Keymap::Vim),
+                            ("Emacs", Keymap::Emacs),
+                        ] {
+                            choices = choices.child(
+                                button(name)
+                                    .label(name)
+                                    .small()
+                                    .when(self.settings.keymap == map, |b| b.bg(p.card))
+                                    .on_click(cx.listener(move |s, _, _, cx| {
+                                        s.settings.keymap = map;
+                                        s.save_settings(cx);
+                                        cx.notify();
+                                    })),
+                            );
+                        }
+                        option_row("Keybindings", "Apply to the source editor only.", p)
+                            .child(choices)
+                    })
                     .child(self.toggle(
                         "autofmt",
                         "Auto-formatting",
