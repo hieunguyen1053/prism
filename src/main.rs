@@ -13,6 +13,7 @@ mod project;
 mod reader;
 mod review;
 mod runtime;
+mod spelling;
 mod storage;
 mod synctex;
 mod ui;

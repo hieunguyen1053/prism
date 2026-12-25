@@ -343,6 +343,14 @@ impl SettingsWindow {
                         cx,
                     ))
                     .child(self.toggle(
+                        "spelling",
+                        "Check spelling",
+                        "Use the system dictionary for LaTeX prose. Right-click an underlined word for suggestions.",
+                        |s| &mut s.spelling,
+                        p,
+                        cx,
+                    ))
+                    .child(self.toggle(
                         "wrap",
                         "No word wrap",
                         "Keep long source lines on one line and scroll horizontally.",

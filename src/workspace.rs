@@ -69,6 +69,7 @@ enum Popup {
     Model,
     Effort,
     Permission,
+    Spelling(gpui_component::input::Misspelling),
     Editor,
     Chat(usize),
     History,
@@ -140,6 +141,7 @@ pub struct Workspace {
     sidebar_width: f32,
     editor_width: f32,
     quitting: bool,
+    spell: documents::spelling::State,
     save_seq: u64,
 }
 fn input(placeholder: &str, w: &mut Window, cx: &mut App) -> Entity<InputState> {
@@ -271,6 +273,7 @@ impl Workspace {
             sidebar_width: 280.,
             editor_width: split_width(pane_space(1400., 280.), 0.595),
             quitting: false,
+            spell: Default::default(),
             save_seq: 0,
         };
         #[cfg(feature = "visual-tests")]

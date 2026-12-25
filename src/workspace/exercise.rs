@@ -64,6 +64,7 @@ impl Workspace {
             "Full example PDF"
         );
         d.frame().await?;
+        Self::exercise_spelling(d).await?;
         d.change(|s, w, cx| {
             s.settings.theme = "Light".into();
             s.p(w).apply(w, cx);

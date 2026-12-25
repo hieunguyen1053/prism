@@ -2,6 +2,8 @@ use super::*;
 #[cfg(feature = "visual-tests")]
 mod exercise;
 
+pub(super) mod spelling;
+
 pub(super) struct Tab {
     pub rel: String,
     pub kind: Kind,
@@ -19,6 +21,7 @@ pub(super) struct Tab {
     pub image_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     pub image_size: Option<(f32, f32)>,
     pub crop_from: Option<pictures::CropDrag>,
+    spelling: Option<gpui_component::input::TextDecorationCollection>,
     pub saved: String,
     pub merge: Option<merge::Merge>,
     crlf: bool,
@@ -258,6 +261,7 @@ impl Workspace {
             inline,
             document,
             syntax,
+            spelling: None,
             saved: raw,
             crlf,
             image_zoom: 1.,
@@ -290,6 +294,7 @@ impl Workspace {
                 self.start_preview(w, cx)
             }
         }
+        self.schedule_spelling(cx);
         cx.notify()
     }
     pub(super) fn close_tab(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -372,6 +377,9 @@ impl Workspace {
         }
         if self.find.visible {
             self.mark_matches(cx);
+        }
+        if self.active_editor().as_ref() == Some(editor) {
+            self.schedule_spelling(cx);
         }
         self.delayed_save(cx);
         if self.panel == Panel::Info {
@@ -613,6 +621,7 @@ impl Workspace {
         {
             self.compile(false, w, cx);
         }
+        self.schedule_spelling(cx);
         cx.notify()
     }
     pub(super) fn start_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
