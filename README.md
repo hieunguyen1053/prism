@@ -41,6 +41,16 @@ The macOS build is ad hoc signed and is not notarized. Linux needs a Wayland or 
 
 For multi-file documents, use **Open Folder** on the directory containing the main document and its chapters. Opening a single file in a new workspace sets its parent directory as the project boundary. You can ask the assistant to work across chapters while a single chapter is open, or narrow the request to a file or selected text.
 
+### Editor keybindings
+
+Pick **Default**, **Vim** or **Emacs** under **Settings → Editor → Keybindings**. The choice is saved and applies only to source editors. Chat, search fields and system shortcuts keep their normal behavior.
+
+| Mode | Supported keys |
+| --- | --- |
+| Vim normal | `h j k l` move, `w b` move by word, `0 $` go to line boundaries, `gg G` jump to the first or last line. Use `x` to delete a character, `dd` to delete a line, `yy` to copy a line, `p` to put it below and `u` to undo. |
+| Vim insert | Enter with `i a I A` or open a new line with `o O`. Press Escape to return to normal mode. |
+| Emacs | Ctrl+B/F move by character, Ctrl+P/N move by line and Ctrl+A/E move to the line boundaries. Ctrl+D deletes forward. Ctrl+K kills the selection or the rest of the line and Ctrl+Y yanks the last kill. |
+
 Prism refreshes a compact project map for each chat turn. It helps the assistant locate the main document, follow LaTeX includes and bibliography links, and find relevant sections. Large projects may have a partial map. The assistant can search the project and read specific sources or PDF pages as needed.
 
 ### Working with the assistant

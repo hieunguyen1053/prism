@@ -79,10 +79,19 @@ pub enum Provider {
     Compatible,
     ChatGPT,
 }
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Keymap {
+    Vim,
+    Emacs,
+    #[default]
+    #[serde(other)]
+    Default,
+}
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub theme: String,
+    pub keymap: Keymap,
     pub font_size: u8,
     pub auto_format: bool,
     pub realtime: bool,
@@ -120,6 +129,7 @@ impl Default for Settings {
             chatgpt_session_only: false,
             plan_disabled: false,
             theme: "Light".into(),
+            keymap: Keymap::Default,
             font_size: 14,
             auto_format: false,
             realtime: true,

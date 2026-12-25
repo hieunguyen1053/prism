@@ -3,6 +3,7 @@ mod assistant;
 mod compose;
 mod dialog;
 mod documents;
+mod editing;
 mod editor;
 #[cfg(feature = "visual-tests")]
 mod exercise;
@@ -152,6 +153,7 @@ pub struct Workspace {
     citations: dialog::citations::Picker,
     next_notice: u64,
     sidebar_width: f32,
+    editing: editing::Editing,
     editor_width: f32,
     quitting: bool,
     save_seq: u64,
@@ -243,9 +245,16 @@ impl Workspace {
         let handle = w.window_handle();
         let view = cx.weak_entity();
         let shortcuts = cx.intercept_keystrokes(move |e, w, cx| {
-            if w.window_handle() == handle && e.input_preference != InputPreference::CharacterInput
-            {
-                let _ = view.update(cx, |s, cx| s.key(e, w, cx));
+            if w.window_handle() == handle {
+                let _ = view.update(cx, |s, cx| {
+                    if s.editor_binding(e, w, cx) {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        cx.notify();
+                    } else if e.input_preference != InputPreference::CharacterInput {
+                        s.key(e, w, cx);
+                    }
+                });
             }
         });
         cx.observe_global_in::<settings::SettingsUpdate>(w, Self::sync_settings)
@@ -287,6 +296,7 @@ impl Workspace {
             citations: dialog::citations::Picker::new(w, cx),
             next_notice: 0,
             sidebar_width: 280.,
+            editing: Default::default(),
             editor_width: split_width(pane_space(1400., 280.), 0.595),
             quitting: false,
             save_seq: 0,
