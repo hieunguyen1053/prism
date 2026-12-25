@@ -19,6 +19,8 @@ impl Workspace {
                 Self::exercise_menus(&mut d).await
             } else if dir.join("git-activity").is_file() {
                 Self::exercise_git(&mut d).await
+            } else if dir.join("mcp-activity").is_file() {
+                Self::exercise_access(&mut d).await
             } else if dir.join("chat-activity").is_file() {
                 Self::exercise_activity(&mut d).await
             } else {

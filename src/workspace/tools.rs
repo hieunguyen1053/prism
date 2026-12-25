@@ -18,6 +18,7 @@ pub(super) struct Tools {
     limit: usize,
     pub compare: Option<Comparison>,
     counts: words::Counts,
+    metrics_scroll: ScrollHandle,
 }
 pub(super) struct Comparison {
     id: String,
@@ -477,16 +478,19 @@ impl Workspace {
             )
     }
 
-    fn metrics_view(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn metrics_view(&self, width: f32, p: Palette, cx: &mut Context<Self>) -> Div {
         col().flex_1().child(
             col()
                 .id("metrics")
+                .track_scroll(&self.tools.metrics_scroll)
+                .w_full()
                 .p(px(16.))
                 .pt(px(24.))
                 .overflow_y_scroll()
                 .gap(px(16.))
-                .child(self.access_panel(p, cx))
-                .child(self.word_card(p, cx)),
+                .child(label("Summary", 20., 28.).flex_shrink_0())
+                .child(self.summary_cards(width, p))
+                .child(self.access_panel(width, p, cx)),
         )
     }
     pub(super) fn render_right(
@@ -501,7 +505,8 @@ impl Workspace {
         if self.panel == Panel::Pdf {
             return self.render_pdf(false, p, w, cx);
         }
-        let narrow = self.right_width(w) < 320.;
+        let width = self.right_width(w);
+        let narrow = width < 320.;
         let mut bar = row()
             .w_full()
             .flex_shrink_0()
@@ -539,7 +544,7 @@ impl Workspace {
             );
         }
         let content = match self.panel {
-            Panel::Info => self.metrics_view(p, cx),
+            Panel::Info => self.metrics_view(width, p, cx),
             Panel::CitationHealth => self.health_panel(narrow, p, cx),
             Panel::Version => self.version_list(p, None, cx),
             Panel::Log => self.log_view(p, cx),

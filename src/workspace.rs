@@ -76,6 +76,7 @@ enum Popup {
     Research,
     ImageZoom,
     OpenEditor,
+    McpAccess,
     File(String),
     Zoom(bool),
     Model,
@@ -89,6 +90,7 @@ enum Popup {
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Dialog {
+    McpSetup,
     Insert,
     New(String, bool),
     Rename(String),
@@ -483,6 +485,9 @@ impl Workspace {
         cx.notify()
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(Dialog::McpSetup) {
+            self.cancel_pending_access(cx);
+        }
         if matches!(self.dialog, Some(Dialog::Citations | Dialog::Doi)) {
             self.citations.clear();
         }
@@ -527,7 +532,8 @@ impl Workspace {
                     return;
                 }
             }
-            Dialog::DeleteChat(_)
+            Dialog::McpSetup
+            | Dialog::DeleteChat(_)
             | Dialog::Debug
             | Dialog::Restore(_)
             | Dialog::Delete(_)

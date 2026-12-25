@@ -1,5 +1,6 @@
 use super::*;
 use crate::project;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -20,12 +21,50 @@ fn project() -> Result<tempfile::TempDir> {
 
 fn open(root: &Path) -> Result<(Session, String)> {
     let (session, _) = Session::open(root, &project::scan(root)?, "main.tex")?;
-    let config: Value = serde_json::from_str(&session.config()?)?;
+    let config: Value = serde_json::from_str(&session.config(super::Client::Manual)?)?;
     let grant = config["mcpServers"]["prism"]["env"][ENV]
         .as_str()
         .unwrap()
         .to_owned();
     Ok((session, grant))
+}
+
+#[test]
+fn only_copied_configuration_contains_the_live_grant() -> Result<()> {
+    let dir = project()?;
+    let (session, grant) = open(dir.path())?;
+    for client in super::Client::ALL {
+        let preview = session.preview_config(client)?;
+        assert!(preview.contains("••••••••") && !preview.contains(&grant));
+        assert!(session.config(client)?.contains(&grant));
+    }
+    Ok(())
+}
+
+#[test]
+fn manual_fields_match_the_json_and_mask_the_key_until_copy() -> Result<()> {
+    let dir = project()?;
+    let (session, grant) = open(dir.path())?;
+    let config: Value = serde_json::from_str(&session.config(super::Client::Manual)?)?;
+    let server = &config["mcpServers"]["prism"];
+    for (field, value) in [
+        (ManualField::Command, &server["command"]),
+        (ManualField::Argument, &server["args"][0]),
+        (ManualField::SessionKey, &server["env"][ENV]),
+    ] {
+        let preview = field.preview()?;
+        assert!(!preview.contains(&grant));
+        assert!(session.copy_field(field)? == value.as_str().unwrap());
+        if field == ManualField::SessionKey {
+            assert_eq!(preview, "••••••••");
+        } else {
+            assert_eq!(preview, *value);
+        }
+    }
+    session.service.stop.cancel();
+    assert!(session.copy_field(ManualField::SessionKey).is_err());
+    assert!(session.config(super::Client::Manual).is_err());
+    Ok(())
 }
 
 struct Client(BufReader<TcpStream>);
