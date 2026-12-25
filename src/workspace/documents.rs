@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod references;
 
 pub(super) struct Tab {
     pub rel: String,
@@ -219,6 +220,9 @@ impl Workspace {
                         }
                     })
                     .detach();
+                    if kind == Kind::Tex {
+                        self.label_completions(&e, cx);
+                    }
                     editor = Some(e);
                 }
             }

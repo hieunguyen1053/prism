@@ -2,7 +2,7 @@
 //! Inspecting a prefix here never counts as a tool Read for editing.
 use super::{Turn, actions, tools};
 use crate::{
-    project::{self, Entry, Kind},
+    project::{self, Entry, Kind, Sources},
     reader,
 };
 use anyhow::Result;
@@ -59,37 +59,7 @@ fn term_lines(text: &str, terms: &HashSet<&str>) -> BTreeMap<String, usize> {
     hits
 }
 
-// Resolve only names already present in the visible file inventory. Even a
-// malicious TeX argument cannot cause a filesystem lookup outside the project.
-struct Sources<'a> {
-    files: HashMap<&'a Path, &'a Entry>,
-    main_dir: &'a Path,
-}
-
 impl<'a> Sources<'a> {
-    fn resolve(&self, from: &Path, arg: &str, extensions: &[&str]) -> Option<&'a str> {
-        let name = arg.trim().trim_matches('"');
-        if name.is_empty() || name.len() > 1024 || name.contains(['\\', '#', '\0']) {
-            return None;
-        }
-        for dir in [self.main_dir, from, Path::new("")] {
-            let Some(path) = project::source_reference(dir, name) else {
-                continue;
-            };
-            if let Some(file) = self.files.get(path.as_path()) {
-                return Some(&file.rel);
-            }
-            for extension in extensions {
-                let mut candidate = path.clone();
-                candidate.add_extension(extension);
-                if let Some(file) = self.files.get(candidate.as_path()) {
-                    return Some(&file.rel);
-                }
-            }
-        }
-        None
-    }
-
     fn outline(&self, tree: &tree_sitter::Tree, file: &Entry, text: &str) -> Outline<'a> {
         let from = Path::new(&file.rel).parent().unwrap_or(Path::new(""));
         let mut out = Outline::default();
