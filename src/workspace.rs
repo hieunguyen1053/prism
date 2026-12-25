@@ -497,6 +497,7 @@ impl Workspace {
                 self.cancel_dialog(w, cx)
             } else if self.active_tab().is_some_and(|t| t.crop.is_some()) {
                 self.toggle_crop(cx)
+            } else if self.close_reference(cx) {
             } else if self.preview.capture {
                 self.toggle_capture(w, cx)
             } else if self.find.visible {
@@ -778,6 +779,12 @@ impl Render for Workspace {
         {
             workspace = workspace.child(toolbar);
         }
+        if self.dialog.is_none()
+            && self.menu.is_none()
+            && let Some(card) = self.reference_card(p, w, cx)
+        {
+            workspace = workspace.child(card);
+        }
         if self.dialog.is_some() {
             workspace = workspace.child(self.render_dialog(p, cx))
         }
@@ -838,6 +845,7 @@ impl Render for Workspace {
                     w.remove_window()
                 }
             }))
+            .on_mouse_move(cx.listener(Self::reference_at))
             .on_mouse_move(cx.listener(Self::drag_divider))
             .on_mouse_up(
                 MouseButton::Left,

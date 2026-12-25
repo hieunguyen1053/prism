@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, ops::Range, path::Path, sync::LazyLock};
 #[derive(Debug, Clone)]
 pub struct Record {
     pub key: String,
+    pub key_range: Range<usize>,
     pub title: String,
     pub author: String,
     pub year: String,
@@ -100,7 +101,9 @@ pub fn records(path: &str, source: &str, zotero: bool) -> Vec<Record> {
             .or_else(|| fields.remove("date"))
             .unwrap_or_default();
         let search = format!("{key} {title} {author} {year}").to_lowercase();
+        let key_end = head.start() + raw.split_once(',').unwrap().0.trim_end().len();
         out.push(Record {
+            key_range: key_end - key.len()..key_end,
             key: key.into(),
             title,
             author,
