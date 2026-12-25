@@ -11,21 +11,28 @@ use std::path::Path;
 
 #[cfg(any(test, feature = "visual-tests"))]
 pub mod fixtures;
+pub mod reviewer;
 pub mod verification;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     Literature,
     Verification,
+    Reviewer,
 }
 
-pub const ACTIONS: &[Builtin] = &[Builtin::Literature, Builtin::Verification];
+pub const ACTIONS: &[Builtin] = &[
+    Builtin::Literature,
+    Builtin::Verification,
+    Builtin::Reviewer,
+];
 
 impl Builtin {
     pub fn title(self) -> &'static str {
         match self {
             Self::Literature => "Literature Review",
             Self::Verification => "Citation Verification",
+            Self::Reviewer => "AI Reviewer",
         }
     }
 
@@ -33,11 +40,15 @@ impl Builtin {
         match self {
             Self::Literature => include_str!("research/literature.md"),
             Self::Verification => include_str!("research/verification.md"),
+            Self::Reviewer => include_str!("research/reviewer.md"),
         }
     }
 
     pub fn prompt(self) -> &'static str {
         match self {
+            Self::Reviewer => {
+                "Review the selected manuscript. Prioritize concerns about the argument, methods, evidence and limitations. Identify missing material and anchor each suggested improvement to a section, location or excerpt. Leave the manuscript unchanged."
+            }
             Self::Verification => {
                 "Check how well the cited sources support this claim. Give a verdict and a traceable location for each citation."
             }
@@ -72,6 +83,15 @@ impl Builtin {
     }
 
     pub fn validate(self, pins: &[Attachment], prompt: &str) -> Result<()> {
+        if self == Self::Reviewer {
+            ensure!(
+                pins.iter().any(|p| p.source()
+                    && !p.unavailable
+                    && (!p.text.trim().is_empty() || p.image.is_some() || !p.inline.is_empty())),
+                "Select manuscript text or add a readable document for review."
+            );
+            return Ok(());
+        }
         if self == Self::Verification {
             return verification::validate(pins, prompt);
         }
@@ -165,6 +185,9 @@ fn matches_record(record: &bibliography::Record, file: &str) -> bool {
 }
 
 pub fn manifest(root: &Path, message: &Message) -> Result<Value> {
+    if message.builtin() == Some(Builtin::Reviewer) {
+        return Ok(reviewer::scope(message));
+    }
     let records = records(root);
     let sources = message.context.iter().filter(|p| p.source()).map(|p|{
         let name = p.project_file.as_deref().unwrap_or(&p.label);

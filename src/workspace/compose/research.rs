@@ -38,6 +38,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.menu = None;
+        if task == Builtin::Reviewer {
+            self.prepare_reviewer(w, cx);
+            return;
+        }
         if task == Builtin::Verification {
             if !self.can_prepare(w, cx) {
                 return;
@@ -59,6 +63,44 @@ impl Workspace {
         self.prepare_chat(task.pin(), prompt, w, cx);
     }
 
+    fn prepare_reviewer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        use conversation::research::reviewer::manuscript;
+        if !self.can_prepare(w, cx) {
+            return;
+        }
+        let mut read_file = None;
+        let selected = if let Some((location, excerpt)) = self.selected_text(cx) {
+            Some(manuscript(location, excerpt))
+        } else if self.chat.pins.iter().any(Attachment::source) {
+            None
+        } else if let Some(tab) = self.active_tab() {
+            match tab.kind {
+                Kind::Tex | Kind::Text if !tab.large => {
+                    Some(manuscript(tab.rel.clone(), tab.syntax.text.clone()))
+                }
+                Kind::Document | Kind::Pdf | Kind::Tex | Kind::Text => {
+                    read_file = Some(tab.rel.clone());
+                    None
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        self.dismiss_selection(w, cx);
+        let task = Builtin::Reviewer;
+        self.prepare_chat(task.pin(), task.prompt(), w, cx);
+        if let Some(source) = selected {
+            self.chat.pins.push(source);
+        }
+        if let Some(rel) = read_file {
+            match project::project_path(&self.root, &rel) {
+                Ok(path) => self.queue_attachment(rel.clone(), path, Some(rel), cx),
+                Err(e) => self.error(e, cx),
+            }
+        }
+        cx.notify();
+    }
     pub(super) fn clear_evidence(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for i in (0..self.chat.pins.len()).rev() {
             if self.chat.pins[i].evidence {
@@ -386,6 +428,63 @@ impl Workspace {
         );
         d.shot("verify-gap")?;
         eprintln!("✓ Selected claim → matched paper → stale citation guard → offline metadata gap");
+        Ok(())
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Workspace {
+    pub(in crate::workspace) async fn exercise_reviewer(
+        d: &mut crate::exercise::Driver<'_, Self>,
+    ) -> Result<()> {
+        use conversation::research::reviewer::SAMPLE;
+        let file = crate::exercise::sandbox()?.join("projects/sample/manuscript.tex");
+        let original = format!("{SAMPLE}\nprivate appendix");
+        fs::write(&file, &original)?;
+        d.change(|s, w, cx| {
+            s.new_chat(w, cx);
+            s.settings.model = "reviewer".into();
+            s.chat.permission_mode = conversation::PermissionMode::FullAccess;
+            s.refresh_project(w, cx);
+            s.open_tab("manuscript.tex".into(), w, cx);
+            s.active_editor()
+                .unwrap()
+                .update(cx, |e, cx| e.set_selected_range(0..SAMPLE.len(), cx));
+            s.chat.set("Consider the comparison group.".into(), w, cx);
+        })?;
+        d.until("Manuscript selected", |s, cx| {
+            !s.chat.animating() && s.selected_text(cx).is_some()
+        })
+        .await?;
+        Self::choose_research(d, Builtin::Reviewer).await?;
+        ensure!(
+            d.read(|s, cx| s.chat.pins.len() == 2
+                && s.chat.pins[1].text == SAMPLE
+                && s.chat.draft(cx).ends_with("Consider the comparison group.")
+                && s.chat.request_permission() == conversation::PermissionMode::ReadOnly
+                && !s.chat.busy())?,
+            "Reviewer uses only the selected text and keeps draft"
+        );
+        d.shot("reviewer-input")?;
+        d.change(|s, w, cx| s.submit_chat(w, cx))?;
+        d.until("Advisory review", |s, _| !s.chat.busy()).await?;
+        ensure!(
+            d.read(|s, _| s.chat.error.is_empty()
+                && s.chat.review.is_empty()
+                && s.chat
+                    .current
+                    .messages
+                    .last()
+                    .is_some_and(|m| m.text.contains("unsupported")
+                        && m.text.contains("Limitations")
+                        && m.text.contains("Conclusion, line 6")))?
+                && fs::read_to_string(&file)? == original,
+            "Expected advisory manuscript findings"
+        );
+        d.shot("reviewer-result")?;
+        eprintln!(
+            "✓ Read-only review, limited excerpt, traceable unsupported conclusion and missing section"
+        );
         Ok(())
     }
 }
