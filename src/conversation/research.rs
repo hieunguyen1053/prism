@@ -11,29 +11,36 @@ use std::path::Path;
 
 #[cfg(any(test, feature = "visual-tests"))]
 pub mod fixtures;
+pub mod verification;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     Literature,
+    Verification,
 }
 
-pub const ACTIONS: &[Builtin] = &[Builtin::Literature];
+pub const ACTIONS: &[Builtin] = &[Builtin::Literature, Builtin::Verification];
 
 impl Builtin {
     pub fn title(self) -> &'static str {
         match self {
             Self::Literature => "Literature Review",
+            Self::Verification => "Citation Verification",
         }
     }
 
     pub fn instructions(self) -> &'static str {
         match self {
             Self::Literature => include_str!("research/literature.md"),
+            Self::Verification => include_str!("research/verification.md"),
         }
     }
 
     pub fn prompt(self) -> &'static str {
         match self {
+            Self::Verification => {
+                "Check how well the cited sources support this claim. Give a verdict and a traceable location for each citation."
+            }
             Self::Literature => {
                 "Compare the selected studies. Where do their findings disagree, and how might differences in methods or limitations explain the results?"
             }
@@ -64,7 +71,10 @@ impl Builtin {
         ["Read", "request_user_input"].map(String::from).to_vec()
     }
 
-    pub fn validate(self, pins: &[Attachment]) -> Result<()> {
+    pub fn validate(self, pins: &[Attachment], prompt: &str) -> Result<()> {
+        if self == Self::Verification {
+            return verification::validate(pins, prompt);
+        }
         ensure!(
             pins.iter().any(Attachment::source),
             "Select papers with @ or Add sources before sending a literature review."
@@ -106,25 +116,30 @@ impl Message {
     }
 }
 
-/// Build in the worker after the editor has saved open bibliographies.
+/// Collect matching records outside the GUI thread.
 /// Only matched citation fields are sent. Never follow a bibliography's
 /// file link to open another file, even if the link is absolute.
 pub fn records(root: &Path) -> Result<Vec<bibliography::Record>> {
-    let mut out = Vec::new();
-    let mut budget = 16 * 1024 * 1024;
-    for entry in project::scan(root)?
-        .into_iter()
-        .filter(|e| e.kind == Kind::Bib)
-    {
+    records_with(root, &project::scan(root)?, Default::default())
+}
+
+fn records_with(
+    root: &Path,
+    inventory: &[project::Entry],
+    mut buffers: bibliography::Files,
+) -> Result<Vec<bibliography::Record>> {
+    let mut budget: u64 = 16 * 1024 * 1024;
+    for entry in inventory.iter().filter(|e| e.kind == Kind::Bib) {
         ensure!(
             entry.size <= budget,
             "The project bibliography is too large to resolve reliably."
         );
         budget -= entry.size;
-        let data = project::read(root, &entry.rel)?;
-        out.extend(bibliography::records(&entry.rel, &data, false));
+        if !buffers.contains_key(&entry.rel) {
+            buffers.insert(entry.rel.clone(), project::read(root, &entry.rel)?);
+        }
     }
-    Ok(out)
+    Ok(bibliography::catalog(&buffers, &[]))
 }
 
 fn matches_record(record: &bibliography::Record, file: &str) -> bool {
@@ -190,7 +205,7 @@ mod tests {
                 .any(|s| s.name == "Literature Review" && s.instructions.contains("disagreements"))
         );
         let task = Builtin::Literature;
-        assert!(task.validate(&[task.pin()]).is_err());
+        assert!(task.validate(&[task.pin()], task.prompt()).is_err());
         std::fs::write(
             root.path().join("refs.bib"),
             r"@article{a, title={A}, file={papers/alpha.pdf}}
@@ -208,7 +223,7 @@ mod tests {
         }
         user.context
             .push(Attachment::unreadable("damaged.pdf".into()));
-        task.validate(&user.context)?;
+        task.validate(&user.context, task.prompt())?;
         let data = manifest(root.path(), &user)?;
         let sources = &data["selected_sources"];
         assert_eq!(sources[0]["citation"]["key"], "a");

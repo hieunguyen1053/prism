@@ -508,7 +508,7 @@ fn literature_review_scopes_the_question_and_traces_pdf_evidence() -> Result<()>
                 .push(Attachment::file(file.into(), &root.join(file), Some(file))?);
         }
         m.context.push(Attachment::unreadable("damaged.pdf".into()));
-        task.validate(&m.context)?;
+        task.validate(&m.context, &m.text)?;
         turn.transcript.messages.push(m);
         let (sender, _rx) = async_channel::unbounded();
         let worker = Worker {
@@ -549,6 +549,67 @@ fn literature_review_scopes_the_question_and_traces_pdf_evidence() -> Result<()>
             "damaged.pdf",
         ] {
             assert!(text.contains(expected), "{text}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn citation_verification_distinguishes_four_controlled_claims() -> Result<()> {
+    use crate::conversation::research::{Builtin, fixtures, verification};
+    let (_server, base) = fixture()?;
+    let project = tempfile::tempdir()?;
+    let root = project.path();
+    fixtures::papers(root)?;
+    let task = Builtin::Verification;
+    let inventory = project::scan(root)?;
+    let papers = verification::resolve(
+        root,
+        &inventory,
+        Default::default(),
+        &["trial".into()],
+        &HashSet::new(),
+    )?;
+    assert_eq!(papers.len(), 1);
+    assert_eq!(papers[0].project_file.as_deref(), Some("alfa.pdf"));
+    for (claim, expected) in [
+        ("Feedback improved recall by 12 points", "Supported"),
+        (
+            "Feedback improved recall at every campus",
+            "Partially supported",
+        ),
+        ("Recall fell by 12 points", "Contradicted"),
+        ("Feedback improved recall for a decade", "Unverifiable"),
+    ] {
+        for responses in [true, false] {
+            let mut turn = new_turn(root, &base, "verification", responses);
+            turn.allowed = task.tools();
+            turn.permission_mode = task.permission(PermissionMode::FullAccess);
+            let m = &mut turn.transcript.messages[0];
+            m.text = format!(r"{claim} \cite{{trial}}.");
+            let mut skill = task.pin();
+            skill.resolved = Some(verification::keys(&m.text));
+            m.context.push(skill);
+            m.context.extend(papers.clone());
+            task.validate(&m.context, &m.text)?;
+            assert!(verification::gap(&m.context).is_none());
+            let (_running, rx) = start(turn, None);
+            let mut text = String::new();
+            loop {
+                match rx.recv_blocking()? {
+                    Event::Text(chunk) => text.push_str(&chunk),
+                    Event::Usage(..) => (),
+                    Event::End(result) => {
+                        result?;
+                        break;
+                    }
+                    _ => bail!("Unexpected action during verification"),
+                }
+            }
+            assert!(
+                text.starts_with(expected) && text.contains("[trial, alfa.pdf, p. 1]"),
+                "{text}"
+            );
         }
     }
     Ok(())

@@ -142,7 +142,7 @@ impl Workspace {
     ) -> Option<Div> {
         let selected = self.selection(cx)?;
         let from_page = matches!(selected.target, Target::Pdf(_));
-        let height = if from_page { 156. } else { 266. };
+        let height = if from_page { 156. } else { 302. };
         let bounds = w.viewport_size();
         let width = (f32::from(bounds.width) - 18.).clamp(120., 288.);
         let x = f32::from(selected.at.x).clamp(8., (f32::from(bounds.width) - width - 8.).max(8.));
@@ -221,6 +221,17 @@ impl Workspace {
                     cx.listener(move |s, _, w, cx| s.prepare_passage(text, intent, w, cx)),
                 ));
             }
+            actions = actions.child(
+                item("verify-claim", "search", "Citation Verification").on_click(cx.listener(
+                    |s, _, w, cx| {
+                        s.prepare_research(
+                            crate::conversation::research::Builtin::Verification,
+                            w,
+                            cx,
+                        )
+                    },
+                )),
+            );
         }
         Some(
             col()

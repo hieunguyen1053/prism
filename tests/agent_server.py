@@ -114,6 +114,26 @@ class Handler(BaseHTTPRequestHandler):
                 assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
+        if model == "verification":
+            guide = data["instructions"] if is_responses else items[0]["content"]
+            for verdict in ["Supported", "Partially supported", "Contradicted", "Unverifiable"]:
+                assert verdict in guide
+            parts = items[-1]["content"]
+            claim = parts[-1]["text"]
+            evidence = "\n".join(p.get("text", "") for p in parts[:-1])
+            assert "12 points" in evidence and "Page 1 of 1" in evidence
+            assert "trial" in claim and "alfa.pdf" in evidence
+            if "fell by" in claim:
+                verdict = "Contradicted. The observed direction was an increase."
+            elif "every campus" in claim:
+                verdict = "Partially supported. The study included only one campus."
+            elif "decade" in claim:
+                verdict = "Unverifiable. A one week assessment cannot establish a decade of follow up."
+            else:
+                verdict = "Supported. The reported increase was 12 points."
+            output = responses if is_responses else chat_completions
+            self.respond(output(text=verdict + " [trial, alfa.pdf, p. 1]"), "text/event-stream")
+            return
         if model == "literature":
             raw = json.dumps(items)
             assert "Private title" not in raw and "unselected.txt" not in raw
