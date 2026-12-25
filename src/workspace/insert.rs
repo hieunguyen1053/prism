@@ -56,7 +56,15 @@ impl Workspace {
             menu_item("new-table", "grid-2x2", "Table…", p)
                 .on_click(cx.listener(|s, _, w, cx| s.new_table(w, cx))),
         );
-        (menu, 1, 220.)
+        let menu = menu.child(
+            menu_item("paste-sheet", "clipboard", "Paste Spreadsheet…", p).on_click(cx.listener(
+                |s, _, w, cx| {
+                    let text = cx.read_from_clipboard().and_then(|clip| clip.text());
+                    s.paste_spreadsheet(text.as_deref().unwrap_or_default(), w, cx);
+                },
+            )),
+        );
+        (menu, 2, 220.)
     }
 
     fn start_insert(&mut self, draft: Draft, cx: &mut Context<Self>) {

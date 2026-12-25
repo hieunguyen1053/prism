@@ -7,7 +7,8 @@ const PAGE: [usize; 2] = [5, 4];
 pub(super) struct Grid {
     model: Table,
     offset: [usize; 2],
-    fields: Vec<Vec<Entity<InputState>>>,
+    fields: Vec<Vec<Entity<TextareaState>>>,
+    notice: Option<String>,
     caption: Entity<InputState>,
     label: Entity<InputState>,
 }
@@ -20,6 +21,7 @@ impl Grid {
             model,
             offset: [0, 0],
             fields: Vec::new(),
+            notice: None,
         };
         grid.load(w, cx);
         grid
@@ -37,11 +39,18 @@ impl Grid {
                 row.iter()
                     .skip(c)
                     .take(PAGE[1])
-                    .map(|v| edit_field("", v, w, cx))
+                    .map(|v| {
+                        let field =
+                            cx.new(|cx| TextareaState::new(w, cx).soft_wrap(true).auto_grow(1, 3));
+                        field.update(cx, |s, cx| s.set_value(v.clone(), w, cx));
+                        cx.subscribe(&field, |_, _, _: &InputEvent, cx| cx.notify())
+                            .detach();
+                        field
+                    })
                     .collect()
             })
             .collect();
-        focus_input(&self.fields[0][0], w, cx);
+        self.fields[0][0].update(cx, |s, cx| s.focus(w, cx));
     }
 
     fn snapshot(&self, cx: &App) -> Table {
@@ -50,7 +59,8 @@ impl Grid {
         model.label = value(&self.label, cx);
         for (row, fields) in self.fields.iter().enumerate() {
             for (col, field) in fields.iter().enumerate() {
-                model.cells[row + self.offset[0]][col + self.offset[1]] = value(field, cx);
+                model.cells[row + self.offset[0]][col + self.offset[1]] =
+                    field.read(cx).value().to_string();
             }
         }
         model
@@ -153,13 +163,39 @@ impl Grid {
                     .w(px(24.)),
             );
             for cell in fields {
-                line = line.child(spacer().child(field(cell, p)));
+                line = line.child(
+                    spacer()
+                        .rounded(px(10.))
+                        .bg(p.code)
+                        .border_1()
+                        .border_color(p.border)
+                        .px(px(9.))
+                        .py(px(7.))
+                        .child(
+                            Textarea::new(cell)
+                                .w_full()
+                                .p_0()
+                                .appearance(false)
+                                .bordered(false)
+                                .text_size(px(14.))
+                                .line_height(px(20.)),
+                        ),
+                );
             }
             grid = grid.child(line);
         }
         col()
             .flex_shrink_0()
             .gap(px(8.))
+            .when_some(self.notice.clone(), |view, msg| {
+                view.child(
+                    label(msg, 13., 19.)
+                        .text_color(p.text)
+                        .bg(p.hover)
+                        .rounded(px(8.))
+                        .p(px(8.)),
+                )
+            })
             .child(
                 row()
                     .justify_between()
@@ -178,6 +214,18 @@ impl Grid {
 }
 
 impl Workspace {
+    pub(super) fn paste_spreadsheet(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        match crate::table::spreadsheet(text) {
+            Ok((model, notice)) => {
+                let mut grid = Grid::new(model, w, cx);
+                grid.notice = notice;
+                self.start_insert(Draft::Table(grid), cx);
+            }
+            Err(e) => self.error(e, cx),
+        }
+    }
+
     pub(super) fn new_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut table = Table::default();
         table.resize(3, 3);
@@ -190,6 +238,30 @@ impl Workspace {
         d: &mut crate::exercise::Driver<'_, Self>,
     ) -> Result<()> {
         let original = d.read(|s, _| s.active_tab().unwrap().syntax.text.clone())?;
+        let range = "Café\t\tR&D\t50%\r\n\"first\nsecond\"\t\"a\tb\"";
+        d.change(|s, w, cx| s.paste_spreadsheet(range, w, cx))?;
+        d.frame().await?;
+        d.shot("spreadsheet-preview")?;
+        d.change(|s, w, cx| -> Result<()> {
+            let Some(Draft::Table(grid)) = s.insert.as_mut().map(|i| &mut i.draft) else {
+                anyhow::bail!("Missing spreadsheet preview")
+            };
+            ensure!(
+                grid.notice.is_some() && grid.snapshot(cx) == crate::table::spreadsheet(range)?.0,
+                "Multiline clipboard preview"
+            );
+            grid.fields[0][1].update(cx, |s, cx| s.set_value("price", w, cx));
+            ensure!(
+                grid.source(cx)?.contains(r"Café & price & R\&D & 50\%"),
+                "Edit pasted data"
+            );
+            Ok(())
+        })??;
+        d.key("escape").await?;
+        ensure!(
+            d.read(|s, _| s.insert.is_none() && s.active_tab().unwrap().syntax.text == original)?,
+            "Spreadsheet cancel"
+        );
         d.change(|s, w, cx| s.new_table(w, cx))?;
         d.frame().await?;
         d.type_text("R&D").await?;
@@ -204,7 +276,7 @@ impl Workspace {
             let Some(Draft::Table(grid)) = s.insert.as_mut().map(|d| &mut d.draft) else {
                 return;
             };
-            set_input(&grid.fields[0][0], "R&D", w, cx);
+            grid.fields[0][0].update(cx, |s, cx| s.set_value("R&D", w, cx));
             set_input(&grid.caption, "Results", w, cx);
             grid.step(0, 1, true, w, cx);
         })?;
