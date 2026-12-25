@@ -1,3 +1,5 @@
+mod edit;
+pub use edit::{Existing, tabular_at};
 mod paste;
 pub use paste::spreadsheet;
 
@@ -77,30 +79,27 @@ impl Table {
                 if i > 0 {
                     out.push_str(" & ");
                 }
-                if cell.contains('\n') {
-                    let lines = cell
-                        .split('\n')
-                        .map(|s| format!("{{{}}}", escape(s)))
-                        .collect::<Vec<_>>();
-                    write!(
-                        out,
-                        "\\shortstack[{}]{{{}}}",
-                        self.align[i].spec(),
-                        lines.join(r" \\ ")
-                    )?;
-                } else {
-                    // A leading bracket after a row break would be read as an optional length.
-                    if i == 0 && cell.trim_start().starts_with('[') {
-                        write!(out, "{{{}}}", escape(cell))?;
-                    } else {
-                        out.push_str(&escape(cell));
-                    }
-                }
+                out.push_str(&encoded(cell, i, self.align[i]));
             }
             out.push_str(" \\\\\n");
         }
         out.push_str("  \\end{tabular}\n\\end{table}\n");
         Ok(out)
+    }
+}
+
+fn encoded(cell: &str, column: usize, align: Align) -> String {
+    if cell.contains('\n') {
+        let lines = cell
+            .split('\n')
+            .map(|s| format!("{{{}}}", escape(s)))
+            .collect::<Vec<_>>();
+        format!("\\shortstack[{}]{{{}}}", align.spec(), lines.join(r" \\ "))
+    } else if column == 0 && cell.trim_start().starts_with('[') {
+        // Avoid interpreting a leading bracket as an optional row length.
+        format!("{{{}}}", escape(cell))
+    } else {
+        escape(cell)
     }
 }
 

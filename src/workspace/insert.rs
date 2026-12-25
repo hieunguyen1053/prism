@@ -62,6 +62,10 @@ impl Workspace {
                 .on_click(cx.listener(|s, _, w, cx| s.new_table(w, cx))),
         );
         let menu = menu.child(
+            menu_item("edit-table", "pencil", "Edit Table…", p)
+                .on_click(cx.listener(|s, _, w, cx| s.edit_table(w, cx))),
+        );
+        let menu = menu.child(
             menu_item("paste-sheet", "clipboard", "Paste Spreadsheet…", p).on_click(cx.listener(
                 |s, _, w, cx| {
                     let text = cx.read_from_clipboard().and_then(|clip| clip.text());
@@ -78,7 +82,7 @@ impl Workspace {
                 menu_item("edit-equation", "sigma", "Edit Equation…", p)
                     .on_click(cx.listener(|s, _, w, cx| s.open_equation(false, w, cx))),
             );
-            (menu, 4, 220.)
+            (menu, 5, 220.)
         } else {
             let menu = menu
                 .child(
@@ -94,7 +98,7 @@ impl Workspace {
                     )
                     .on_click(cx.listener(|s, _, w, cx| s.open_equation(true, w, cx))),
                 );
-            (menu, 5, 220.)
+            (menu, 6, 220.)
         }
     }
 
@@ -149,6 +153,14 @@ impl Workspace {
             return;
         }
         let range = state.range.clone();
+        if !matches!(state.draft, Draft::Figure(_))
+            && self
+                .active_tab()
+                .is_some_and(|tab| tab.syntax.text.get(range.clone()) == Some(source.as_str()))
+        {
+            self.cancel_dialog(w, cx);
+            return;
+        }
         if let Draft::Figure(figure) = &state.draft {
             if let Err(error) = figure.commit(self, &source, cx) {
                 self.error(error, cx);
@@ -190,8 +202,12 @@ impl Workspace {
                 figure.source(cx),
             ),
             Draft::Table(grid) => (
-                "Insert table",
-                "Insert",
+                if grid.editing() {
+                    "Edit table"
+                } else {
+                    "Insert table"
+                },
+                if grid.editing() { "Update" } else { "Insert" },
                 grid.render(p, cx),
                 grid.source(cx),
             ),
