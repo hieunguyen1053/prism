@@ -9,27 +9,53 @@ use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
 struct Chunk {
-    anchor: usize,
     line: usize,
     added: usize,
     deleted: Vec<SharedString>,
 }
 struct Diff {
     chunks: Vec<Chunk>,
+    decisions: Vec<Range<usize>>,
+    academic: bool,
     dark: bool,
 }
 impl Diff {
     fn new(proposal: &Proposal, text: &str, columns: usize, dark: bool) -> Self {
         let before = proposal.before.as_deref().unwrap_or_default();
-        let mut cursor = 0;
-        let mut line = 1;
-        let chunks = proposal
-            .hunks()
+        let lines = proposal.line_hunks();
+        let decisions = if proposal.academic() {
+            // The editor displays logical newlines. Convert the byte offsets once
+            // in increasing order, without creating duplicate spacers on a line.
+            let mut crlf = proposal.after.match_indices("\r\n").peekable();
+            let mut removed = 0;
+            let mut logical = |offset: usize| {
+                if text.len() != proposal.after.len() {
+                    while crlf.next_if(|(i, _)| *i < offset).is_some() {
+                        removed += 1
+                    }
+                }
+                offset.saturating_sub(removed).min(text.len())
+            };
+            proposal
+                .decisions(&lines)
+                .into_iter()
+                .map(|h| logical(h.new.start)..logical(h.new.end))
+                .collect()
+        } else {
+            let mut cursor = 0;
+            let mut line = 1;
+            lines
+                .iter()
+                .map(|h| {
+                    cursor += latex::line_range(&text[cursor..], h.line - line + 1).start;
+                    line = h.line;
+                    cursor..cursor
+                })
+                .collect()
+        };
+        let chunks = lines
             .into_iter()
             .map(|h| {
-                let anchor = cursor + latex::line_range(&text[cursor..], h.line - line + 1).start;
-                cursor = anchor;
-                line = h.line;
                 let mut deleted = vec![];
                 for old in before[h.old].lines() {
                     let mut row = String::new();
@@ -53,18 +79,22 @@ impl Diff {
                 }
                 let added = proposal.after[h.new].lines().count();
                 Chunk {
-                    line: line - 1,
-                    anchor,
+                    line: h.line - 1,
                     added,
                     deleted,
                 }
             })
             .collect();
-        Self { chunks, dark }
+        Self {
+            chunks,
+            decisions,
+            dark,
+            academic: proposal.academic(),
+        }
     }
     fn current(&self, cursor: usize) -> usize {
-        self.chunks
-            .partition_point(|h| h.anchor <= cursor)
+        self.decisions
+            .partition_point(|h| h.start <= cursor)
             .saturating_sub(1)
     }
 }
@@ -137,12 +167,21 @@ impl Workspace {
     pub(super) fn go_to_change(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.active_tab() else { return };
         let Some(merge) = &t.merge else { return };
-        let chunk = &merge.diff.chunks[index.min(merge.diff.chunks.len() - 1)];
-        let line = chunk.line;
+        let i = index.min(merge.diff.decisions.len() - 1);
+        let range = merge.diff.decisions[i].clone();
+        let academic = merge.diff.academic;
+        let line = if academic {
+            t.syntax.text[..range.start].matches('\n').count()
+        } else {
+            merge.diff.chunks[i].line
+        };
         self.chat.mode = ChatMode::Minimal;
         if let Some(editor) = self.active_editor() {
             editor.update(cx, |s, cx| {
                 s.set_cursor_position(gpui_component::input::Position::new(line as u32, 0), w, cx);
+                if academic {
+                    s.set_selected_range(range, cx);
+                }
                 s.focus(w, cx);
             });
         }
@@ -163,9 +202,30 @@ impl Workspace {
         };
         let diff = merge.diff.clone();
         let ed = editor.clone();
-        let current = diff.current(ed.read(cx).cursor());
-        let total = diff.chunks.len();
+        let current = diff.current(if diff.academic {
+            ed.read(cx).selected_range().start
+        } else {
+            ed.read(cx).cursor()
+        });
+        let total = diff.decisions.len();
         let fs = px(self.settings.font_size as f32 * self.font_scale());
+        let academic = diff.academic;
+        let sentence = academic.then(|| {
+            let range = diff.decisions[current].clone();
+            let source = self
+                .active_tab()
+                .unwrap()
+                .syntax
+                .text
+                .get(range)
+                .unwrap_or("")
+                .trim();
+            if source.is_empty() {
+                "Delete selected text".to_owned()
+            } else {
+                source.to_owned()
+            }
+        });
         let deleted = canvas(
             |_, _, _| (),
             move |bounds, _, w, cx| {
@@ -229,7 +289,11 @@ impl Workspace {
         let mut controls = row()
             .absolute()
             .occlude()
-            .top(px(12.))
+            .when_else(
+                academic,
+                |row| row.left(px(12.)).bottom(self.chat.dock_height() + px(6.)),
+                |row| row.top(px(12.)),
+            )
             .right(px(12.))
             .rounded_full()
             .border_1()
@@ -239,6 +303,19 @@ impl Workspace {
             .py(px(4.))
             .gap(px(4.))
             .shadow(panel_shadows().to_vec())
+            .when_some(sentence, |row, text| {
+                row.child(
+                    label(text.clone(), 13., 18.)
+                        .id("prose-suggestion")
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .px(px(6.))
+                        .tooltip(tip(text))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |s, _, w, cx| s.go_to_change(current, w, cx))),
+                )
+            })
             .child(
                 label(format!("+/- {}/{total}", current + 1), 12., 16.)
                     .font_family(MONO)
@@ -284,6 +361,20 @@ impl Workspace {
                     ),
             );
         }
+        #[cfg(feature = "visual-tests")]
+        let controls = controls.on_children_prepainted({
+            let layout = self.chat.layout.clone();
+            move |bounds, _, _| {
+                if academic {
+                    let n = bounds.len();
+                    layout.prose_controls.set([
+                        bounds[n - 5].center(),
+                        bounds[n - 2].center(),
+                        bounds[n - 1].center(),
+                    ]);
+                }
+            }
+        });
         view.child(controls)
     }
 }

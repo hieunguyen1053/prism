@@ -92,7 +92,7 @@ impl Workspace {
             Err(e) => return self.error(e, cx),
         };
         let guide = match intent {
-            Intent::Revise => {
+            Intent::Revise | Intent::Academic => {
                 "Keep commands, citations and math intact. Read the file, then propose one Edit for review limited to this selection. If it needs no change, say so."
             }
             Intent::Explain => "Give an explanation in chat only. Leave the source unchanged.",
@@ -142,7 +142,7 @@ impl Workspace {
     ) -> Option<Div> {
         let selected = self.selection(cx)?;
         let from_page = matches!(selected.target, Target::Pdf(_));
-        let height = if from_page { 156. } else { 230. };
+        let height = if from_page { 156. } else { 266. };
         let bounds = w.viewport_size();
         let width = (f32::from(bounds.width) - 18.).clamp(120., 288.);
         let x = f32::from(selected.at.x).clamp(8., (f32::from(bounds.width) - width - 8.).max(8.));
@@ -201,6 +201,13 @@ impl Workspace {
                     "Shorten",
                     "Shorten the selected passage without losing any claims or qualifications.",
                     Intent::Revise,
+                ),
+                (
+                    "academic",
+                    "file-text",
+                    crate::review::academic::NAME,
+                    crate::review::academic::REQUEST,
+                    Intent::Academic,
                 ),
                 (
                     "explain",
@@ -330,6 +337,116 @@ impl Workspace {
             .await?;
         eprintln!(
             "✓ Edit and cancel a custom selection request alongside prior draft and attachment"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Workspace {
+    pub(super) async fn exercise_academic_writing(
+        d: &mut crate::exercise::Driver<'_, Self>,
+    ) -> Result<()> {
+        use crate::review::academic::REQUEST;
+        let root = crate::exercise::sandbox()?.join("projects/sample");
+        let file = root.join("academic.tex");
+        let sample = r"The RNA results is preliminary for 12 samples \cite{doe}. They may offers insight into $x^2$.";
+        let original = format!("{sample}\nThe passage is clear.\n");
+        fs::write(&file, &original)?;
+        d.change(|s, w, cx| {
+            s.settings.model = "academic".into();
+            s.settings.use_responses = true;
+            s.settings.realtime = false;
+            s.refresh_project(w, cx);
+            s.open_tab("academic.tex".into(), w, cx);
+            s.new_chat(w, cx);
+            s.chat.permission_mode = crate::conversation::PermissionMode::FullAccess;
+            s.active_editor()
+                .unwrap()
+                .update(cx, |e, cx| e.set_selected_range(0..sample.len(), cx));
+            s.prepare_passage(REQUEST, Intent::Academic, w, cx);
+        })?;
+        d.until("Academic Writing draft", |s, _| !s.chat.animating())
+            .await?;
+        d.shot("academic-draft")?;
+        ensure!(
+            d.read(|s, _| !s.chat.busy()
+                && s.chat.request_permission()
+                    == crate::conversation::PermissionMode::AskForApproval)?,
+            "Academic suggestions require approval"
+        );
+        d.change(|s, w, cx| s.submit_chat(w, cx))?;
+        d.until("Prose proposal", |s, _| {
+            s.chat.approval.is_some() || !s.chat.busy()
+        })
+        .await?;
+        ensure!(
+            d.read(|s, _| s.chat.approval.is_some())? && fs::read_to_string(&file)? == original,
+            "Approval before source edit"
+        );
+        d.frame().await?;
+        let approve = d.read(|s, _| s.chat.layout.answer.get())?;
+        d.click(approve.x.into(), approve.y.into()).await?;
+        d.until("Reviewed prose", |s, _| !s.chat.busy()).await?;
+        ensure!(
+            d.read(|s, _| s.chat.error.is_empty()
+                && s.chat
+                    .review
+                    .for_file("academic.tex")
+                    .is_some_and(|f| f.hunks().len() == 2)
+                && s.chat
+                    .current
+                    .messages
+                    .last()
+                    .is_some_and(|m| m.text.contains("Meaning")))?,
+            "Two suggestions on one line with meaning notes"
+        );
+        d.change(|s, w, cx| {
+            s.prepare_merge(s.p(w), cx);
+            s.go_to_change(1, w, cx);
+        })?;
+        d.until("Select second sentence", |s, _| !s.chat.animating())
+            .await?;
+        ensure!(
+            d.read(|s, cx| s
+                .selected_text(cx)
+                .is_some_and(|(_, text)| text.trim().starts_with("They may offer")))?,
+            "Navigate to second sentence"
+        );
+        d.shot("academic-review")?;
+        for i in [0, 1, 2] {
+            let at = d.read(|s, _| s.chat.layout.prose_controls.get()[i])?;
+            d.click(at.x.into(), at.y.into()).await?;
+        }
+        let first_only = original.replace("results is", "results are");
+        ensure!(
+            fs::read_to_string(&file)? == first_only,
+            "Keep first, reject second"
+        );
+        d.change(|s, w, cx| {
+            s.new_chat(w, cx);
+            s.settings.model = "academic-clean".into();
+            let start = first_only.find("The passage").unwrap();
+            s.active_editor().unwrap().update(cx, |e, cx| {
+                e.set_selected_range(start..first_only.len() - 1, cx)
+            });
+            s.prepare_passage(REQUEST, Intent::Academic, w, cx);
+            s.submit_chat(w, cx);
+        })?;
+        d.until("No rewrite needed", |s, _| !s.chat.busy()).await?;
+        ensure!(
+            d.read(|s, _| s.chat.review.is_empty()
+                && s.chat.error.is_empty()
+                && s.chat
+                    .current
+                    .messages
+                    .last()
+                    .is_some_and(|m| m.text.contains("No change needed")))?
+                && fs::read_to_string(&file)? == first_only,
+            "Leave already clear prose alone"
+        );
+        eprintln!(
+            "✓ Academic style, same-line decisions, formula and citation integrity, no forced edit"
         );
         Ok(())
     }

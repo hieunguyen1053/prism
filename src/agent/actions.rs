@@ -252,7 +252,7 @@ impl Worker {
                 "{rel} was deleted since it was read. Check the file before recreating it."
             );
         }
-        let (tool, after, detail) = change.apply(before.as_deref())?;
+        let (mut tool, after, detail) = change.apply(before.as_deref())?;
         ensure!(
             !after.contains('\0') && after.len() as u64 <= MAX_TEXT,
             "Invalid text or over 4 MB"
@@ -274,6 +274,9 @@ impl Worker {
                 before.as_deref().context("Selected file removed")?,
                 &after,
             )?;
+            if selection.academic() {
+                tool = crate::review::academic::NAME;
+            }
         }
         let proposal = Proposal {
             path: rel.into(),

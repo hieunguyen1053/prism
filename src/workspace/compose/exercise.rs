@@ -185,6 +185,7 @@ impl Workspace {
         Self::exercise_questions(d).await?;
         Self::exercise_decline(d).await?;
         Self::exercise_latex_feedback(d).await?;
+        Self::exercise_academic_writing(d).await?;
         eprintln!("✓ Stop, approval previews, file changes and expandable tool results");
         Ok(())
     }

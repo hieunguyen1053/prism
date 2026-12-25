@@ -114,6 +114,31 @@ class Handler(BaseHTTPRequestHandler):
                 assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
+        if model in ("academic", "academic-clean"):
+            parts = next(m["content"] for m in items if m.get("role") == "user")
+            instruction = parts[-1]["text"]
+            assert "academic grammar" in instruction and "meaning" in instruction
+            assert all(tool.get("function", tool)["name"] not in ("Bash", "Write") for tool in data["tools"])
+            original = r"The RNA results is preliminary for 12 samples \cite{doe}. They may offers insight into $x^2$."
+            if model == "academic-clean":
+                assert "The passage is clear." in parts[0]["text"]
+                self.respond(responses(text="The passage is clear. No change needed."), "text/event-stream")
+                return
+            assert original in parts[0]["text"]
+            revised = original.replace(" is ", " are ").replace("offers", "offer")
+            if count == 0:
+                call = ("Read", {"file_path":"academic.tex"})
+            elif count == 1:
+                assert original in results[-1]
+                call = ("Edit", {"file_path":"academic.tex", "old_string":original, "new_string":revised})
+            else:
+                assert "Updated academic.tex" in results[-1]
+                call = None
+            body = responses(text="Style · Fix subject agreement and the verb after may. Meaning · No claim changed.", call=call)
+            for key in [b"call_1", b"fc_1", b"resp_a", b"msg_1"]:
+                body = body.replace(key, key + str(count).encode())
+            self.respond(body, "text/event-stream")
+            return
         if model in ("table-image", "equation-image"):
             assert count == 0
             parts = items[-1]["content"]

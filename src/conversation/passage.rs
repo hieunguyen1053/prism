@@ -9,6 +9,7 @@ use std::ops::Range;
 pub enum Intent {
     Revise,
     Explain,
+    Academic,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +42,10 @@ impl Passage {
             intent,
         });
         Ok(pin)
+    }
+
+    pub fn academic(&self) -> bool {
+        self.intent == Intent::Academic
     }
 
     pub fn permission(&self, mode: PermissionMode) -> PermissionMode {
@@ -79,6 +84,15 @@ impl Passage {
                 .is_some(),
             "Keep every character outside the selection unchanged."
         );
+        if self.academic() {
+            ensure!(
+                crate::review::academic::preserves_terms(
+                    &before[self.range.clone()],
+                    &after[prefix.len()..after.len() - suffix.len()]
+                ),
+                "Keep terminology, numbers, units and qualifications intact. Discuss changes in meaning separately."
+            );
+        }
         ensure!(
             crate::latex::preserves_markup(&before, &after),
             "Preserve LaTeX commands, citations, labels, comments and mathematics verbatim."
@@ -111,6 +125,35 @@ mod tests {
                 .passage
                 .is_none()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn academic_edit_rejects_changes_to_evidence() -> Result<()> {
+        let text = r"The RNA samples may shows a 12 mg shift in $e^2$ \cite{study}.";
+        let p = Passage::pin(
+            "@a.tex".into(),
+            "a.tex",
+            text,
+            0..text.len(),
+            Intent::Academic,
+        )?
+        .passage
+        .unwrap();
+        p.check("a.tex", text, &text.replace("shows", "show"))?;
+        for (old, new) in [
+            ("RNA", "DNA"),
+            ("may ", ""),
+            ("12", "11"),
+            ("mg", "kg"),
+            ("e^2", "e^3"),
+            ("study", "other"),
+        ] {
+            assert!(
+                p.check("a.tex", text, &text.replace(old, new)).is_err(),
+                "{old}"
+            );
+        }
         Ok(())
     }
 
