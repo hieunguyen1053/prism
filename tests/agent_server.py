@@ -114,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
                 assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
-        if model == "table-image":
+        if model in ("table-image", "equation-image"):
             assert count == 0
             parts = items[-1]["content"]
             image, = [p for p in parts if p["type"] in ("input_image", "image_url")]
@@ -122,12 +122,17 @@ class Handler(BaseHTTPRequestHandler):
             if not is_responses:
                 url = url["url"]
             assert base64.b64decode(url.split(",")[1]).startswith(b"\x89PNG")
-            assert "LaTeX table" in parts[-1]["text"]
+            prompt = parts[-1]["text"]
+            if model == "table-image":
+                assert "LaTeX table" in prompt
+                code = r"\begin{tabular}{ll} Group & N \\ A & 42 \end{tabular}"
+            else:
+                assert "alignment" in prompt and "uncertain symbols" in prompt
+                code = r"\begin{aligned} f &= a + b \\ g &= c - d \end{aligned}" + "\n% uncertain d"
             for tool in data.get("tools", []):
                 assert tool.get("function", tool)["name"] == "request_user_input"
             output = responses if is_responses else chat_completions
-            self.respond(output(text=r"\begin{tabular}{ll} Group & N \\ A & 42 \end{tabular}"),
-                         "text/event-stream")
+            self.respond(output(text=code), "text/event-stream")
             return
         if model == "plan":
             assert is_responses and data["tools"][0]["type"] == "namespace"
