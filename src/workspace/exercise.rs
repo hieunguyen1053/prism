@@ -79,6 +79,7 @@ impl Workspace {
         Self::exercise_symbols(d).await?;
         d.click(100., 73.).await?;
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
+        Self::exercise_doi(d).await?;
         Self::exercise_citations(d).await?;
         d.click(42., 72.).await?;
         Self::exercise_table(d).await?;

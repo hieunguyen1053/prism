@@ -1,5 +1,6 @@
 //! Local bibliography records. Keep the original BibTeX bytes for import,
 //! including escaped characters, nested braces and unrecognized fields.
+pub mod doi;
 use crate::{
     project::{self, Entry, Kind},
     storage::Store,
@@ -226,6 +227,9 @@ pub fn validate_import(bibs: &Files, chosen: &str, entry: &Record, preview: &Fil
         bibs.contains_key(chosen) || (bibs.is_empty() && chosen == "references.bib"),
         "Unknown bibliography."
     );
+    if entry.origin == doi::SOURCE {
+        return doi::Existing::new(catalog(bibs, &[])).check(entry);
+    }
     ensure!(
         !catalog(bibs, &[]).iter().any(|e| e.key == entry.key),
         "Citation key {} already exists.",

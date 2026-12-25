@@ -1,3 +1,4 @@
+mod doi;
 use super::*;
 use crate::bibliography::{self as bib, Files, Record};
 use gpui_component::input::Rope;
@@ -10,6 +11,7 @@ struct Target {
 }
 
 pub(in crate::workspace) struct Picker {
+    doi: doi::Import,
     field: Entity<InputState>,
     target: Option<Target>,
     files: Files,
@@ -37,6 +39,7 @@ impl Picker {
         })
         .detach();
         Self {
+            doi: doi::Import::new(w, cx),
             field,
             target: None,
             files: Default::default(),
@@ -53,6 +56,7 @@ impl Picker {
         self.scroll.set_offset(point(px(0.), px(0.)));
     }
     pub fn clear(&mut self) {
+        self.doi.clear();
         self.load = None;
         self.target = None;
         self.entries.clear();
@@ -285,6 +289,15 @@ impl Workspace {
                     "Find a reference"
                 }))
                 .child(spacer())
+                .when(picker.import.is_none(), |s| {
+                    s.child(
+                        button("import-doi")
+                            .h(px(26.))
+                            .text_color(p.focus)
+                            .child("Import DOI…")
+                            .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
+                    )
+                })
                 .child(
                     icon_btn("cancel-citation", "x", p)
                         .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
