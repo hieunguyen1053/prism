@@ -1,4 +1,5 @@
 //! Project Git only. Never discover an ancestor repo or open app snapshots.
+pub mod changes;
 pub mod comments;
 #[cfg(any(test, feature = "visual-tests"))]
 pub(crate) mod fixture;
