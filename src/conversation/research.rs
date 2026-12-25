@@ -11,6 +11,7 @@ use std::path::Path;
 
 #[cfg(any(test, feature = "visual-tests"))]
 pub mod fixtures;
+pub mod journal;
 pub mod reviewer;
 pub mod verification;
 
@@ -19,12 +20,14 @@ pub enum Builtin {
     Literature,
     Verification,
     Reviewer,
+    Journal,
 }
 
 pub const ACTIONS: &[Builtin] = &[
     Builtin::Literature,
     Builtin::Verification,
     Builtin::Reviewer,
+    Builtin::Journal,
 ];
 
 impl Builtin {
@@ -32,6 +35,7 @@ impl Builtin {
         match self {
             Self::Literature => "Literature Review",
             Self::Verification => "Citation Verification",
+            Self::Journal => "Journal Formatting",
             Self::Reviewer => "AI Reviewer",
         }
     }
@@ -40,12 +44,16 @@ impl Builtin {
         match self {
             Self::Literature => include_str!("research/literature.md"),
             Self::Verification => include_str!("research/verification.md"),
+            Self::Journal => include_str!("research/journal.md"),
             Self::Reviewer => include_str!("research/reviewer.md"),
         }
     }
 
     pub fn prompt(self) -> &'static str {
         match self {
+            Self::Journal => {
+                "Adapt this manuscript to the attached journal guidelines. Preserve scientific content. Propose one preamble edit for review and check compilation after approval."
+            }
             Self::Reviewer => {
                 "Review the selected manuscript. Prioritize concerns about the argument, methods, evidence and limitations. Identify missing material and anchor each suggested improvement to a section, location or excerpt. Leave the manuscript unchanged."
             }
@@ -74,15 +82,26 @@ impl Builtin {
         }
     }
 
-    pub fn permission(self, _current: PermissionMode) -> PermissionMode {
+    pub fn permission(self, current: PermissionMode) -> PermissionMode {
+        if self == Self::Journal && current != PermissionMode::ReadOnly {
+            return PermissionMode::AskForApproval;
+        }
         PermissionMode::ReadOnly
     }
 
     pub fn tools(self) -> Vec<String> {
+        if self == Self::Journal {
+            return ["Read", "Edit", "request_user_input"]
+                .map(String::from)
+                .to_vec();
+        }
         ["Read", "request_user_input"].map(String::from).to_vec()
     }
 
     pub fn validate(self, pins: &[Attachment], prompt: &str) -> Result<()> {
+        if self == Self::Journal {
+            return journal::validate(pins);
+        }
         if self == Self::Reviewer {
             ensure!(
                 pins.iter().any(|p| p.source()
@@ -185,6 +204,9 @@ fn matches_record(record: &bibliography::Record, file: &str) -> bool {
 }
 
 pub fn manifest(root: &Path, message: &Message) -> Result<Value> {
+    if message.builtin() == Some(Builtin::Journal) {
+        return journal::scope(message);
+    }
     if message.builtin() == Some(Builtin::Reviewer) {
         return Ok(reviewer::scope(message));
     }

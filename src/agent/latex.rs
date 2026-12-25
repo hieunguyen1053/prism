@@ -39,7 +39,8 @@ impl Hook {
     }
 
     pub fn after_edits(&mut self, worker: &Worker, output: &mut Output) -> Result<()> {
-        if !worker.turn.settings.realtime {
+        let manuscript = worker.turn.journal();
+        if !worker.turn.settings.realtime && manuscript.is_none() {
             output.parts.push(Part::Text(
                 "Automatic compilation is off. The edit has not been verified.".into(),
             ));
@@ -53,7 +54,7 @@ impl Hook {
         }
         worker.send(Event::Activity(vec!["LaTeX check".into()]))?;
         let (tx, rx) = mpsc::channel();
-        worker.send(Event::AfterEdits(tx))?;
+        worker.send(Event::AfterEdits(tx, manuscript.map(str::to_owned)))?;
         let checked = worker.reply(rx)?.and_then(|report| {
             // Tectonic can report a syntax error even if another editor
             // replaced the source while the compiler was running.
@@ -67,7 +68,9 @@ impl Hook {
         });
         let status = match checked {
             Ok(report) => {
-                let mut details = report.details(tools::permits(&worker.turn.allowed, "Read"));
+                // A scoped check may encounter diagnostics from unselected chapters.
+                let mut details = report
+                    .details(manuscript.is_none() && tools::permits(&worker.turn.allowed, "Read"));
                 if let Some(reason) = self.record(&report) {
                     details["repair_status"] = json!(reason);
                 }

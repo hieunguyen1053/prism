@@ -201,6 +201,15 @@ impl Worker {
 
     fn propose(&self, change: Change<'_>) -> Result<String> {
         let rel = change.path();
+        if let Some(user) = self.turn.selected_material() {
+            ensure!(
+                self.turn.journal() == Some(rel)
+                    && matches!(change, Change::Edit(_))
+                    && self.turn.permission_mode == PermissionMode::AskForApproval,
+                "Only a reviewed manuscript edit is available."
+            );
+            crate::conversation::research::journal::validate(&user.context)?;
+        }
         writable(rel)?;
         ensure!(
             Kind::from_name(rel).is_some_and(Kind::is_text),
@@ -283,6 +292,14 @@ impl Worker {
             if selection.academic() {
                 tool = crate::review::academic::NAME;
             }
+        }
+        if let Some(user) = self.turn.selected_material() {
+            crate::conversation::research::journal::check(
+                &user.context,
+                rel,
+                before.as_deref().context("Missing manuscript")?,
+                &after,
+            )?;
         }
         let proposal = Proposal {
             path: rel.into(),

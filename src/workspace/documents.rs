@@ -656,6 +656,30 @@ impl Workspace {
         }
     }
 
+    /// A journal migration requests a normal check even when live preview is
+    /// disabled. Never format again after the author approved exact bytes.
+    pub(super) fn check_manuscript(
+        &mut self,
+        target: &str,
+        reply: crate::agent::LatexReply,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let active = self
+            .active_tab()
+            .map(|t| t.rel.as_str())
+            .unwrap_or_default();
+        ensure!(
+            project::tex_root(&self.root, &self.files, active).as_deref() == Some(target),
+            "Return to {target} to verify compilation."
+        );
+        ensure!(
+            !self.tabs.iter().any(|t| t.dirty),
+            "Unsaved changes. Save before recompiling {target}."
+        );
+        self.begin_build(true, Some(reply), w, cx)
+    }
+
     pub(super) fn after_agent_edits(
         &mut self,
         reply: crate::agent::LatexReply,
@@ -678,7 +702,9 @@ impl Workspace {
     ) -> Result<()> {
         self.build.scheduled = None;
         if self.settings.auto_format && manual {
-            self.format(w, cx)
+            if reply.is_none() {
+                self.format(w, cx)
+            }
         }
         self.save_all(cx)?;
         let active = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");

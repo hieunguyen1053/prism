@@ -136,6 +136,14 @@ impl Workspace {
             }
         }
         let research = self.chat.builtin();
+        if research == Some(conversation::research::Builtin::Journal)
+            && let Err(e) = self.validate_journal()
+        {
+            self.chat.error = e.to_string();
+            self.expand_chat(w, cx);
+            cx.notify();
+            return;
+        }
         let local_answer = conversation::research::verification::gap(&self.chat.pins);
         if local_answer.is_none()
             && (self.settings.current_model().is_empty()
@@ -251,6 +259,7 @@ impl Workspace {
                 pin.passage = None;
                 pin.transcription = None;
                 pin.builtin = None;
+                pin.journal = None;
                 pin.project_file = None;
                 pin.instruction = None;
             }
@@ -330,7 +339,12 @@ impl Workspace {
                 self.chat.approval = Some(approval);
                 self.expand_chat(w, cx);
             }
-            Event::AfterEdits(reply) => self.after_agent_edits(reply, w, cx),
+            Event::AfterEdits(reply, None) => self.after_agent_edits(reply, w, cx),
+            Event::AfterEdits(reply, Some(target)) => {
+                if let Err(err) = self.check_manuscript(&target, reply.clone(), w, cx) {
+                    let _ = reply.send(Err(err));
+                }
+            }
             Event::Change(edit, preview, reply) => {
                 let conflict = self.tabs.iter().any(|t| t.rel == edit.path && t.dirty);
                 let result = if conflict {
