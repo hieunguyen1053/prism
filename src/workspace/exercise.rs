@@ -87,6 +87,7 @@ impl Workspace {
         Self::exercise_doi(d).await?;
         Self::exercise_citations(d).await?;
         d.click(42., 72.).await?;
+        Self::exercise_visual(d).await?;
         Self::exercise_equation(d).await?;
         Self::exercise_figure(d).await?;
         Self::exercise_table(d).await?;

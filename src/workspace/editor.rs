@@ -483,6 +483,20 @@ impl Workspace {
                     .is_some_and(|t| t.kind == Kind::Tex && t.editor.is_some()),
                 |bar| {
                     bar.child(
+                        button("toggle-visual")
+                            .h(px(30.))
+                            .text_size(px(12.))
+                            .border_1()
+                            .border_color(p.border)
+                            .child(if self.visual.is_some() {
+                                "Source"
+                            } else {
+                                "Visual"
+                            })
+                            .tooltip("Switch between LaTeX source and visual editing")
+                            .on_click(cx.listener(|s, _, w, cx| s.toggle_visual(w, cx))),
+                    )
+                    .child(
                         icon_btn("insert", "plus", p)
                             .tooltip("Insert LaTeX")
                             .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
@@ -668,6 +682,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         self.prepare_merge(p, cx);
+        self.prepare_visual(w, cx);
         let active = self.active_tab();
         let review = self.tools.compare.is_none()
             && active
@@ -723,7 +738,18 @@ impl Workspace {
                             ),
                     )
             } else if let Some(e) = t.editor.clone() {
-                self.text_view(e, p, cx)
+                let source = self.text_view(e.clone(), p, cx);
+                if let Some(v) = &self.visual {
+                    col().relative().size_full().child(source).child(v.render(
+                        e,
+                        &t.syntax.text,
+                        self.chat.dock_height(),
+                        p,
+                        cx,
+                    ))
+                } else {
+                    source
+                }
             } else if t.kind == Kind::Image {
                 self.image_view(p, w, cx)
             } else {

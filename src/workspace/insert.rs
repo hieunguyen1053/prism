@@ -4,6 +4,7 @@ use gpui_component::{Disableable as _, input::Rope};
 mod equation;
 mod figure;
 mod table;
+pub(super) mod visual;
 
 pub(super) struct Insert {
     editor: EntityId,
@@ -15,6 +16,7 @@ pub(super) struct Insert {
 enum Draft {
     Equation(equation::Equation),
     Figure(figure::Figure),
+    Prose(visual::Prose),
     Table(table::Grid),
 }
 
@@ -171,7 +173,12 @@ impl Workspace {
         let end = range.start + source.len();
         self.finish_insert(cx);
         self.dismiss(w, cx);
+        // Start the group before selecting the replacement, so undo returns
+        // to the original caret even when the visual block spans several lines.
+        let editor = self.active_editor().unwrap();
+        editor.update(cx, |ed, _| ed.begin_undo_group());
         self.replace(range, source, Some(end..end), w, cx);
+        editor.update(cx, |ed, _| ed.end_undo_group());
     }
 
     pub(super) fn insert_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -185,6 +192,7 @@ impl Workspace {
             return div();
         };
         let (heading, submit, content, source) = match &state.draft {
+            Draft::Prose(prose) => ("Edit text", "Update", prose.render(p), Ok(prose.source(cx))),
             Draft::Equation(eq) => (
                 if eq.editing {
                     "Edit equation"
