@@ -92,6 +92,7 @@ enum Dialog {
     Label(String),
     Restore(String),
     Citations,
+    Doi,
     RenameChat(usize),
     RenameSymbol,
     DeleteChat(usize),
@@ -433,7 +434,7 @@ impl Workspace {
         cx.notify()
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.dialog == Some(Dialog::Citations) {
+        if matches!(self.dialog, Some(Dialog::Citations | Dialog::Doi)) {
             self.citations.clear();
         }
         if self.dialog == Some(Dialog::RenameSymbol) {
@@ -528,6 +529,7 @@ impl Workspace {
                 self.move_search(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
                 self.dismiss(w, cx)
+            } else if self.dialog == Some(Dialog::Doi) && self.doi_key(key, w, cx) {
             } else if self.dialog == Some(Dialog::Citations) && self.citation_key(key, w, cx) {
             } else {
                 return;

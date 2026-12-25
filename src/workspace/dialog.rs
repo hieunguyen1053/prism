@@ -347,6 +347,9 @@ impl Workspace {
                 ),
             );
         }
+        if dialog == &Dialog::Doi {
+            return self.doi_card(card, p, cx);
+        }
         if dialog == &Dialog::Citations {
             return self.citation_card(card, p, cx);
         }
@@ -865,6 +868,16 @@ impl Workspace {
                     menu = menu.child(
                         menu_item("citation", "search", "Find reference…", p)
                             .on_click(cx.listener(|s, _, w, cx| s.open_citations(w, cx))),
+                    );
+                }
+                if self
+                    .active_tab()
+                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Bib))
+                {
+                    count += 1;
+                    menu = menu.child(
+                        menu_item("doi", "book-open", "Import from DOI…", p)
+                            .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
                     );
                 }
             }
