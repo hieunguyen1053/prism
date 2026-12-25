@@ -16,6 +16,7 @@ pub(super) struct Tab {
     pub inline: Option<Preview>,
     pub document: Option<std::rc::Rc<std::cell::OnceCell<SharedString>>>,
     pub image_zoom: f32,
+    pub diagnostic_marks: Option<gpui_component::input::TextDecorationCollection>,
     pub crop: Option<pdf::Region>,
     pub image_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     pub image_size: Option<(f32, f32)>,
@@ -52,6 +53,7 @@ impl Tab {
 }
 impl Workspace {
     pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
+        self.schedule_check(cx);
         match project::scan(&self.root) {
             Ok(files) => self.files = files,
             Err(e) => self.error(e, cx),
@@ -249,6 +251,7 @@ impl Workspace {
             colors,
             matches: None,
             image_size,
+            diagnostic_marks: None,
             image_bounds: Default::default(),
             crop_from: None,
             rel,
@@ -274,6 +277,7 @@ impl Workspace {
         self.reset_find(cx);
         self.active = Some(i);
         self.find.selection = None;
+        self.schedule_check(cx);
         self.find.hover = None;
         if self.chat.mode == ChatMode::Maximum {
             self.chat.mode = ChatMode::Minimal;
@@ -325,6 +329,7 @@ impl Workspace {
         if let Some(next) = self.active {
             self.switch_tab(next, w, cx)
         } else {
+            self.schedule_check(cx);
             self.focus.focus(w, cx);
             cx.notify()
         }
@@ -378,6 +383,9 @@ impl Workspace {
         if !t.dirty {
             let rel = t.rel.clone();
             let _ = self.store.set(&self.recovery_key(&rel), &());
+        }
+        if builds {
+            self.schedule_check(cx);
         }
         self.close_reference(cx);
         if self.find.visible {
@@ -536,6 +544,7 @@ impl Workspace {
         }
     }
     fn update_files(&mut self, entries: Vec<Entry>, w: &mut Window, cx: &mut Context<Self>) {
+        self.schedule_check(cx);
         let old = std::mem::replace(&mut self.files, entries);
         let mut rebuild = false;
         for i in 0..self.tabs.len() {

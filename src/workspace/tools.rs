@@ -1,10 +1,12 @@
 mod citations;
+mod live;
 
 use super::*;
 use chrono::{DateTime, Local};
 use similar::{ChangeTag, TextDiff};
 #[derive(Default)]
 pub(super) struct Tools {
+    live: live::Live,
     citations: citations::Status,
     versions: Vec<history::Snapshot>,
     loaded: usize,
@@ -494,6 +496,16 @@ impl Workspace {
                 });
             }
         }
+        for f in &self.tools.live.items {
+            let item = &f.problem;
+            list.push(compiler::Diagnostic {
+                file: Some(f.path.clone()),
+                line: Some(item.line),
+                severity: f.severity,
+                message: format!("{}:{}: {}", f.path, item.line, item.message),
+                context: "Code Check".into(),
+            });
+        }
         list
     }
     pub(super) fn fix_build(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -522,7 +534,7 @@ impl Workspace {
                     .border_b_1()
                     .border_color(p.border)
                     .child(
-                        label(format!("{} warnings and errors", issues.len()), 12., 16.)
+                        label(format!("{} findings", issues.len()), 12., 16.)
                             .text_color(p.nav)
                             .flex_1(),
                     )
@@ -547,10 +559,10 @@ impl Workspace {
         for (i, issue) in issues.into_iter().enumerate() {
             let msg = issue.message;
             let text = msg.clone();
-            let severity = if issue.severity == "warning" {
-                0xd97706
-            } else {
-                0xdc2626
+            let severity = match issue.severity {
+                "info" => 0x0284c7,
+                "warning" => 0xd97706,
+                _ => 0xdc2626,
             };
             let loc = issue
                 .file
@@ -569,7 +581,7 @@ impl Workspace {
                             .flex_1()
                             .gap(px(2.))
                             .child(label(text.clone(), 12., 16.).truncate())
-                            .child(label("latex", 11., 16.).text_color(p.muted)),
+                            .child(label(issue.severity, 11., 16.).text_color(p.muted)),
                     )
                     .tooltip(tip(text))
                     .child(

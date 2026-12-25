@@ -282,6 +282,11 @@ impl Syntax {
             }
             while !cur.goto_next_sibling() {
                 if !cur.goto_parent() {
+                    if !self.problems.is_empty() {
+                        let code = code_only(&self.text);
+                        self.problems
+                            .retain(|p| !span(&code, p.range.clone()).trim().is_empty());
+                    }
                     for (env, range, line) in envs {
                         self.problems.push(Problem {
                             range,
@@ -561,6 +566,24 @@ pub fn metrics(text: &str) -> [usize; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn incremental_environment_check_skips_non_code() {
+        let good = "% \\begin{fake}\n\\verb|\\end{x}|\n\\begin{verbatim}\n\\ref{r}\\end{oops}\n\\end{verbatim}\n";
+        let mut doc = Syntax::new(
+            Kind::Tex,
+            format!("{good}\\begin{{itemize}}\\item x\\end{{table}}"),
+        );
+        assert!(
+            doc.problems
+                .iter()
+                .any(|p| &doc.text[p.range.clone()] == r"\end{table}" && p.line == 6),
+            "{:?}",
+            doc.problems
+        );
+        doc.update(format!("{good}\\begin{{itemize}}\\item x\\end{{itemize}}"));
+        assert!(doc.problems.is_empty(), "{:?}", doc.problems);
+    }
+
     #[test]
     fn incremental_headings_and_math() {
         let s = r"\section{Mở đầu} $x+y$ \subsection{A} \[P\] % \section{Ignored}";
