@@ -1,5 +1,6 @@
 //! Track exactly the version an agent wrote. Keeping never rewrites a file.
 //! Undo is conditional on the current disk bytes matching that version.
+pub mod academic;
 use crate::project;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -73,6 +74,15 @@ impl Proposal {
     }
 
     pub fn hunks(&self) -> Vec<Hunk> {
+        let lines = self.line_hunks();
+        if self.academic() {
+            self.decisions(&lines)
+        } else {
+            lines
+        }
+    }
+
+    pub(crate) fn line_hunks(&self) -> Vec<Hunk> {
         let before = self.before.as_deref().unwrap_or_default();
         let diff = TextDiff::from_lines(before, &self.after);
         let mut hunks = vec![];

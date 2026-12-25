@@ -112,6 +112,8 @@ pub(super) struct ChatLayout {
     #[cfg(feature = "visual-tests")]
     pub frame: Cell<Bounds<Pixels>>,
     #[cfg(feature = "visual-tests")]
+    pub prose_controls: Cell<[Point<Pixels>; 3]>,
+    #[cfg(feature = "visual-tests")]
     pub equation: Cell<Point<Pixels>>,
     #[cfg(feature = "visual-tests")]
     pub table: Cell<Point<Pixels>>,
