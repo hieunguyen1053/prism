@@ -554,6 +554,13 @@ impl Workspace {
                     cx.stop_propagation();
                     w.prevent_default()
                 } else if event.button == MouseButton::Left {
+                    if (event.modifiers.platform || event.modifiers.control)
+                        && s.definition_click(event.position, w, cx)
+                    {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
                     s.find.pressed = true;
                     if s.find.selection.take().is_some() {
                         cx.notify()

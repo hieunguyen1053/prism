@@ -1,4 +1,5 @@
 //! Resolve static TeX references without executing document commands.
+pub mod definition;
 pub mod lookup;
 use crate::{
     bibliography::Files,
@@ -203,14 +204,17 @@ fn labels(path: &str, code: &str, out: &mut Vec<Label>) {
 }
 
 impl Project {
-    pub fn graph(&self) -> Graph {
-        let mut graph = Graph::default();
-        let Some(main) = project::tex_root_with(&self.root, &self.files, &self.active, |e| {
+    pub fn main_file(&self) -> Option<String> {
+        project::tex_root_with(&self.root, &self.files, &self.active, |e| {
             self.buffers.get(&e.rel).cloned().or_else(|| {
                 crate::reader::text_prefix(&project::project_path(&self.root, &e.rel).ok()?, 65536)
                     .ok()
             })
-        }) else {
+        })
+    }
+    pub fn graph(&self) -> Graph {
+        let mut graph = Graph::default();
+        let Some(main) = self.main_file() else {
             return graph;
         };
         let sources = Sources {

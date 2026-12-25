@@ -13,7 +13,7 @@ impl Workspace {
             buffers: self
                 .tabs
                 .iter()
-                .filter(|t| t.kind == Kind::Tex && !t.large)
+                .filter(|t| matches!(t.kind, Kind::Tex | Kind::Style) && !t.large)
                 .map(|t| (t.rel.clone(), t.syntax.text.clone()))
                 .collect(),
         }

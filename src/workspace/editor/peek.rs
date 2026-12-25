@@ -1,11 +1,14 @@
+mod definition;
 use super::*;
-use crate::references::lookup::{self, Key, Target};
+use crate::references::lookup::{self, Target};
 use gpui_component::input::InputHitArea;
 
 pub(super) struct Peek {
     point: Point<Pixels>,
     offset: usize,
-    key: Option<Key>,
+    key: Option<(String, Range<usize>)>,
+    selection: Option<usize>,
+    scroll: ScrollHandle,
     matches: Vec<Target>,
     error: Option<String>,
     math: Option<Arc<Image>>,
@@ -34,6 +37,14 @@ impl Workspace {
         _w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .find
+            .peek
+            .as_ref()
+            .is_some_and(|peek| peek.selection.is_some())
+        {
+            return;
+        }
         let point = event.position;
         let hit = self
             .active_tab()
@@ -63,7 +74,7 @@ impl Workspace {
         if let Some(old) = &self.find.peek
             && (old.offset == offset
                 || old.key.as_ref().is_some_and(|k| {
-                    k.range.contains(&offset)
+                    k.1.contains(&offset)
                         || (f32::from(point.x - old.point.x).abs() < 22.
                             && f32::from(point.y - old.point.y).abs() < 16.)
                 }))
@@ -111,7 +122,7 @@ impl Workspace {
                 if peek.offset != offset {
                     return;
                 }
-                peek.key = Some(key);
+                peek.key = Some((key.name, key.range));
                 match targets {
                     Ok(matches) => peek.matches = matches,
                     Err(e) => peek.error = Some(e.to_string()),
@@ -127,6 +138,8 @@ impl Workspace {
         self.find.peek = Some(Peek {
             point,
             offset,
+            selection: None,
+            scroll: ScrollHandle::new(),
             key: None,
             matches: vec![],
             error: None,
@@ -203,7 +216,7 @@ impl Workspace {
                     .gap(px(8.))
                     .child(icon("book-open", 15.).text_color(p.muted))
                     .child(
-                        label(key.name.clone(), 13., 19.)
+                        label(key.0.clone(), 13., 19.)
                             .font_family(MONO)
                             .text_color(p.focus)
                             .truncate(),
@@ -238,14 +251,16 @@ impl Workspace {
             }
             let mut list = col()
                 .id("reference-targets")
+                .track_scroll(&peek.scroll)
                 .max_h(px(156.))
                 .overflow_y_scroll()
                 .gap(px(3.));
             for (i, target) in peek.matches.iter().enumerate() {
                 let target = target.clone();
-                let name = key.name.clone();
+                let name = key.0.clone();
                 list = list.child(
                     col()
+                        .when(peek.selection == Some(i), |s| s.bg(p.active))
                         .id(("open-target", i))
                         .p(px(6.))
                         .gap(px(3.))
