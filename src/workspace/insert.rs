@@ -8,7 +8,6 @@ mod equation;
 mod figure;
 mod markdown;
 mod table;
-pub(super) mod visual;
 
 pub(super) struct Insert {
     editor: EntityId,
@@ -23,7 +22,6 @@ enum Draft {
     Equation(equation::Equation),
     Figure(figure::Figure),
     Note(markdown::Conversion),
-    Prose(visual::Prose),
     Table(table::Grid),
 }
 
@@ -157,8 +155,7 @@ impl Workspace {
         let end = range.start + source.len();
         self.finish_insert(cx);
         self.dismiss(w, cx);
-        // Start the group before selecting the replacement, so undo returns
-        // to the original caret even when the visual block spans several lines.
+        // Start the group before selecting the range so undo restores the original caret.
         let editor = self.active_editor().unwrap();
         editor.update(cx, |ed, _| ed.begin_undo_group());
         self.replace(range, source, Some(end..end), w, cx);
@@ -182,7 +179,6 @@ impl Workspace {
                 note.render(p, cx),
                 note.source(),
             ),
-            Draft::Prose(prose) => ("Edit text", "Update", prose.render(p), Ok(prose.source(cx))),
             Draft::Equation(eq) => (
                 if eq.editing {
                     "Edit equation"
