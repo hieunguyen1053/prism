@@ -52,7 +52,10 @@ impl Tab {
 impl Workspace {
     pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
         match project::scan(&self.root) {
-            Ok(files) => self.files = files,
+            Ok(files) => {
+                self.files = files;
+                self.index_commands(cx);
+            }
             Err(e) => self.error(e, cx),
         }
     }
@@ -194,13 +197,19 @@ impl Workspace {
                     syntax.update(text.clone());
                     let decorations = syntax.decorations(self.p(w).dark);
                     let wrap = !self.settings.nowrap;
+                    let view = cx.weak_entity();
                     let e = cx.new(|cx| {
-                        EditorState::new(w, cx)
+                        let mut editor = EditorState::new(w, cx)
                             .line_number(true)
                             .soft_wrap(wrap)
                             .scroll_beyond_last_line(Some(10))
                             .searchable(false)
-                            .default_value(text)
+                            .default_value(text);
+                        if matches!(kind, Kind::Tex | Kind::Style) {
+                            editor.lsp_mut().completion_provider =
+                                Some(std::rc::Rc::new(completion::Provider(view)));
+                        }
+                        editor
                     });
                     colors = Some(
                         e.update(cx, |s, cx| s.create_decorations_collection(decorations, cx)),
@@ -514,6 +523,9 @@ impl Workspace {
     }
     fn update_files(&mut self, entries: Vec<Entry>, w: &mut Window, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.files, entries);
+        if self.files != old {
+            self.index_commands(cx);
+        }
         let mut rebuild = false;
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];

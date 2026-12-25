@@ -28,6 +28,7 @@ gpui-kit-assets = "1.1"
 hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp","bmp","tiff"] }
 jsonwebtoken = { version = "10", features = ["rust_crypto"] }
+lsp-types = "0.97"
 mupdf = { version = "0.8", default-features = false, features = ["base14-fonts", "system-fonts", "brotli"] }
 notify = "=9.0.1"
 percent-encoding = "2"

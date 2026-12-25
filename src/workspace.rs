@@ -1,4 +1,5 @@
 mod assistant;
+mod completion;
 mod compose;
 mod dialog;
 mod documents;
@@ -112,6 +113,7 @@ pub struct Workspace {
     image_focus: FocusHandle,
     _shortcuts: Subscription,
     files: Vec<Entry>,
+    macros: completion::Catalog,
     _watcher: Option<notify::RecommendedWatcher>,
     tabs: Vec<Tab>,
     active: Option<usize>,
@@ -244,6 +246,7 @@ impl Workspace {
             settings,
             focus,
             files: vec![],
+            macros: Default::default(),
             _watcher: None,
             tabs: vec![],
             active: None,
