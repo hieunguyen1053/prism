@@ -70,6 +70,7 @@ impl Workspace {
         })?;
         d.frame().await?;
         Self::check_panel_inset(d)?;
+        Self::exercise_labels(d).await?;
         d.shot("workspace")?;
         d.click(100., 73.).await?;
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");

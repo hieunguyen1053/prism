@@ -72,6 +72,41 @@ fn span(text: &str, range: Range<usize>) -> &str {
     text.get(range).unwrap_or("")
 }
 
+/// Mask non-code without moving byte ranges or line breaks. Incomplete
+/// verbatim environments are common while typing, before a matching end exists.
+pub(crate) fn code_only(text: &str) -> String {
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"\\begin\s*\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}|\\verb\*?([^a-zA-Z\s])|\\.|%[^\r\n]*"
+    ).unwrap()
+    });
+    let mut bytes = text.as_bytes().to_vec();
+    let mut at = 0;
+    while let Some(found) = TOKEN.captures_at(text, at) {
+        let token = found.get(0).unwrap();
+        at = token.end();
+        if let Some(env) = found.get(1) {
+            let end = format!(r"\end{{{}}}", env.as_str());
+            at = text[at..]
+                .find(&end)
+                .map_or(text.len(), |i| at + i + end.len());
+        } else if let Some(delimiter) = found.get(2) {
+            let line = text[at..].split('\n').next().unwrap();
+            at += line
+                .find(delimiter.as_str())
+                .map_or(line.len(), |i| i + delimiter.as_str().len());
+        } else if !token.as_str().starts_with('%') {
+            continue;
+        }
+        for b in &mut bytes[token.start()..at] {
+            if *b != b'\n' && *b != b'\r' {
+                *b = b' ';
+            }
+        }
+    }
+    String::from_utf8(bytes).expect("only complete UTF-8 ranges masked")
+}
+
 static TEX_TOKEN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\(?:[A-Za-z@]+\*?|.)|%[^\n]*|\${1,2}").unwrap());
 static BIB_TOKEN: LazyLock<Regex> = LazyLock::new(|| {

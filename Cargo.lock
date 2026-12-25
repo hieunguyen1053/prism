@@ -5832,6 +5832,7 @@ dependencies = [
  "jsonwebtoken",
  "keyring",
  "libc",
+ "lsp-types",
  "mupdf",
  "notify",
  "objc2-app-kit 0.3.2",

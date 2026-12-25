@@ -12,6 +12,7 @@ mod pdf;
 mod picker;
 mod project;
 mod reader;
+mod references;
 mod review;
 mod runtime;
 mod storage;
