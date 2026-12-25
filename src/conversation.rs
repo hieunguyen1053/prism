@@ -73,6 +73,10 @@ pub struct Attachment {
     pub text: String,
     pub image: Option<String>,
     #[serde(skip)]
+    pub resolved: Option<Vec<String>>,
+    #[serde(skip)]
+    pub evidence: bool,
+    #[serde(skip)]
     pub builtin: Option<research::Builtin>,
     #[serde(skip)]
     pub project_file: Option<String>,

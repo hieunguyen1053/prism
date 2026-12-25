@@ -135,9 +135,12 @@ impl Workspace {
                 allowed = cmd.allowed.clone();
             }
         }
-        if self.settings.current_model().is_empty()
-            || self.settings.provider == Provider::ChatGPT
-                && self.settings.chatgpt_account.is_none()
+        let research = self.chat.builtin();
+        let local_answer = conversation::research::verification::gap(&self.chat.pins);
+        if local_answer.is_none()
+            && (self.settings.current_model().is_empty()
+                || self.settings.provider == Provider::ChatGPT
+                    && self.settings.chatgpt_account.is_none())
         {
             self.chat.error="Connect ChatGPT or choose an API model in Settings → Integrations to send this message.".into();
             self.expand_chat(w, cx);
@@ -152,8 +155,8 @@ impl Workspace {
             return;
         }
         let permission_mode = self.chat.request_permission();
-        if let Some(skill) = self.chat.builtin() {
-            if let Err(error) = skill.validate(&self.chat.pins) {
+        if let Some(skill) = research {
+            if let Err(error) = skill.validate(&self.chat.pins, &prompt) {
                 self.chat.error = error.to_string();
                 cx.notify();
                 return;
@@ -189,7 +192,9 @@ impl Workspace {
             .map(String::from)
             .to_vec();
         }
-        if let Err(e) = self.save_all(cx) {
+        if research.is_none()
+            && let Err(e) = self.save_all(cx)
+        {
             self.error(e, cx);
             return;
         }
@@ -208,10 +213,19 @@ impl Workspace {
         self.chat.error.clear();
         self.chat.show_conversation();
         self.chat.follow_latest();
+        if let Some(reply) = local_answer {
+            self.chat
+                .current
+                .messages
+                .push(Message::new(Role::Assistant, reply));
+            self.save_chat(cx);
+            cx.notify();
+            return;
+        }
         self.save_chat(cx);
         // A turn submitted just after typing should see the same diagnostics
         // as the preview. Flush only an already scheduled automatic build.
-        if self.build.scheduled.is_some() && self.settings.realtime {
+        if research.is_none() && self.build.scheduled.is_some() && self.settings.realtime {
             self.compile(false, w, cx);
         }
         let pending = self.build.job.as_ref().map(|_| {

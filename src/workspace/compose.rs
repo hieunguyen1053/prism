@@ -141,6 +141,7 @@ pub(super) struct Chat {
     image: Option<transcribe::PreviewImage>,
     pub pending_pins: usize,
     pin_generation: u64,
+    resolution_id: u64,
     pub commands: Vec<Slash>,
     pub skills: Vec<conversation::Skill>,
     pub extra_dirs: Vec<PathBuf>,
@@ -198,6 +199,7 @@ impl Chat {
             image: None,
             pending_pins: 0,
             pin_generation: 0,
+            resolution_id: 0,
             commands: conversation::commands(root, dirs::home_dir()),
             skills: conversation::skills(root, dirs::home_dir()),
             extra_dirs: vec![],
@@ -530,6 +532,9 @@ impl Workspace {
         }
         let removed = self.chat.pins.remove(i);
         self.chat.removed_image(i);
+        if removed.builtin.is_some() {
+            self.clear_evidence(w, cx);
+        }
         if let Some(prefix) = removed.instruction
             && let Some(rest) = self.chat.draft(cx).strip_prefix(&prefix)
         {

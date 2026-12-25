@@ -38,12 +38,105 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.menu = None;
+        if task == Builtin::Verification {
+            if !self.can_prepare(w, cx) {
+                return;
+            }
+            let mut prompt = task.prompt().to_owned();
+            if let Some((label, excerpt)) = self.selected_text(cx) {
+                prompt.push_str(&format!("\n\n{label}\n{excerpt}"));
+            }
+            self.dismiss_selection(w, cx);
+            self.prepare_chat(task.pin(), &prompt, w, cx);
+            self.resolve_claim(w, cx);
+            return;
+        }
         let prompt = if self.chat.draft(cx).trim().is_empty() {
             task.prompt()
         } else {
             "Synthesize the selected studies around my research question."
         };
         self.prepare_chat(task.pin(), prompt, w, cx);
+    }
+
+    pub(super) fn clear_evidence(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        for i in (0..self.chat.pins.len()).rev() {
+            if self.chat.pins[i].evidence {
+                self.remove_pin(i, w, cx);
+            }
+        }
+    }
+
+    fn resolve_claim(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        use crate::conversation::research::verification;
+        self.chat.resolution_id = self.chat.resolution_id.wrapping_add(1);
+        let id = self.chat.resolution_id;
+        let keys = verification::keys(&self.chat.draft(cx));
+        self.clear_evidence(w, cx);
+        let Some(task) = self
+            .chat
+            .pins
+            .iter_mut()
+            .find(|p| p.builtin == Some(Builtin::Verification))
+        else {
+            return;
+        };
+        self.chat.error.clear();
+        task.resolved = Some(keys.clone());
+        if keys.is_empty() {
+            cx.notify();
+            return;
+        }
+        let existing = self
+            .chat
+            .pins
+            .iter()
+            .filter_map(|p| p.project_file.clone())
+            .collect();
+        let files = self.files.clone();
+        let buffers = self.bib_buffers();
+        let root = self.root.clone();
+        let generation = self.chat.pin_generation;
+        self.chat.pending_pins += 1;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let wanted = keys.clone();
+            let result = cx
+                .background_spawn(async move {
+                    verification::resolve(&root, &files, buffers, &wanted, &existing)
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if generation != s.chat.pin_generation {
+                    return;
+                }
+                s.chat.pending_pins -= 1;
+                cx.notify();
+                let Some(task) = s
+                    .chat
+                    .pins
+                    .iter_mut()
+                    .find(|p| p.builtin == Some(Builtin::Verification))
+                else {
+                    return;
+                };
+                if id != s.chat.resolution_id || task.resolved.as_ref() != Some(&keys) {
+                    return;
+                }
+                match result {
+                    Ok(pins) => {
+                        for pin in pins {
+                            s.add_pin(pin, cx)
+                        }
+                    }
+                    Err(e) => {
+                        task.resolved = None;
+                        s.chat.error = format!("Could not resolve citations. {e}");
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn sources_bar(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
@@ -57,7 +150,7 @@ impl Workspace {
         let invalid = self.chat.pins.iter().filter(|p| p.unavailable).count();
         let mut status = format!("{} · {count}", task.title());
         if invalid > 0 {
-            status.push_str(&format!(" · {invalid} unreadable"));
+            status.push_str(&format!(" · {invalid} unavailable"));
         }
 
         Some(
@@ -73,6 +166,17 @@ impl Workspace {
                         .flex_1()
                         .text_color(p.secondary),
                 )
+                .when(task == Builtin::Verification, |r| {
+                    r.child(
+                        button("resolve-citations")
+                            .px(px(8.))
+                            .h(px(26.))
+                            .bg(p.hover)
+                            .child(label("Resolve", 12., 16.))
+                            .tooltip("Update materials for the cited keys in this draft")
+                            .on_click(cx.listener(|s, _, w, cx| s.resolve_claim(w, cx))),
+                    )
+                })
                 .child(
                     button("add-sources")
                         .px(px(8.))
@@ -196,6 +300,92 @@ impl Workspace {
         eprintln!(
             "✓ Two selected studies, independent bibliography keys, PDF page labels and unreadable source"
         );
+        Ok(())
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Workspace {
+    pub(in crate::workspace) async fn exercise_verification(
+        d: &mut crate::exercise::Driver<'_, Self>,
+    ) -> Result<()> {
+        let root = crate::exercise::sandbox()?.join("projects/sample");
+        let file = root.join("claims.tex");
+        let claim = r"Feedback improved recall by 12 points \cite{trial}.";
+        fs::write(&file, claim)?;
+        d.change(|s, w, cx| {
+            s.settings.model = "verification".into();
+            s.new_chat(w, cx);
+            s.refresh_project(w, cx);
+            s.open_tab("claims.tex".into(), w, cx);
+            s.active_editor()
+                .unwrap()
+                .update(cx, |e, cx| e.set_selected_range(0..claim.len(), cx));
+            s.prepare_research(Builtin::Verification, w, cx);
+        })?;
+        d.until("Resolve the selected claim", |s, _| {
+            s.chat.pending_pins == 0 && !s.chat.animating()
+        })
+        .await?;
+        ensure!(
+            d.read(|s, cx| s.chat.pins.len() == 2
+                && s.chat.draft(cx).contains(claim)
+                && s.chat.pins[1].label == "trial · alfa.pdf"
+                && !s.chat.busy())?,
+            "Claim and traceable source"
+        );
+        d.shot("verify-source")?;
+        d.change(|s, w, cx| s.submit_chat(w, cx))?;
+        d.until("Supported claim", |s, _| !s.chat.busy()).await?;
+        ensure!(
+            d.read(|s, _| s
+                .chat
+                .current
+                .messages
+                .last()
+                .is_some_and(|m| m.text.contains("Supported") && m.text.contains("p. 1")))?,
+            "Expected a traceable verdict"
+        );
+        d.change(|s, w, cx| {
+            s.new_chat(w, cx);
+            s.prepare_research(Builtin::Verification, w, cx);
+        })?;
+        d.until("Refresh evidence", |s, _| s.chat.pending_pins == 0)
+            .await?;
+        d.change(|s, w, cx| {
+            let draft = s.chat.draft(cx).replace("trial", "unrelated");
+            s.chat.set(draft, w, cx);
+            s.submit_chat(w, cx)
+        })?;
+        ensure!(
+            d.read(|s, _| s.chat.error.contains("Resolve") && !s.chat.busy())?,
+            "Block outdated sources"
+        );
+        d.change(|s, w, cx| s.resolve_claim(w, cx))?;
+        d.until("Bibliography only", |s, _| s.chat.pending_pins == 0)
+            .await?;
+        ensure!(
+            d.read(|s, _| s.chat.pins.len() == 2
+                && s.chat.pins[1].label == "unrelated · Metadata only")?,
+            "Update the source list"
+        );
+        d.change(|s, w, cx| {
+            s.settings.model.clear();
+            s.submit_chat(w, cx);
+        })?;
+        d.frame().await?;
+        ensure!(
+            d.read(|s, _| !s.chat.busy()
+                && s.chat
+                    .current
+                    .messages
+                    .last()
+                    .is_some_and(|m| m.text.contains("Unverifiable") && !m.text.contains("p. 1")))?
+                && fs::read_to_string(file)? == claim,
+            "Handle missing evidence offline"
+        );
+        d.shot("verify-gap")?;
+        eprintln!("✓ Selected claim → matched paper → stale citation guard → offline metadata gap");
         Ok(())
     }
 }
