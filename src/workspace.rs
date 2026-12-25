@@ -522,6 +522,7 @@ impl Workspace {
             } else {
                 return;
             }
+        } else if self.definition_key(key, w, cx) {
         } else if self.chat_key(e, w, cx) {
         } else if cmd
             && m.alt
