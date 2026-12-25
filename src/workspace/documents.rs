@@ -3,6 +3,8 @@ use super::*;
 mod exercise;
 mod references;
 
+pub(super) mod spelling;
+
 pub(super) struct Tab {
     pub rel: String,
     pub kind: Kind,
@@ -20,6 +22,7 @@ pub(super) struct Tab {
     pub image_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     pub image_size: Option<(f32, f32)>,
     pub crop_from: Option<pictures::CropDrag>,
+    spelling: Option<gpui_component::input::TextDecorationCollection>,
     pub saved: String,
     pub merge: Option<merge::Merge>,
     crlf: bool,
@@ -53,7 +56,10 @@ impl Tab {
 impl Workspace {
     pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
         match project::scan(&self.root) {
-            Ok(files) => self.files = files,
+            Ok(files) => {
+                self.files = files;
+                self.index_commands(cx);
+            }
             Err(e) => self.error(e, cx),
         }
         self.update_outline(cx);
@@ -196,13 +202,19 @@ impl Workspace {
                     syntax.update(text.clone());
                     let decorations = syntax.decorations(self.p(w).dark);
                     let wrap = !self.settings.nowrap;
+                    let view = cx.weak_entity();
                     let e = cx.new(|cx| {
-                        EditorState::new(w, cx)
+                        let mut editor = EditorState::new(w, cx)
                             .line_number(true)
                             .soft_wrap(wrap)
                             .scroll_beyond_last_line(Some(10))
                             .searchable(false)
-                            .default_value(text)
+                            .default_value(text);
+                        if matches!(kind, Kind::Tex | Kind::Style) {
+                            editor.lsp_mut().completion_provider =
+                                Some(std::rc::Rc::new(completion::Provider(view)));
+                        }
+                        editor
                     });
                     colors = Some(
                         e.update(cx, |s, cx| s.create_decorations_collection(decorations, cx)),
@@ -260,6 +272,7 @@ impl Workspace {
             inline,
             document,
             syntax,
+            spelling: None,
             saved: raw,
             crlf,
             image_zoom: 1.,
@@ -272,6 +285,7 @@ impl Workspace {
         }
         self.update_outline(cx);
         self.reset_find(cx);
+        self.stops = None;
         self.active = Some(i);
         self.find.selection = None;
         self.find.hover = None;
@@ -296,6 +310,7 @@ impl Workspace {
                 self.start_preview(w, cx)
             }
         }
+        self.schedule_spelling(cx);
         cx.notify()
     }
     pub(super) fn close_tab(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -350,6 +365,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let dark = self.p(w).dark;
+        let active = self.active_editor().as_ref() == Some(editor);
         let Some(t) = self
             .tabs
             .iter_mut()
@@ -366,6 +382,14 @@ impl Workspace {
         } else {
             t.saved != text
         };
+        if active
+            && self
+                .stops
+                .as_mut()
+                .is_some_and(|stops| !stops.track(&t.syntax.text, &text))
+        {
+            self.stops = None;
+        }
         t.syntax.update(text);
         let dec = t.syntax.decorations(dark);
         if let Some(colors) = &t.colors {
@@ -382,6 +406,9 @@ impl Workspace {
         self.close_reference(cx);
         if self.find.visible {
             self.mark_matches(cx);
+        }
+        if self.active_editor().as_ref() == Some(editor) {
+            self.schedule_spelling(cx);
         }
         self.delayed_save(cx);
         if self.panel == Panel::Info {
@@ -537,6 +564,9 @@ impl Workspace {
     }
     fn update_files(&mut self, entries: Vec<Entry>, w: &mut Window, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.files, entries);
+        if self.files != old {
+            self.index_commands(cx);
+        }
         let mut rebuild = false;
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
@@ -605,6 +635,7 @@ impl Workspace {
                 pdf.clear(w, cx);
             }
             if self.active == Some(i) {
+                self.stops = None;
                 self.find.selection = None;
                 self.find.hover = None;
                 if self.find.visible {
@@ -626,6 +657,7 @@ impl Workspace {
         {
             self.compile(false, w, cx);
         }
+        self.schedule_spelling(cx);
         cx.notify()
     }
     pub(super) fn start_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {

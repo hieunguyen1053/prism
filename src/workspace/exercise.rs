@@ -54,6 +54,8 @@ impl Workspace {
         );
         ensure!(root.join("main.synctex.gz").is_file(), "Missing SyncTeX");
         d.frame().await?;
+        Self::exercise_snippets(d, &skeleton).await?;
+        Self::exercise_completions(d, &skeleton).await?;
         d.change(|s, w, cx| s.replace(0..skeleton.len(), original.into(), Some(0..0), w, cx))?;
         Self::exercise_commands(d).await?;
         d.until("recompile full paper", |s, _| s.build.job.is_none())
@@ -63,6 +65,7 @@ impl Workspace {
             "Full example PDF"
         );
         d.frame().await?;
+        Self::exercise_spelling(d).await?;
         d.change(|s, w, cx| {
             s.settings.theme = "Light".into();
             s.p(w).apply(w, cx);

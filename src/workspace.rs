@@ -1,5 +1,6 @@
 mod actions;
 mod assistant;
+mod completion;
 mod compose;
 mod dialog;
 mod documents;
@@ -16,6 +17,7 @@ mod project_search;
 mod selection;
 pub(crate) mod settings;
 mod sidebar;
+mod snippets;
 mod tools;
 
 mod insert;
@@ -76,6 +78,7 @@ enum Popup {
     Model,
     Effort,
     Permission,
+    Spelling(gpui_component::input::Misspelling),
     Editor,
     Chat(usize),
     History,
@@ -128,6 +131,7 @@ pub struct Workspace {
     insert: Option<insert::Insert>,
     _shortcuts: Subscription,
     files: Vec<Entry>,
+    macros: completion::Catalog,
     _watcher: Option<notify::RecommendedWatcher>,
     tabs: Vec<Tab>,
     active: Option<usize>,
@@ -149,6 +153,7 @@ pub struct Workspace {
     entry: Entity<InputState>,
     search: Entity<InputState>,
     search_index: usize,
+    stops: Option<snippets::Stops>,
     find: Find,
     selection_input: Entity<InputState>,
     chat: Chat,
@@ -161,6 +166,7 @@ pub struct Workspace {
     editing: editing::Editing,
     editor_width: f32,
     quitting: bool,
+    spell: documents::spelling::State,
     save_seq: u64,
 }
 fn input(placeholder: &str, w: &mut Window, cx: &mut App) -> Entity<InputState> {
@@ -275,6 +281,7 @@ impl Workspace {
             settings,
             focus,
             files: vec![],
+            macros: Default::default(),
             _watcher: None,
             tabs: vec![],
             active: None,
@@ -295,6 +302,7 @@ impl Workspace {
             entry,
             search,
             search_index: 0,
+            stops: None,
             find: Find::new(w, cx),
             selection_input,
             symbols: symbols::Symbols::new(w, cx),
@@ -306,6 +314,7 @@ impl Workspace {
             editing: Default::default(),
             editor_width: split_width(pane_space(1400., 280.), 0.595),
             quitting: false,
+            spell: Default::default(),
             save_seq: 0,
         };
         #[cfg(feature = "visual-tests")]
@@ -522,7 +531,8 @@ impl Workspace {
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         let cmd = m.platform || m.control;
-        if key == "escape" {
+        if self.snippet_key(e, w, cx) {
+        } else if key == "escape" {
             if self.menu.take().is_some() {
             } else if self.dialog == Some(Dialog::Symbols) {
                 self.cancel_symbols(w, cx)

@@ -804,6 +804,29 @@ impl Workspace {
                     );
                 }
             }
+            Popup::Spelling(word) => {
+                count = word.guesses.len().max(1) + 1;
+                width = 224.;
+                if word.guesses.is_empty() {
+                    menu = menu.child(
+                        label("No suggestions", 13., 32.)
+                            .px(px(10.))
+                            .text_color(p.muted),
+                    );
+                }
+                for (i, guess) in word.guesses.iter().enumerate() {
+                    let item = word.clone();
+                    let guess = guess.clone();
+                    menu = menu.child(menu_item(("spelling", i), "", guess.clone(), p).on_click(
+                        cx.listener(move |s, _, w, cx| s.correct_word(&item, &guess, w, cx)),
+                    ));
+                }
+                let at = *at;
+                menu = menu.child(
+                    menu_item("editor-actions", "", "Editing actions…", p)
+                        .on_click(cx.listener(move |s, _, _, cx| s.menu(Popup::Editor, at, cx))),
+                );
+            }
             Popup::Editor => {
                 let math = self
                     .active_tab()

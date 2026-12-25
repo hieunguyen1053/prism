@@ -15,6 +15,7 @@ mod reader;
 mod references;
 mod review;
 mod runtime;
+mod spelling;
 mod storage;
 mod synctex;
 mod table;
