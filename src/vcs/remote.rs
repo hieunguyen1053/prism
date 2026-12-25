@@ -20,7 +20,11 @@ pub struct Remote {
 
 fn endpoint(raw: &str) -> Result<String> {
     ensure!(
-        !raw.is_empty() && !raw.starts_with('-') && !raw.chars().any(char::is_control),
+        !raw.is_empty()
+            && raw.len() <= 2048
+            && !raw.starts_with('-')
+            && !raw.chars().any(char::is_control)
+            && !super::privacy::credential(raw.as_bytes()),
         "Invalid Git remote"
     );
     if let Some((host, path)) = raw.strip_prefix("git@").and_then(|s| s.split_once(':')) {
@@ -103,6 +107,7 @@ impl Remote {
                 && name
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                && !super::privacy::credential(name.as_bytes())
                 && name != "."
                 && name != "..",
             "Invalid remote name."
@@ -115,6 +120,10 @@ impl Remote {
             .transpose()?
             .unwrap_or_else(|| fetch.clone());
         Ok(Self { name, fetch, push })
+    }
+
+    pub fn same_endpoint(&self) -> bool {
+        self.fetch == self.push
     }
 
     pub fn destination(&self, publish: bool) -> String {
@@ -141,6 +150,8 @@ impl Remote {
                 "fetch",
                 "--quiet",
                 "--no-tags",
+                "--no-prune",
+                "--no-prune-tags",
                 "--no-write-fetch-head",
                 "--no-recurse-submodules",
                 "--no-auto-maintenance",
@@ -190,6 +201,19 @@ impl Remote {
         let mut cmd = Command::new("git");
         cmd.current_dir(root)
             .env_remove("GIT_DIR")
+            .env_remove("GIT_COMMON_DIR")
+            .env_remove("GIT_NAMESPACE")
+            .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+            .env_remove("GIT_EXEC_PATH")
+            .env_remove("GIT_TRACE")
+            .env_remove("GIT_TRACE_CURL")
+            .env_remove("GIT_CURL_VERBOSE")
+            .env_remove("GIT_SSL_NO_VERIFY")
+            .env_remove("GIT_SSH")
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("GH_TOKEN")
+            .env_remove("GITHUB_TOKEN")
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE")
             .env_remove("GIT_ASKPASS")
@@ -213,6 +237,8 @@ impl Remote {
                 "--no-pager",
                 "-c",
                 &format!("core.hooksPath={}", hooks.path().display()),
+                "-c",
+                "core.fsmonitor=false",
                 "-c",
                 "credential.helper=",
                 "-c",
@@ -241,7 +267,7 @@ impl Remote {
             let mut bytes = Vec::new();
             let _ = pipe.by_ref().take(16 * 1024).read_to_end(&mut bytes);
             let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-            String::from_utf8_lossy(&bytes).to_lowercase()
+            String::from_utf8_lossy(&bytes).into_owned()
         });
         let start = Instant::now();
         let status = loop {
@@ -259,37 +285,46 @@ impl Remote {
         if status.success() {
             return Ok(());
         }
-        if [
-            "authentication",
-            "permission denied",
-            "username",
-            "could not read password",
-            "access denied",
-            "403",
-            "401",
+        Err(transport_error(&message, publish))
+    }
+}
+
+pub(super) fn transport_error(message: &str, publish: bool) -> anyhow::Error {
+    let message = message.to_ascii_lowercase();
+    if [
+        "authentication",
+        "permission denied",
+        "username",
+        "could not read password",
+        "access denied",
+        "403",
+        "401",
+    ]
+    .iter()
+    .any(|s| message.contains(s))
+    {
+        return anyhow::anyhow!(
+            "Git authentication failed. Check your OS credential manager or SSH agent and repository permissions."
+        );
+    }
+    if message.contains("couldn't find remote ref") {
+        return anyhow::anyhow!("The requested branch has not been published on this remote.");
+    }
+    if publish
+        && [
+            "rejected",
+            "fetch first",
+            "non-fast-forward",
+            "failed to push",
         ]
         .iter()
         .any(|s| message.contains(s))
-        {
-            bail!(
-                "Git authentication failed. Check your OS credential manager or SSH agent and repository permissions."
-            );
-        }
-        if message.contains("couldn't find remote ref") {
-            bail!("The requested branch has not been published on this remote.")
-        }
-        if publish
-            && [
-                "rejected",
-                "fetch first",
-                "non-fast-forward",
-                "failed to push",
-            ]
-            .iter()
-            .any(|s| message.contains(s))
-        {
-            bail!("Push rejected. Fetch current changes and review the branch before retrying.");
-        }
-        bail!("Git could not reach the remote. Check the connection, repository and credentials.");
+    {
+        return anyhow::anyhow!(
+            "Push rejected. Fetch current changes and review the branch before retrying."
+        );
     }
+    anyhow::anyhow!(
+        "Git could not reach the remote. Check the connection, repository and credentials."
+    )
 }

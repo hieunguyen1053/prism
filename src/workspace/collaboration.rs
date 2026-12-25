@@ -3,6 +3,7 @@ mod changes;
 mod discussions;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod sync;
 use super::*;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -10,10 +11,12 @@ enum Page {
     #[default]
     Comments,
     Changes,
+    Sync,
 }
 
 pub(super) struct State {
     page: Page,
+    sync: sync::BranchSync,
     changes: changes::Changes,
     discussions: discussions::Discussions,
     busy: bool,
@@ -25,6 +28,7 @@ impl State {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         Self {
             page: Page::Comments,
+            sync: Default::default(),
             changes: changes::Changes::new(w, cx),
             discussions: discussions::Discussions::new(w, cx),
             busy: false,
@@ -39,6 +43,7 @@ impl State {
     }
     fn finish(&mut self, result: Result<&str>) {
         self.busy = false;
+        self.error.clear();
         self.status.clear();
         match result {
             Ok(note) => self.status = note.into(),
@@ -59,7 +64,7 @@ impl Workspace {
             self.chat.mode = ChatMode::Minimal;
         }
         self.show_panel(Panel::Git, cx);
-        if start {
+        if start && !self.collaboration.busy {
             self.collaboration.page = Page::Comments;
             self.refresh_discussions(true, w, cx);
         } else {
@@ -73,9 +78,11 @@ impl Workspace {
         }
         self.collaboration.page = page;
         self.collaboration.discussions.confirm = false;
+        self.collaboration.sync.confirm = None;
         match page {
             Page::Comments => self.refresh_discussions(false, w, cx),
             Page::Changes => self.refresh_changes(None, w, cx),
+            Page::Sync => self.sync_work(None, w, cx),
         }
     }
 
@@ -121,6 +128,7 @@ impl Workspace {
         for (i, (page, name)) in [
             (Page::Comments, "Comments"),
             (Page::Changes, "Track changes"),
+            (Page::Sync, "Sync"),
         ]
         .into_iter()
         .enumerate()
@@ -162,6 +170,7 @@ impl Workspace {
         panel.child(match state.page {
             Page::Comments => self.discussions_panel(p, cx),
             Page::Changes => self.changes_panel(p, cx),
+            Page::Sync => self.sync_panel(p, cx),
         })
     }
 }

@@ -78,6 +78,16 @@ Go to **Git → Track changes** and compare saved files with a branch, tag, comm
 
 **Accept** remembers this exact change locally. **Reject** restores only the selected lines from the baseline. Rejecting an added file requires a separate confirmation to move it to Trash. Refresh after an external edit or a change to HEAD or the index. Neither action stages files or creates commits. Review covers visible UTF-8 manuscript sources up to 4 MiB per file and 64 MiB per comparison.
 
+### Sync with Git or GitHub
+
+Open **Git → Sync** to inspect the current branch, local files and the last fetched commit. Prism uses your configured upstream or the current branch name on the default remote. **Fetch** checks for updates without changing your manuscript. Select a file under **Incoming** or **Outgoing** to preview committed text.
+
+- **Pull…** asks before fast-forwarding the current branch. Save the editor, finish pending reviews and commit or set aside tracked changes first. If the branch advances during confirmation, review the new commits. Resolve divergent branches and conflicts with Git.
+- **Push…** asks before publishing the displayed branch and its committed history. Create commits in Git. Your working files, staged edits and discussions are separate. Use **Comments** to exchange discussion history explicitly.
+- Use a configured HTTPS or SSH remote with Git on your PATH. For HTTPS, sign in through Git Credential Manager on Windows, the Keychain helper on macOS or the libsecret helper on Linux. For SSH, configure your agent and verify the host in Git first. Absolute local remotes work offline.
+
+Prism keeps Versions in `.prism/history.git`. Keep `.prism/` and credentials out of Git. Publication checks reachable history for private paths and common credential patterns, including files removed in later commits. Always review the outgoing history yourself. Use Git directly for a custom pre-push hook, separate push destination, shallow repository, symbolic links, submodules or unsupported files.
+
 ### Folding LaTeX source
 
 Click a fold control in the gutter or use **Cmd+Option+[** on macOS and **Ctrl+Alt+[** on Windows and Linux to collapse the current section, environment, or preamble. Use the same modifiers with **]** to expand it. Navigating to a hidden match opens its enclosing folds.

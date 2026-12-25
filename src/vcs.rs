@@ -3,7 +3,9 @@ pub mod changes;
 pub mod comments;
 #[cfg(any(test, feature = "visual-tests"))]
 pub(crate) mod fixture;
+mod privacy;
 mod remote;
+pub mod sync;
 use anyhow::{Context, Result, ensure};
 use git2::{Repository, RepositoryOpenFlags};
 use std::path::Path;
