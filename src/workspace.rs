@@ -8,6 +8,7 @@ mod exercise;
 mod merge;
 mod pictures;
 mod preview;
+mod project_search;
 mod selection;
 pub(crate) mod settings;
 mod sidebar;
@@ -78,6 +79,7 @@ enum Dialog {
     New(String, bool),
     Rename(String),
     Delete(String),
+    ProjectSearch,
     Search,
     Debug,
     Label(String),
@@ -124,6 +126,7 @@ pub struct Workspace {
     outline: bool,
     outline_height: f32,
     resize: Option<Resize>,
+    project_search: project_search::Search,
     menu: Option<(Popup, Point<Pixels>)>,
     dialog: Option<Dialog>,
     entry: Entity<InputState>,
@@ -255,6 +258,7 @@ impl Workspace {
             outline: true,
             outline_height: 0.,
             resize: None,
+            project_search: project_search::Search::new(w, cx),
             menu: None,
             dialog: None,
             entry,
@@ -413,13 +417,23 @@ impl Workspace {
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.project_search.stop();
         self.dialog = None;
         self.focus.focus(w, cx);
         cx.notify()
     }
     fn modal(&mut self, d: Dialog, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.project_search.stop();
         match &d {
+            Dialog::ProjectSearch => {
+                self.query_project(cx);
+                let input = &self.project_search.input;
+                input.update(cx, |field, cx| {
+                    field.focus(w, cx);
+                    field.set_selected_range(0..field.value().len(), cx);
+                });
+            }
             Dialog::Search => {
                 self.search_index = 0;
                 set_input(&self.search, "", w, cx);
@@ -470,7 +484,10 @@ impl Workspace {
                 return;
             }
         } else if self.dialog.is_some() {
-            if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
+            if self.dialog == Some(Dialog::ProjectSearch) && matches!(key, "up" | "down") {
+                self.project_search
+                    .move_by(if key == "up" { -1 } else { 1 });
+            } else if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
                 self.move_search(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
                 self.dismiss(w, cx)
@@ -500,6 +517,7 @@ impl Workspace {
                 "c" if self
                     .focused_pdf(w)
                     .is_some_and(|inline| self.pdf_copy(inline, cx)) => {}
+                "f" if m.shift => self.modal(Dialog::ProjectSearch, w, cx),
                 "f" if self.chat.mode != ChatMode::Maximum => self.search_editor(w, cx),
                 "p" | "k" => self.modal(Dialog::Search, w, cx),
                 "b" if in_editor => self.wrap(0, w, cx),

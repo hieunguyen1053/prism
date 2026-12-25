@@ -90,6 +90,7 @@ impl Workspace {
             d.read(|s, _| s.active_tab().is_some_and(|t| t.rel == "main.tex"))?,
             "Open main.tex via quick search"
         );
+        Self::exercise_project_search(d).await?;
         fs::create_dir(root.join("sources"))?;
         d.change(|s, _, cx| {
             s.load_files(cx);
