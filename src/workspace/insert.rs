@@ -1,6 +1,7 @@
 use super::dialog::menu_item;
 use super::*;
 use gpui_component::{Disableable as _, input::Rope};
+mod equation;
 mod figure;
 mod table;
 
@@ -12,6 +13,7 @@ pub(super) struct Insert {
 }
 
 enum Draft {
+    Equation(equation::Equation),
     Figure(figure::Figure),
     Table(table::Grid),
 }
@@ -34,7 +36,8 @@ fn edit_field(
 fn source_preview(source: &Result<String>, p: Palette) -> impl IntoElement {
     col()
         .id("insert-source")
-        .h(px(130.))
+        .min_h(px(42.))
+        .max_h(px(130.))
         .flex_shrink_0()
         .bg(p.code)
         .rounded(px(10.))
@@ -70,7 +73,29 @@ impl Workspace {
             menu_item("new-figure", "image", "Figure…", p)
                 .on_click(cx.listener(|s, _, w, cx| s.new_figure(w, cx))),
         );
-        (menu, 3, 220.)
+        if self.math_target(cx).is_some() {
+            let menu = menu.child(
+                menu_item("edit-equation", "sigma", "Edit Equation…", p)
+                    .on_click(cx.listener(|s, _, w, cx| s.open_equation(false, w, cx))),
+            );
+            (menu, 4, 220.)
+        } else {
+            let menu = menu
+                .child(
+                    menu_item("inline-equation", "sigma", "Inline Equation…", p)
+                        .on_click(cx.listener(|s, _, w, cx| s.open_equation(false, w, cx))),
+                )
+                .child(
+                    menu_item(
+                        "display-equation",
+                        "square-function",
+                        "Display Equation…",
+                        p,
+                    )
+                    .on_click(cx.listener(|s, _, w, cx| s.open_equation(true, w, cx))),
+                );
+            (menu, 5, 220.)
+        }
     }
 
     fn start_insert(&mut self, draft: Draft, cx: &mut Context<Self>) {
@@ -96,6 +121,9 @@ impl Workspace {
         let Some(mut state) = self.insert.take() else {
             return false;
         };
+        if let Draft::Equation(equation) = &mut state.draft {
+            equation.release(cx);
+        }
         if let Draft::Figure(figure) = &mut state.draft {
             figure.release(cx);
         }
@@ -113,6 +141,11 @@ impl Workspace {
                 "The document changed. Reopen the preview at the intended position.",
                 cx,
             );
+            return;
+        }
+        if let Draft::Equation(eq) = &state.draft
+            && !eq.ready(&source, cx)
+        {
             return;
         }
         let range = state.range.clone();
@@ -140,6 +173,16 @@ impl Workspace {
             return div();
         };
         let (heading, submit, content, source) = match &state.draft {
+            Draft::Equation(eq) => (
+                if eq.editing {
+                    "Edit equation"
+                } else {
+                    "Insert equation"
+                },
+                if eq.editing { "Update" } else { "Insert" },
+                eq.render(p),
+                Ok(eq.source(cx)),
+            ),
             Draft::Figure(figure) => (
                 "Insert figure",
                 "Insert",
@@ -154,6 +197,8 @@ impl Workspace {
             ),
         };
         let preview = source_preview(&source, p);
+        let invalid = source.is_err()
+            || matches!(&state.draft, Draft::Equation(eq) if !eq.ready(source.as_deref().unwrap_or_default(),cx));
         overlay().child(
             card.w(px(652.))
                 .max_h(relative(0.94))
@@ -183,7 +228,7 @@ impl Workspace {
                                 .child(submit)
                                 .bg(p.btn)
                                 .text_color(p.btn_text)
-                                .disabled(source.is_err())
+                                .disabled(invalid)
                                 .on_click(cx.listener(move |s, _, w, cx| {
                                     if let Ok(source) = &source {
                                         s.apply_insert(source.clone(), w, cx);
