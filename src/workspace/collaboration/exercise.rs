@@ -118,6 +118,7 @@ impl Workspace {
             "✓ Local comment, reply, resolve, reopen, relocated Unicode selection and reattachment"
         );
         Self::exercise_changes(d).await?;
+        Self::exercise_sync(d).await?;
         Ok(())
     }
 
@@ -219,6 +220,223 @@ impl Workspace {
         ensure!(git2::Repository::open(&root)?.head()?.target() == Some(head));
         eprintln!(
             "✓ Git review across two files, individual accept/reject, saved decisions and concurrent edit"
+        );
+        Ok(())
+    }
+}
+
+impl Workspace {
+    async fn exercise_sync(d: &mut Driver<'_, Self>) -> Result<()> {
+        use git2::Repository;
+        async fn control(d: &mut Driver<'_, Workspace>, slot: usize) -> Result<()> {
+            d.frame().await?;
+            let point = d
+                .read(|s, _| s.collaboration.sync.controls.borrow().get(slot).copied())?
+                .context("Missing Git action")?;
+            d.click(point.x.into(), point.y.into()).await
+        }
+        async fn counts(
+            d: &mut Driver<'_, Workspace>,
+            incoming: usize,
+            outgoing: usize,
+        ) -> Result<()> {
+            d.until(
+                &format!("Git comparison {incoming} incoming · {outgoing} outgoing"),
+                |s, _| {
+                    !s.collaboration.busy
+                        && s.collaboration.sync.snapshot.as_ref().is_some_and(|a| {
+                            a.comparison.as_ref().is_ok_and(|c| {
+                                c.target.name() == "origin/manuscript"
+                                    && (c.incoming.count, c.outgoing.count) == (incoming, outgoing)
+                            })
+                        })
+                },
+            )
+            .await
+        }
+        let home = sandbox()?;
+        let root = home.join("projects/sample");
+        let peer = home.join("peer");
+        let bare = home.join("shared.git");
+        let repo = Repository::open(&root)?;
+        let start = fixture::commit(&root, &["chapter.tex", "references.bib"])?;
+        repo.branch("manuscript", &repo.find_commit(start)?, false)?;
+        repo.set_head("refs/heads/manuscript")?;
+        let remote = Repository::init_bare(&bare)?;
+        remote.set_head("refs/heads/manuscript")?;
+        let url = bare.to_str().context("Test remote path")?;
+        let spec = "refs/heads/manuscript:refs/heads/manuscript";
+        repo.remote("origin", url)?.push(&[spec], None)?;
+        let other = Repository::clone(url, &peer)?;
+        let file = root.join("chapter.tex");
+        let sent = "Pilot results\nKeep this sentence.\nRevised finding.\nEnd of chapter.\n";
+        fs::write(peer.join("chapter.tex"), sent)?;
+        let incoming = fixture::commit(&peer, &["chapter.tex"])?;
+        other.find_remote("origin")?.push(&[spec], None)?;
+        d.change(|s, w, cx| {
+            s.refresh_project(w, cx);
+            s.open_tab("chapter.tex".into(), w, cx);
+            s.switch_git(Page::Sync, w, cx);
+        })?;
+        counts(d, 0, 0).await?;
+        control(d, 0).await?;
+        counts(d, 1, 0).await?;
+        let point = d
+            .read(|s, _| s.collaboration.sync.files.borrow().first().copied())?
+            .context("Missing incoming file")?;
+        d.click(point.x.into(), point.y.into()).await?;
+        d.until("Preview incoming text", |s, _| {
+            !s.collaboration.busy
+                && s.collaboration
+                    .sync
+                    .preview
+                    .as_ref()
+                    .is_some_and(|(_, _, p, _)| {
+                        p.path == "chapter.tex" && p.additions == 1 && p.deletions == 1
+                    })
+        })
+        .await?;
+        d.shot("git-sync-incoming")?;
+        d.until("Idle editor", |s, _| s.build.job.is_none()).await?;
+        control(d, 1).await?;
+        d.until("Confirm pull destination", |s, _| {
+            s.collaboration
+                .sync
+                .confirm
+                .as_ref()
+                .is_some_and(|(_, t)| t.fetched == Some(incoming) && t.branch == "manuscript")
+        })
+        .await?;
+        d.shot("git-pull")?;
+        ensure!(repo.head()?.target() == Some(start));
+        control(d, 0).await?;
+        ensure!(repo.head()?.target() == Some(start));
+        control(d, 1).await?;
+        let pending_index = fs::read(repo.path().join("index"))?;
+        d.change(|s, w, cx| {
+            s.settings.realtime = false;
+            s.active_editor().unwrap().update(cx, |e, cx| {
+                e.set_selected_range(0..0, cx);
+                e.focus(w, cx);
+            })
+        })?;
+        d.type_text("draft ").await?;
+        control(d, 1).await?;
+        ensure!(
+            d.read(|s, _| s.collaboration.error.contains("editor")
+                && s.active_tab()
+                    .is_some_and(|t| t.dirty && t.syntax.text.starts_with("draft ")))?,
+            "Pull must preserve newly typed work"
+        );
+        ensure!(
+            repo.head()?.target() == Some(start)
+                && fs::read(repo.path().join("index"))? == pending_index
+        );
+        d.shot("git-unsaved")?;
+        d.change(|s, w, cx| {
+            s.active_editor()
+                .unwrap()
+                .update(cx, |e, cx| e.focus(w, cx))
+        })?;
+        d.key("cmd-z").await?;
+        d.until("Undo test edit", |s, _| {
+            s.active_tab().is_some_and(|t| !t.dirty)
+        })
+        .await?;
+        control(d, 1).await?;
+        control(d, 1).await?;
+        counts(d, 0, 0).await?;
+        ensure!(repo.head()?.target() == Some(incoming) && fs::read_to_string(&file)? == sent);
+        ensure!(d.read(|s, _| {
+            s.tabs
+                .iter()
+                .any(|tab| tab.rel == "chapter.tex" && tab.syntax.text == sent)
+        })?);
+        d.change(|s, w, cx| s.switch_git(Page::Comments, w, cx))?;
+        d.until("Discussion after pull", |s, _| {
+            !s.collaboration.busy
+                && s.collaboration
+                    .discussions
+                    .board
+                    .as_ref()
+                    .is_some_and(|board| {
+                        board.threads.len() == 1 && board.revision == incoming.to_string()
+                    })
+        })
+        .await?;
+        d.change(|s, w, cx| s.switch_git(Page::Changes, w, cx))?;
+        d.until("Review after pull", |s, _| {
+            !s.collaboration.busy
+                && s.collaboration.changes.review.as_ref().is_some_and(|r| {
+                    r.accepted == 1 && r.changes.iter().any(|c| c.path() == "chapter.tex")
+                })
+        })
+        .await?;
+        let reply = sent.replace("Revised finding.", "Revised finding with evidence.");
+        fs::write(&file, &reply)?;
+        let local = fixture::commit(&root, &["chapter.tex"])?;
+        d.change(|s, w, cx| {
+            s.refresh_project(w, cx);
+            s.switch_git(Page::Sync, w, cx);
+        })?;
+        counts(d, 0, 1).await?;
+        control(d, 2).await?;
+        d.until("Confirm push destination", |s, _| {
+            s.collaboration
+                .sync
+                .confirm
+                .as_ref()
+                .is_some_and(|(_, t)| t.local == local && t.name() == "origin/manuscript")
+        })
+        .await?;
+        d.shot("git-push")?;
+        ensure!(remote.head()?.target() == Some(incoming));
+        control(d, 0).await?;
+        ensure!(remote.head()?.target() == Some(incoming));
+        control(d, 2).await?;
+        control(d, 1).await?;
+        counts(d, 0, 0).await?;
+        ensure!(remote.head()?.target() == Some(local));
+        ensure!(remote.find_reference("refs/heads/prism-comments").is_err());
+        ensure!(remote.find_reference("refs/heads/main").is_err());
+        d.shot("git-in-sync")?;
+        let offline = home.join("offline");
+        fs::create_dir(&offline)?;
+        repo.remote_set_url("origin", offline.to_str().unwrap())?;
+        fs::write(root.join("references.bib"), "% Staged edit\n")?;
+        let mut index = repo.index()?;
+        index.add_path(Path::new("references.bib"))?;
+        index.write()?;
+        let staged = fs::read(repo.path().join("index"))?;
+        d.change(|s, w, cx| {
+            s.switch_git(Page::Sync, w, cx);
+            s.active_editor().unwrap().update(cx, |e, cx| {
+                e.set_selected_range(0..0, cx);
+                e.focus(w, cx);
+            });
+        })?;
+        counts(d, 0, 0).await?;
+        d.type_text("keep ").await?;
+        // Keep the test buffer dirty even on a slow development machine.
+        d.change(|s, _, _| s.save_seq += 1)?;
+        control(d, 0).await?;
+        d.until("Unreachable remote", |s, _| {
+            !s.collaboration.busy && s.collaboration.error.contains("reach")
+        })
+        .await?;
+        ensure!(d.read(|s, _| {
+            s.active_tab()
+                .is_some_and(|t| t.dirty && t.syntax.text.starts_with("keep "))
+        })?);
+        ensure!(
+            fs::read(repo.path().join("index"))? == staged && fs::read_to_string(&file)? == reply
+        );
+        d.shot("git-offline")?;
+        eprintln!(
+            "✓ Unsaved edits, a staged bibliography, discussions and pinned reviews survive sync and offline failures"
+        );
+        eprintln!(
+            "✓ Git comparison, incoming diff, cancel and confirm fast-forward and publication to a test branch"
         );
         Ok(())
     }
