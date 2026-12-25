@@ -55,6 +55,7 @@ impl Workspace {
             Ok(files) => self.files = files,
             Err(e) => self.error(e, cx),
         }
+        self.update_outline(cx);
     }
     pub(super) fn active_tab(&self) -> Option<&Tab> {
         self.active.and_then(|i| self.tabs.get(i))
@@ -259,6 +260,7 @@ impl Workspace {
         if i >= self.tabs.len() {
             return;
         }
+        self.update_outline(cx);
         self.reset_find(cx);
         self.active = Some(i);
         self.find.selection = None;
@@ -367,6 +369,9 @@ impl Workspace {
         self.delayed_save(cx);
         if self.panel == Panel::Info {
             self.update_metrics();
+        }
+        if builds {
+            self.update_outline(cx);
         }
         if builds && self.settings.realtime {
             self.build.scheduled = Some(cx.spawn_in(w, async move |this, cx| {
@@ -592,6 +597,7 @@ impl Workspace {
         if self.panel == Panel::Info {
             self.update_metrics();
         }
+        self.update_outline(cx);
         if rebuild
             && self.settings.realtime
             && !self.chat.busy()

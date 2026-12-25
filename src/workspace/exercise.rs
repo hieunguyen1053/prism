@@ -69,6 +69,7 @@ impl Workspace {
             s.restyle(w, cx);
         })?;
         d.frame().await?;
+        Self::exercise_outline(d).await?;
         Self::check_panel_inset(d)?;
         d.shot("workspace")?;
         d.click(100., 73.).await?;
