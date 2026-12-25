@@ -29,6 +29,18 @@ pub(crate) fn current(cx: &App) -> Option<(AnyWindowHandle, WeakEntity<SettingsW
     view.upgrade().map(|_| (*handle, view.clone()))
 }
 
+pub(crate) fn is_open_for(window: AnyWindowHandle, cx: &App) -> bool {
+    current(cx).is_some_and(|(_, view)| {
+        view.read_with(cx, |settings, _| {
+            settings
+                .project
+                .as_ref()
+                .is_some_and(|project| project.window == window)
+        })
+        .unwrap_or(false)
+    })
+}
+
 pub(crate) fn open_from_picker(store: Store, w: &mut Window, cx: &mut App) {
     show(store, Request::default(), w, cx)
 }
@@ -208,6 +220,10 @@ impl SettingsWindow {
                 if s.prefs.confirm_login && matches!(key, "escape" | "enter") {
                     s.finish_welcome(cx);
                 } else if key == "escape" {
+                    let select = s.prefs.theme_select.read(cx).focus_handle(cx);
+                    if select.is_focused(w) && !s.prefs.theme_focus.is_focused(w) {
+                        return;
+                    }
                     if s.menu.take().is_some() {
                         cx.notify();
                     } else {

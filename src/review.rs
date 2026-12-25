@@ -19,7 +19,59 @@ pub struct Hunk {
     pub new: Range<usize>,
     pub line: usize,
 }
+
+/// A single proposed write, before it can be combined with older review edits.
+/// Built on the worker so scrolling and streaming never recompute the diff.
+pub struct EditPreview {
+    pub path: String,
+    pub creating: bool,
+    pub additions: usize,
+    pub deletions: usize,
+    pub lines: Vec<PreviewLine>,
+}
+pub struct PreviewLine {
+    pub number: usize,
+    pub tag: ChangeTag,
+    pub separated: bool,
+    pub text: String,
+}
+
 impl Proposal {
+    pub fn preview(&self) -> EditPreview {
+        let mut preview = EditPreview {
+            path: self.path.clone(),
+            creating: self.before.is_none(),
+            additions: 0,
+            deletions: 0,
+            lines: Vec::new(),
+        };
+        let original = self.before.as_deref().unwrap_or_default();
+        let diff = TextDiff::configure()
+            .timeout(std::time::Duration::from_millis(200))
+            .diff_lines(original, &self.after);
+        for (i, hunk) in diff
+            .unified_diff()
+            .context_radius(1)
+            .iter_hunks()
+            .enumerate()
+        {
+            for (j, change) in hunk.iter_changes().enumerate() {
+                match change.tag() {
+                    ChangeTag::Insert => preview.additions += 1,
+                    ChangeTag::Delete => preview.deletions += 1,
+                    ChangeTag::Equal => {}
+                }
+                preview.lines.push(PreviewLine {
+                    number: change.new_index().or(change.old_index()).unwrap_or(0) + 1,
+                    tag: change.tag(),
+                    separated: i > 0 && j == 0,
+                    text: change.value().to_owned(),
+                });
+            }
+        }
+        preview
+    }
+
     pub fn hunks(&self) -> Vec<Hunk> {
         let before = self.before.as_deref().unwrap_or_default();
         let diff = TextDiff::from_lines(before, &self.after);
@@ -157,6 +209,33 @@ mod tests {
             after: after.into(),
             tool: "Edit".into(),
         }
+    }
+    #[test]
+    fn approval_preview_keeps_disjoint_ranges_and_exact_line_endings() {
+        let edit = change(
+            Some("α\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7"),
+            "Việt\r\n2\r\n3\r\n4\r\n5\r\n6\r\n",
+        );
+        let preview = edit.preview();
+        assert!(!preview.creating);
+        assert_eq!((preview.additions, preview.deletions), (1, 2));
+        let rows = preview
+            .lines
+            .iter()
+            .map(|l| (l.number, l.tag, l.separated, l.text.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            vec![
+                (1, ChangeTag::Delete, false, "α\r\n"),
+                (1, ChangeTag::Insert, false, "Việt\r\n"),
+                (2, ChangeTag::Equal, false, "2\r\n"),
+                (6, ChangeTag::Equal, true, "6\r\n"),
+                (7, ChangeTag::Delete, false, "7"),
+            ]
+        );
+        let empty = change(None, "").preview();
+        assert!(empty.creating && empty.lines.is_empty());
     }
     #[test]
     fn individual_decisions_and_merge() -> Result<()> {

@@ -1,4 +1,8 @@
 use super::*;
+use gpui_component::{
+    Sizable as _,
+    button::{Button, ButtonRounded, ButtonVariants as _},
+};
 
 fn joined(parent: &str, name: &str) -> Result<String> {
     ensure!(
@@ -352,6 +356,99 @@ impl Workspace {
                     ),
             );
         }
+        if dialog == &Dialog::FullAccess {
+            let permission = |symbol: &str, name: &str, detail: &str| {
+                row()
+                    .gap(px(10.))
+                    .items_start()
+                    .child(icon(symbol, 16.).text_color(p.secondary))
+                    .child(
+                        col()
+                            .flex_1()
+                            .gap(px(2.))
+                            .child(label(name, 13., 18.).font_weight(FontWeight::MEDIUM))
+                            .child(label(detail, 12., 17.).text_color(p.muted)),
+                    )
+            };
+            return overlay().child(
+                card.p(px(24.))
+                    .gap(px(18.))
+                    .child(
+                        row()
+                            .gap(px(12.))
+                            .items_start()
+                            .child(
+                                div()
+                                    .size(px(36.))
+                                    .rounded_full()
+                                    .bg(rgb(0xdc2626).opacity(0.12))
+                                    .child(icon("shield-alert", 18.).text_color(rgb(0xdc2626))),
+                            )
+                            .child(
+                                col()
+                                    .flex_1()
+                                    .gap(px(5.))
+                                    .child(
+                                        label("Turn on Full Access?", 16., 22.)
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        label(
+                                            "Prism can run commands and change files anywhere on this computer without asking.",
+                                            13.,
+                                            19.,
+                                        )
+                                        .text_color(p.muted),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        col()
+                            .gap(px(12.))
+                            .child(permission(
+                                "file-text",
+                                "Files and folders",
+                                "Read, create, change, upload, or delete files anywhere on this computer.",
+                            ))
+                            .child(permission(
+                                "globe",
+                                "Internet access",
+                                "Commands can reach websites and send data.",
+                            ))
+                            .child(permission(
+                                "terminal",
+                                "Terminal commands",
+                                "Run commands, install software, and change system settings.",
+                            )),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                button("cancel-full-access")
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .h(px(36.))
+                                    .px(px(16.))
+                                    .child("Cancel")
+                                    .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
+                            )
+                            .child(
+                                button("confirm-full-access")
+                                    .bg(rgb(0xdc2626))
+                                    .text_color(rgb(0xffffff))
+                                    .h(px(36.))
+                                    .px(px(16.))
+                                    .child("Enable Full Access")
+                                    .on_click(cx.listener(|s, _, w, cx| {
+                                        s.confirm_full_access(w, cx)
+                                    })),
+                            ),
+                    ),
+            );
+        }
         let (heading, desc, submit, editable) = match dialog {
             Dialog::New(parent, folder) => (
                 format!(
@@ -408,6 +505,7 @@ impl Workspace {
                 "Overwrite",
                 false,
             ),
+            Dialog::FullAccess => unreachable!(),
             _ => unreachable!(),
         };
         let mut actions = row().w_full().justify_end().gap(px(8.)).child(
@@ -480,33 +578,43 @@ pub(super) fn menu_item(
     id: impl Into<ElementId>,
     symbol: &str,
     name: impl Into<SharedString>,
-    p: Palette,
-) -> Stateful<Div> {
-    row()
-        .id(id)
+    _p: Palette,
+) -> Button {
+    button(id)
+        .ghost()
+        .compact()
+        .small()
+        .w_full()
         .h(px(32.))
         .px(px(10.))
         .gap(px(9.))
-        .rounded(px(8.))
-        .cursor_pointer()
-        .hover(move |s| s.bg(p.hover))
-        .when(!symbol.is_empty(), |s| {
-            s.child(icon(symbol, 14.).text_color(p.muted))
-        })
+        .rounded(ButtonRounded::Small)
+        .text_size(px(13.))
+        .when(!symbol.is_empty(), |s| s.icon(icon(symbol, 14.)))
         .child(label(name, 13., 18.).flex_1().truncate())
 }
 impl Workspace {
     pub(super) fn render_menu(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let (popup, at) = self.menu.as_ref().unwrap();
+        let selector_menu = matches!(popup, Popup::Model | Popup::Effort | Popup::Permission);
+        let shadow = if selector_menu {
+            vec![BoxShadow::new(px(0.), px(4.), rgba(0x0000000d).into()).blur_radius(px(8.))]
+        } else {
+            panel_shadows().to_vec()
+        };
         let mut menu = col()
             .occlude()
-            .rounded(px(13.))
-            .bg(p.card)
+            .rounded(px(if selector_menu { 16. } else { 13. }))
+            .bg(if selector_menu {
+                p.panel_control
+            } else {
+                p.card
+            })
             .text_color(p.text)
             .border_1()
             .border_color(p.border)
-            .p(px(5.))
-            .shadow(panel_shadows().to_vec())
+            .p(px(if selector_menu { 6. } else { 5. }))
+            .shadow(shadow)
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.menu = None;
                 cx.notify()
@@ -700,7 +808,7 @@ impl Workspace {
                         ),
                     );
             }
-            Popup::Model | Popup::Chat(_) => {
+            Popup::Model | Popup::Effort | Popup::Permission | Popup::Chat(_) => {
                 (menu, count, width) = self.chat_menu(menu, popup, p, cx);
             }
         }

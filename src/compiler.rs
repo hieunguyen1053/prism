@@ -3,7 +3,7 @@ mod report;
 use crate::{project, runtime, synctex::SyncMap};
 use anyhow::{Context, Result, bail, ensure};
 use async_channel::{Receiver, Sender};
-pub use report::{Artifact, Diagnostic, Report, diagnostics};
+pub use report::{Diagnostic, Report, diagnostics};
 use std::{
     fs,
     io::{BufRead, BufReader, Read},
@@ -23,9 +23,9 @@ pub struct Build {
     pub data: Vec<u8>,
     pub map: SyncMap,
     pub elapsed: Duration,
-    pub stamp: [u8; 32],
 }
 pub enum Message {
+    Sources([u8; 32]),
     Line(String),
     Done(Result<Build>),
 }
@@ -150,6 +150,9 @@ pub fn compile(
     let pdf = format!("{stem}.pdf");
     let sync = format!("{stem}.synctex.gz");
     let stamp = report::source_stamp(root, tex, &pdf)?;
+    // Failed builds also need an identity. A newer edit must invalidate
+    // old diagnostics even when the last successful PDF is still visible.
+    let _ = tx.try_send(Message::Sources(stamp));
     let temp = tempfile::Builder::new().prefix("prism-build-").tempdir()?;
     let mut outcome = run(root, &path, temp.path(), true, cancel, tx)?;
     if !outcome.0.success()
@@ -188,7 +191,6 @@ pub fn compile(
         data,
         map,
         elapsed: start.elapsed(),
-        stamp,
     })
 }
 

@@ -1,39 +1,59 @@
 //! Each schema is generated from the Rust type we actually deserialize.
 //! An allowlist restricts both publication and dispatch, including old saved commands.
+use super::interaction::{InputQuestion, PlanStep};
 use super::*;
 use schemars::{JsonSchema, schema_for};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 fn schema<T: JsonSchema>() -> Value {
     let mut s = json!(schema_for!(T));
-    let obj = s.as_object_mut().unwrap();
-    obj.remove("$schema");
-    obj.remove("title");
-    obj.insert("additionalProperties".into(), json!(false));
-    let fields = obj
-        .entry("properties")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .unwrap();
-    for field in fields.values_mut() {
-        // JSON Schema permits schemars' Rust integer formats. The strict
-        // Responses schema subset does not recognize "uint" or "uint64".
-        if let Some(map) = field.as_object_mut() {
-            map.remove("format");
+    // Strict tool schemas apply the same constraints to nested question,
+    // option and plan objects as to the top-level arguments.
+    fn strict(node: &mut Value) {
+        if let Some(items) = node.as_array_mut() {
+            items.iter_mut().for_each(strict);
+        }
+        let Some(obj) = node.as_object_mut() else {
+            return;
+        };
+        obj.remove("$schema");
+        obj.remove("format");
+        obj.remove("default");
+        obj.remove("title");
+        if obj.get("type").and_then(Value::as_str) == Some("object") {
+            obj.insert("additionalProperties".into(), json!(false));
+            let fields = obj
+                .entry("properties")
+                .or_insert_with(|| json!({}))
+                .as_object()
+                .unwrap();
+            let required = json!(fields.keys().collect::<Vec<_>>());
+            obj.insert("required".into(), required);
+        }
+        for (key, value) in obj {
+            match key.as_str() {
+                "properties" | "$defs" => {
+                    if let Some(fields) = value.as_object_mut() {
+                        fields.values_mut().for_each(strict);
+                    }
+                }
+                "anyOf" | "oneOf" | "items" => strict(value),
+                _ => {}
+            }
         }
     }
-    // OpenAI strict mode requires all fields. Optional parameters admit null.
-    let required = json!(fields.keys().collect::<Vec<_>>());
-    obj.insert("required".into(), required);
+    strict(&mut s);
     s
 }
 
 macro_rules! registry {
-    ($($name:ident { $($field:ident : $ty:ty),* } => $description:literal;)+) => {
+    (@wire $name:ident $wire:literal) => { $wire };
+    (@wire $name:ident) => { stringify!($name) };
+    ($($name:ident $(as $wire:literal)? { $($field:ident : $ty:ty),* } => $description:literal;)+) => {
         $(
-            #[derive(Deserialize, JsonSchema, Debug)]
+            #[derive(Deserialize, Serialize, JsonSchema, Debug)]
             #[serde(deny_unknown_fields)]
-            pub(super) struct $name { $(pub $field: $ty,)* }
+            pub(crate) struct $name { $(pub $field: $ty,)* }
         )+
 
         #[derive(Debug)]
@@ -43,7 +63,7 @@ macro_rules! registry {
             pub fn parse(name: &str, args: &str, allowed: &[String]) -> Result<Self> {
                 ensure!(permits(allowed, name), "Tool not allowed for this command");
                 match name {
-                    $(stringify!($name) => Ok(Self::$name(serde_json::from_str(args)
+                    $(registry!(@wire $name $($wire)?) => Ok(Self::$name(serde_json::from_str(args)
                         .with_context(|| format!("Invalid {name} arguments"))?)),)+
                     _ => bail!("Unknown tool"),
                 }
@@ -51,7 +71,7 @@ macro_rules! registry {
         }
 
         fn definitions() -> Vec<(&'static str, &'static str, Value)> {
-            vec![$((stringify!($name), $description, schema::<$name>())),+]
+            vec![$((registry!(@wire $name $($wire)?), $description, schema::<$name>())),+]
         }
     };
 }
@@ -67,24 +87,29 @@ registry! {
         => "List relative project and additional read-only folder paths matching a glob, such as **/*.tex.";
     Grep { pattern: String, glob: Option<String>, ignore_case: Option<bool> }
         => "Search text sources with a regular expression, optionally constrained by a glob and case-insensitive matching.";
-    Compile {}
-        => "Build the main LaTeX document using Prism's Tectonic compiler. Wait for the result. Check ReadCompileErrors for exact diagnostics.";
-    ReadCompileErrors {}
-        => "Read errors, warnings, locations and log context from the most recent compilation. Never assume an old PDF means success.";
-    ExportPDF { file_path: String }
-        => "Export the current successful build to a relative .pdf path inside the project, such as exports/paper.pdf. Use only when asked. Prism requests approval before overwriting.";
-    AskUserQuestion { question: String, options: Vec<String> }
-        => "Ask the author a question. Provide a short list of choices or [] for free text.";
+    UpdatePlan as "update_plan" { explanation: Option<String>, plan: Vec<PlanStep> }
+        => "Track a multi-step task in the author's chat. Send the full ordered list each time, with at most one in_progress step. Mark finished steps completed. The optional explanation describes a change in approach.";
+    RequestUserInput as "request_user_input" { questions: Vec<InputQuestion> }
+        => "Ask the author 1–3 related questions when their decision matters. Use a unique id and short header for each question. Give 2–3 choices with short descriptions, recommended first with the label suffix ' (Recommended)'. Use [] for free text. The author can always type an alternative or skip. Never use a reply as permission to edit or run a command.";
     Bash { command: String }
-        => "Request approval for one sandboxed shell command. It cannot write to the project or use the network. Linux commands have isolated temporary files. Use Prism tools for reading documents, editing, building, diagnostics and exporting.";
+        => "Run a shell command in the project. Ask for approval mode requires one-time approval and uses a read-only sandbox. Full Access mode runs commands with system and network access.";
 }
 
 pub(super) fn permits(allowed: &[String], name: &str) -> bool {
     allowed.is_empty() || allowed.iter().any(|s| s == name)
 }
 
-pub(super) fn list(allowed: &[String], responses: bool, plan: bool) -> Vec<Value> {
-    let items = definitions().into_iter().filter(|(name,_,_)| permits(allowed,name) && (!cfg!(target_os = "windows") || *name != "Bash")).map(|(name, description, parameters)| {
+pub(super) fn list(
+    allowed: &[String],
+    responses: bool,
+    plan: bool,
+    permission_mode: PermissionMode,
+) -> Vec<Value> {
+    let items = definitions().into_iter().filter(|(name, _, _)| {
+        permits(allowed, name)
+            && (!cfg!(target_os = "windows") || *name != "Bash")
+            && (permission_mode != PermissionMode::ReadOnly || !matches!(*name, "Edit" | "Write" | "Bash"))
+    }).map(|(name, description, parameters)| {
         let mut function = json!({"name":name,"description":description,"parameters":parameters,"strict":true});
         if responses {
             function["type"] = json!("function");
@@ -103,6 +128,11 @@ pub(super) fn list(allowed: &[String], responses: bool, plan: bool) -> Vec<Value
 }
 
 impl Tool {
+    pub fn allowed_in(&self, permission_mode: PermissionMode) -> bool {
+        permission_mode != PermissionMode::ReadOnly
+            || !matches!(self, Self::Edit(_) | Self::Write(_) | Self::Bash(_))
+    }
+
     pub fn affects_build(&self) -> bool {
         use project::Kind;
         let path = match self {
@@ -132,15 +162,21 @@ impl Tool {
             Self::Read(r) => {
                 if let Some(range) = &r.pages {
                     format!("{} · pages {range}", r.file_path)
+                } else if r.offset.is_some() || r.limit.is_some() {
+                    let start = r.offset.unwrap_or(1);
+                    let end = start.saturating_add(r.limit.unwrap_or(2000).saturating_sub(1));
+                    format!("{} · lines {start}–{end}", r.file_path)
                 } else {
                     r.file_path.clone()
                 }
             }
             Self::Edit(e) => e.file_path.clone(),
             Self::Write(w) => w.file_path.clone(),
-            Self::ExportPDF(e) => e.file_path.clone(),
             Self::Glob(g) => g.pattern.clone(),
-            Self::Grep(g) => g.pattern.clone(),
+            Self::Grep(g) => match &g.glob {
+                Some(glob) if !glob.is_empty() => format!("{} · {glob}", g.pattern),
+                _ => g.pattern.clone(),
+            },
             _ => String::new(),
         }
     }
@@ -152,7 +188,7 @@ mod tests {
 
     #[test]
     fn schemas_match_dispatch_and_tool_restrictions() -> Result<()> {
-        let schemas = list(&[], true, false);
+        let schemas = list(&[], true, false, PermissionMode::AskForApproval);
         let names = schemas
             .iter()
             .map(|s| s["name"].as_str().unwrap())
@@ -164,10 +200,8 @@ mod tests {
                 "Edit",
                 "Glob",
                 "Grep",
-                "Compile",
-                "ReadCompileErrors",
-                "ExportPDF",
-                "AskUserQuestion",
+                "update_plan",
+                "request_user_input",
             ]
         } else {
             vec![
@@ -176,10 +210,8 @@ mod tests {
                 "Edit",
                 "Glob",
                 "Grep",
-                "Compile",
-                "ReadCompileErrors",
-                "ExportPDF",
-                "AskUserQuestion",
+                "update_plan",
+                "request_user_input",
                 "Bash",
             ]
         };
@@ -196,6 +228,20 @@ mod tests {
                 assert!(required.contains(&json!(name)));
                 assert!(field.get("format").is_none());
             }
+            if let Some(definitions) = params["$defs"].as_object() {
+                for schema in definitions.values().filter(|v| v["type"] == "object") {
+                    assert_eq!(schema["additionalProperties"], false);
+                    for (name, field) in schema["properties"].as_object().unwrap() {
+                        assert!(
+                            schema["required"]
+                                .as_array()
+                                .unwrap()
+                                .contains(&json!(name))
+                        );
+                        assert!(field.get("default").is_none());
+                    }
+                }
+            }
         }
         let edit = &schemas[2]["parameters"]["properties"];
         assert_eq!(edit["replace_all"]["type"], json!(["boolean", "null"]));
@@ -206,7 +252,7 @@ mod tests {
         assert_eq!(e.replace_all, None);
         assert!(Tool::parse("Edit", args, &["Read".into()]).is_err());
         assert!(Tool::parse("Unknown", "{}", &[]).is_err());
-        assert!(Tool::parse("Compile", r#"{"command":"foo"}"#, &[]).is_err());
+        assert!(Tool::parse("Read", r#"{"command":"foo"}"#, &[]).is_err());
         assert!(
             Tool::parse(
                 "Write",
@@ -215,10 +261,44 @@ mod tests {
             )
             .is_err()
         );
-        let scoped = list(&["Read".into(), "Grep".into()], false, false);
+        let scoped = list(
+            &["Read".into(), "Grep".into()],
+            false,
+            false,
+            PermissionMode::ReadOnly,
+        );
         assert_eq!(scoped.len(), 2);
         assert_eq!(scoped[1]["function"]["name"], "Grep");
-        assert!(list(&["Unsupported".into()], true, true).is_empty());
+        assert!(
+            list(
+                &["Unsupported".into()],
+                true,
+                true,
+                PermissionMode::FullAccess
+            )
+            .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn plan_updates_require_one_active_step_at_most() -> Result<()> {
+        let plan = |items: Value| -> Result<UpdatePlan> {
+            let value: UpdatePlan = serde_json::from_value(json!({"plan":items}))?;
+            value.validate()?;
+            Ok(value)
+        };
+        assert!(plan(json!([])).is_err());
+        assert!(plan(json!([{"status":"pending","step":" "}])).is_err());
+        assert!(plan(json!([{"status":"unknown","step":"read"}])).is_err());
+        assert!(plan(json!([{"status":"in_progress","step":"read"},{"status":"in_progress","step":"write"}])).is_err());
+        assert_eq!(
+            plan(
+                json!([{"status":"completed","step":"read"},{"status":"pending","step":"write"}])
+            )?
+            .active(),
+            Some(1)
+        );
         Ok(())
     }
 }

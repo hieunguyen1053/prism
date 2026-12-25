@@ -3,7 +3,10 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, sync::LazyLock};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
 /// The TeX file is part of the identity, even for roots with the same basename.
 /// Generated PDF and SyncTeX must not invalidate their own build.
@@ -63,21 +66,72 @@ fn limited(line: &str, n: usize) -> String {
     line[..line.floor_char_boundary(n)].to_owned()
 }
 
-pub fn diagnostics(lines: &[String]) -> Vec<Diagnostic> {
+// Tectonic appends these summaries after the actual TeX error. The raw
+// compiler log keeps them, but they aren't additional problems to repair.
+fn failure_summary(text: &str) -> bool {
+    text.starts_with("Error: Tectonic (")
+        || text.starts_with("error: something bad happened inside XeTeX,")
+        || text.starts_with("error: the XeTeX engine had an unrecoverable error")
+        || text.starts_with("caused by: halted on potentially-recoverable error")
+}
+
+pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Vec<Diagnostic> {
     static LOCATION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
         r"(?i)^(?:(?:warning|error|caused by):\s*)?(.+\.(?:tex|ltx|bib|sty|cls|bst|tikz)):(\d+)(?::|$)").unwrap()
     });
+    static INPUT_LOCATION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^(?:error|warning):\s*(.+?):(\d+)(?::|$)").unwrap());
     static LINE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(?:l\.|on input line )(\d+)\b").unwrap());
+    // TeX can report the literal argument of \input, omitting ".tex".
+    // Resolve only known files, relative to the main file or project root.
+    let sources = std::cell::LazyCell::new(|| {
+        files
+            .iter()
+            .filter(|f| f.kind.is_text())
+            .map(|f| (Path::new(&f.rel), f.rel.as_str()))
+            .collect::<HashMap<_, _>>()
+    });
+    let root = Path::new("");
+    let parent = Path::new(main).parent().unwrap_or(root);
+    let resolve = |file: &str| {
+        [parent, root].into_iter().find_map(|dir| {
+            let path = project::source_reference(dir, file)?;
+            sources
+                .get(path.as_path())
+                .or_else(|| {
+                    let mut name = path.into_os_string();
+                    name.push(".tex");
+                    sources.get(Path::new(&name))
+                })
+                .copied()
+        })
+    };
     let mut seen = HashSet::new();
+    let mut located = HashMap::new();
+    let mut tex_errors = Vec::new();
+    let key = |line: usize, message: &str| {
+        (
+            line,
+            message.trim().trim_end_matches('.').to_ascii_lowercase(),
+        )
+    };
     let mut result = Vec::new();
     // Ignore errors from the offline pass if Tectonic retried with package fetching.
     let start = lines.iter().rposition(|line| line == RETRY).unwrap_or(0);
     for (i, line) in lines.iter().enumerate().skip(start) {
         let text = line.trim();
         let lower = text.to_ascii_lowercase();
-        let loc = LOCATION.captures(text);
+        // The final exit status can quote the first "file:line" verbatim.
+        // It must never replace the real location or inherit its snippet.
+        let loc = if failure_summary(text) {
+            None
+        } else {
+            LOCATION
+                .captures(text)
+                .or_else(|| INPUT_LOCATION.captures(text))
+        };
         let warning = lower.starts_with("warning:")
             || lower.starts_with("latex warning:")
             || lower.starts_with("package warning:")
@@ -90,38 +144,71 @@ pub fn diagnostics(lines: &[String]) -> Vec<Diagnostic> {
         {
             continue;
         }
-        if !seen.insert(text) {
-            continue;
-        }
-        let file = loc
-            .as_ref()
-            .map(|m| m[1].trim_start_matches("./").to_owned());
-        let nearby = &lines[i + 1..(i + 5).min(lines.len())];
+        let file = loc.as_ref().map(|m| {
+            resolve(&m[1])
+                .unwrap_or_else(|| m[1].trim_start_matches("./"))
+                .to_owned()
+        });
+        // Tectonic writes to two pipes. A stderr summary can arrive between
+        // the TeX message and "l.N" printed on stdout.
+        let nearby = lines[i + 1..]
+            .iter()
+            .take(12)
+            .map(|s| s.trim_end())
+            .take_while(|s| !s.starts_with("! "))
+            .filter(|s| !failure_summary(s) && !s.starts_with("error:") && !s.starts_with("Error:"))
+            .take(4)
+            .collect::<Vec<_>>();
         let number = loc.as_ref().and_then(|m| m[2].parse().ok()).or_else(|| {
             nearby
                 .iter()
                 .find_map(|s| LINE.captures(s.trim()).and_then(|m| m[1].parse().ok()))
         });
+        if !seen.insert((text, number)) {
+            continue;
+        }
+        if !warning && let Some(line) = number {
+            if let Some(prefix) = loc.as_ref() {
+                located.insert(key(line, &text[prefix[0].len()..]), result.len());
+            } else if let Some(problem) = text.strip_prefix("! ") {
+                tex_errors.push((key(line, problem), result.len()));
+            }
+        }
+        let mut message = limited(text, 800);
+        if let (Some(name), Some(path)) = (loc.as_ref().and_then(|m| m.get(1)), &file)
+            && name.as_str() != path
+            && name.end() <= message.len()
+        {
+            message.replace_range(name.range(), path);
+            message.truncate(message.floor_char_boundary(800));
+        }
         result.push(Diagnostic {
             severity: if warning { "warning" } else { "error" },
             file,
             line: number,
-            message: limited(text, 800),
+            message,
             context: nearby
                 .iter()
                 .map(|l| limited(l, 160))
                 .collect::<Vec<_>>()
-                .join("\n"),
+                .join("\n")
+                .trim_end()
+                .to_owned(),
         });
     }
+    // stdout ("! ...", "l.3 ...") and stderr ("error: main.tex:3: ...")
+    // can arrive in either order. Keep the exact path and the source snippet.
+    for (problem, index) in tex_errors {
+        if let Some(&target) = located.get(&problem) {
+            result[target].context = std::mem::take(&mut result[index].context);
+            result[index].message.clear();
+        }
+    }
+    let has_cause = result
+        .iter()
+        .any(|d| d.severity == "error" && !d.message.is_empty() && !failure_summary(&d.message));
+    result.retain(|d| !d.message.is_empty() && !(has_cause && failure_summary(&d.message)));
     result
-}
-
-#[derive(Clone)]
-pub struct Artifact {
-    pub name: String,
-    pub data: Arc<Vec<u8>>,
-    pub stamp: [u8; 32],
 }
 
 #[derive(Clone)]
@@ -130,21 +217,18 @@ pub struct Report {
     pub tex: String,
     pub elapsed: Duration,
     pub issues: Vec<Diagnostic>,
-    pub artifact: Option<Artifact>,
+    pub pdf: Option<String>,
+    pub stamp: Option<[u8; 32]>,
 }
 
 impl Report {
-    pub fn summary(&self, with_issues: bool) -> String {
-        self.details(with_issues).to_string()
-    }
-
     pub fn details(&self, with_issues: bool) -> serde_json::Value {
         let errors = self.issues.iter().filter(|d| d.severity == "error").count();
         let mut value = json!({
             "build_id": self.id,
             "main": self.tex,
-            "success": self.artifact.is_some(),
-            "pdf": self.artifact.as_ref().map(|pdf| &pdf.name),
+            "success": self.pdf.is_some(),
+            "pdf": self.pdf,
             "elapsed_ms": self.elapsed.as_millis(),
             "errors": errors,
             "warnings": self.issues.len()-errors
@@ -152,16 +236,31 @@ impl Report {
         if with_issues {
             let mut sorted = self.issues.iter().collect::<Vec<_>>();
             sorted.sort_by_key(|d| d.severity != "error");
-            value["diagnostics"] = json!(sorted.iter().take(40).collect::<Vec<_>>());
-            value["omitted"] = json!(self.issues.len().saturating_sub(40));
+            let mut remaining = 8_192;
+            let mut issues = Vec::new();
+            for issue in sorted.into_iter().take(40) {
+                let issue = json!(issue);
+                let size = issue.to_string().len() + 1;
+                if size > remaining {
+                    break;
+                }
+                remaining -= size;
+                issues.push(issue);
+            }
+            value["omitted"] = json!(self.issues.len() - issues.len());
+            value["diagnostics"] = json!(issues);
         }
         value
     }
     pub fn current(&self, root: &Path) -> Result<bool> {
-        let Some(pdf) = &self.artifact else {
+        let Some(stamp) = self.stamp else {
             return Ok(false);
         };
-        Ok(source_stamp(root, &self.tex, &pdf.name)? == pdf.stamp)
+        let stem = Path::new(&self.tex)
+            .file_stem()
+            .context("Missing main filename")?
+            .to_string_lossy();
+        Ok(source_stamp(root, &self.tex, &format!("{stem}.pdf"))? == stamp)
     }
 }
 
@@ -181,14 +280,52 @@ mod tests {
             r"l.17 \oops",
         ]
         .map(String::from);
-        let d = diagnostics(&log);
-        assert_eq!(d.len(), 3);
+        let d = diagnostics(&log, "", &[]);
+        assert_eq!(d.len(), 2);
         assert_eq!(d[0].severity, "warning");
         assert_eq!(d[0].file.as_deref(), Some("chapter one.tex"));
         assert_eq!(d[0].line, Some(9));
         assert_eq!(d[1].file.as_deref(), Some("chapters/một.tex"));
         assert!(d[1].context.contains(r"\oops"));
-        assert_eq!(d[2].line, Some(17));
+        assert_eq!(d[1].line, Some(17));
+    }
+
+    #[test]
+    fn tectonic_reports_one_cause_per_source_error() {
+        let lines = [
+            "! Undefined control sequence.",
+            r"l.3 \badprismcommand",
+            "",
+            "error: main.tex:3: Undefined control sequence",
+            "error: something bad happened inside XeTeX, but no output was logged",
+            "error: the XeTeX engine had an unrecoverable error",
+            "caused by: halted on potentially-recoverable error as specified",
+            "Error: Tectonic (exit status: 1) · ! Undefined control sequence.",
+        ]
+        .map(String::from);
+        let issues = diagnostics(&lines, "", &[]);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].file.as_deref(), Some("main.tex"));
+        assert_eq!(issues[0].line, Some(3));
+        assert_eq!(issues[0].context, r"l.3 \badprismcommand");
+        let interleaved = [
+            "! Undefined control sequence.",
+            "error: main.tex:3: Undefined control sequence",
+            "error: the XeTeX engine had an unrecoverable error",
+            r"l.3 \badprismcommand",
+            "Error: Tectonic (exit status: 1) · error: main.tex:3: Undefined control sequence",
+        ]
+        .map(String::from);
+        assert_eq!(diagnostics(&interleaved, "", &[]), issues);
+        // Engine failures without a source diagnostic must remain visible.
+        assert!(!diagnostics(&lines[5..], "", &[]).is_empty());
+        let other = [
+            "error: one.tex:3: Invalid character",
+            "error: two.tex:3: Invalid character",
+            "error: two.tex:4: Invalid character",
+        ]
+        .map(String::from);
+        assert_eq!(diagnostics(&other, "", &[]).len(), 3);
     }
 
     #[test]

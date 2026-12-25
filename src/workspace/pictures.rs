@@ -310,7 +310,6 @@ impl Workspace {
                         .px(px(8.))
                         .text_size(px(12.))
                         .when(t.crop.is_some(), |s| s.bg(p.btn).text_color(p.btn_text))
-                        .when(t.crop.is_none(), |s| s.hover(move |d| d.bg(p.hover)))
                         .child(icon("crop", 14.))
                         .child("Crop")
                         .on_click(cx.listener(|v, _, _, cx| v.toggle_crop(cx))),
@@ -324,7 +323,7 @@ impl Workspace {
             };
             strip = strip.child(
                 icon_btn("open-editor", "external-link", p)
-                    .tooltip(tip(tip_text))
+                    .tooltip(tip_text)
                     .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
                         if EDITORS.len() == 1 {
                             s.external_editor(0, cx)

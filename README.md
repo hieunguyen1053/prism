@@ -15,7 +15,7 @@ Prism brings LaTeX editing, compilation, PDF review, project history, and AI-ass
 - **Review changes with context.** Compare local snapshots, label versions, and restore a previous state. Assistant edits are presented for review before you keep or undo them.
 - **Work with research material.** Read PDFs, images, Office and OpenDocument files, RTF, EPUB, and CSV. PDF page images can be included in assistant requests when the selected model supports image input.
 - **Choose how to connect an assistant.** Sign in with an eligible ChatGPT plan or use an OpenAI-compatible API with Responses or Chat Completions. Prism also supports Zotero integrations.
-- **Keep projects on your machine.** Project files, application settings, and local history stay on disk. When you use the assistant, the context you choose to share is sent to the configured provider.
+- **Keep projects on your machine.** Project files, application settings, and local history stay on disk. Chat sends the conversation and relevant project context to your configured provider.
 - **Use a native desktop app.** Prism targets Apple Silicon Macs, Windows 11 x64, and Ubuntu 24.04 LTS x86_64.
 
 ## Download
@@ -37,13 +37,25 @@ The macOS build is ad hoc signed and is not notarized. Linux needs a Wayland or 
 3. Edit your document and use **Recompile** to build it. Open **Tools → Log** for compiler diagnostics.
 4. Use `@` in the assistant composer to attach project files. Review proposed edits before applying them.
 
-The assistant supports project-aware reading, editing, search, document conversion, compilation, and PDF export. You can request specific PDF pages to control the amount of document context shared with a provider.
+For multi-file documents, use **Open Folder** on the directory containing the main document and its chapters. Opening a single file in a new workspace sets its parent directory as the project boundary. You can ask the assistant to work across chapters while a single chapter is open, or narrow the request to a file or selected text.
+
+Prism refreshes a compact project map for each chat turn. It helps the assistant locate the main document, follow LaTeX includes and bibliography links, and find relevant sections. Large projects may have a partial map. The assistant can search the project and read specific sources or PDF pages as needed.
+
+### Working with the assistant
+
+- Expand an activity summary to inspect individual calls, open project files or copy output. Failed and declined actions appear separately.
+- For longer tasks, `update_plan` updates one checklist per turn. Select **Step** to see completed, current and pending work.
+- With `request_user_input`, the assistant can ask up to three questions together. Choose an option or type an answer, then use **Next**, **Submit** or **Skip**. A suggested answer takes effect only after you submit it. Collapse chat and select **Answer questions** to return to a draft.
+- In **Ask for approval**, inspect the proposed additions and deletions before choosing **Allow edit** or **Deny**. Answering an assistant question cannot grant file or shell permissions. Review applied changes individually or undo them in the editor.
+- With **Compile as you type** enabled, Prism checks the document once per batch of accepted source edits. The assistant receives the result automatically. Open **LaTeX check** in chat to inspect errors and warnings. The arrow opens the first reported location in a project file. Use **Review request** to return to a pending approval.
+- Successful builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
 
 ## Privacy and security
 
 - API keys and account tokens are stored in the operating system credential store: Keychain on macOS, Credential Manager on Windows, and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.
-- Project files and revision history remain local. The selected assistant provider receives the conversation and any project context you include in a request.
-- Assistant edits can be reviewed and reverted in Prism. The optional Bash tool asks for approval for each command and runs in a read-only project sandbox on macOS and Linux.
+- The selected provider receives the conversation, attachments, project guidance from AGENTS.md, a bounded project map, and tool results. The map can include relative paths, file relationships, headings, labels, citation keys, and line numbers matching words in your request. Prism builds it locally without attaching the entire folder or saving the map in chat history.
+- The assistant receives current LaTeX diagnostics, including locations and nearby log lines, when it has source access. Prism ignores reports from an older source version.
+- On macOS and Linux, **Ask for approval** runs each approved Bash command in a read-only project sandbox. **Read only** disables shell commands and file edits. **Full access** allows edits and unsandboxed shell commands without individual prompts.
 - Local project history can retain content that has since been removed from a document. Review `.prism/history.git` before sharing a project.
 
 ## Build from source
@@ -83,6 +95,8 @@ scripts/prism run --locked
 ```
 
 For a release package, run `scripts/prism package` on macOS or Linux, or `.\scripts\prism.ps1 package` on Windows. The package scripts verify the app and archive before placing output in `dist`.
+
+On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
 
 ## Continuous integration and releases
 

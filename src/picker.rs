@@ -270,6 +270,12 @@ impl Picker {
         d: &mut crate::exercise::Driver<'_, Self>,
         dark: bool,
     ) -> anyhow::Result<()> {
+        let expected = d.cx.update(|w, _| {
+            let color = Palette::for_theme(if dark { "Dark" } else { "Light" }, w)
+                .code
+                .to_rgb();
+            [color.r, color.g, color.b].map(|channel| (channel * 255.).round() as u8)
+        })?;
         // The SVG decoder loads on GPUI's asset executor after a theme switch.
         for _ in 0..80 {
             d.frame().await?;
@@ -287,7 +293,7 @@ impl Picker {
                 "Picker content should extend to the edges of the window"
             );
             anyhow::ensure!(
-                (background[0] < 32) == dark,
+                background[..3] == expected,
                 "Picker surface did not follow the theme"
             );
             let mut mark = false;
@@ -316,7 +322,7 @@ impl Picker {
     #[cfg(feature = "visual-tests")]
     async fn exercise(d: &mut crate::exercise::Driver<'_, Self>) -> anyhow::Result<()> {
         use crate::workspace::settings;
-        use anyhow::ensure;
+        use anyhow::{Context as _, ensure};
         Self::expect_size(d, (432., 282.)).await?;
         d.change(|s, w, cx| {
             s.recent = (0..5)
@@ -343,7 +349,9 @@ impl Picker {
         })
         .await?;
         let (handle, view) = d.read(|_, cx| settings::current(cx))?.unwrap();
-        let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
+        let mut settings_cx = handle
+            .update(&mut *d.cx, |_, w, cx| w.to_async(cx))
+            .context("create settings GUI test context")?;
         let mut prefs = crate::exercise::Driver::new(view, &mut settings_cx);
         prefs.frame().await?;
         ensure!(
@@ -352,14 +360,14 @@ impl Picker {
                 .update(|w, _| w.is_minimizable() && w.is_resizable())?,
             "Settings should be a resizable and minimizable window"
         );
-        prefs.click(925., 92.).await?;
+        prefs.click(925., 124.).await?;
         prefs.key("escape").await?;
         ensure!(
             d.read(|_, cx| settings::current(cx).is_some())?,
             "Escape should close the theme menu before closing the window"
         );
-        prefs.click(925., 92.).await?;
-        prefs.click(875., 155.).await?;
+        prefs.click(925., 124.).await?;
+        prefs.click(875., 188.).await?;
         d.until("Apply Dark theme to the project chooser", |s, _| {
             s.settings.theme == "Dark"
         })
@@ -368,8 +376,8 @@ impl Picker {
         Self::check_brand(d, true).await?;
         d.shot("picker-dark")?;
         prefs.shot("settings-dark")?;
-        prefs.click(925., 92.).await?;
-        prefs.click(875., 122.).await?;
+        prefs.click(925., 124.).await?;
+        prefs.click(875., 156.).await?;
         d.until("Apply Light theme to the project chooser", |s, _| {
             s.settings.theme == "Light"
         })
@@ -581,7 +589,6 @@ impl Picker {
                     .border_1()
                     .border_color(p.border)
                     .text_color(p.text)
-                    .hover(move |s| s.bg(p.active))
                     .child(icon("folder-plus", 20.))
                     .child("New Project")
                     .on_click(cx.listener(|s, _, w, cx| s.go(Step::Mode, w, cx))),
@@ -592,7 +599,6 @@ impl Picker {
                     .h(px(40.))
                     .bg(rgb(BLUE))
                     .text_color(white())
-                    .hover(|s| s.bg(rgb(0x1d4ed8)))
                     .child(icon("folder-open", 20.))
                     .child("Open Folder")
                     .on_click(cx.listener(|_, _, w, cx| {

@@ -86,12 +86,10 @@ impl Worker {
             Tool::Write(w) => self.propose(Change::Write(w))?,
             Tool::Grep(g) => self.search(&g.pattern, Some(g))?,
             Tool::Glob(g) => self.search(&g.pattern, None)?,
-            Tool::AskUserQuestion(q) => {
-                ensure!(
-                    !q.question.trim().is_empty() && q.options.len() <= 8,
-                    "Ask a question with at most 8 options"
-                );
-                self.ask(q.question.clone(), q.options.clone(), QuestionKind::Author)?
+            Tool::RequestUserInput(q) => self.collect_answers(q)?,
+            Tool::UpdatePlan(plan) => {
+                plan.validate()?;
+                "Plan updated".to_owned()
             }
             Tool::Bash(b) => {
                 ensure!(
@@ -103,20 +101,26 @@ impl Worker {
                     !command.trim().is_empty() && command.len() <= 4096,
                     "Provide one short command."
                 );
-                let choice = self.ask(
-                    command.to_owned(),
-                    vec!["Deny".into(), "Run once".into()],
-                    QuestionKind::Shell,
-                )?;
-                ensure!(choice == "Run once", "The user declined this command.");
                 self.check()?;
-                self.shell(command)?
-            }
-            Tool::Compile(_) | Tool::ReadCompileErrors(_) | Tool::ExportPDF(_) => {
-                bail!("This tool needs the build coordinator")
+                if self.turn.permission_mode == PermissionMode::FullAccess {
+                    self.shell_full_access(command)?
+                } else {
+                    ensure!(
+                        self.approved(ApprovalAction::Shell(command.to_owned()))?,
+                        "The user declined this command."
+                    );
+                    self.check()?;
+                    self.shell(command)?
+                }
             }
         };
         Ok(Output::text(result))
+    }
+
+    fn approved(&self, action: ApprovalAction) -> Result<bool> {
+        let (reply, rx) = mpsc::channel();
+        self.send(Event::Approval(Approval { action, reply }))?;
+        self.reply(rx)
     }
 
     fn read_file(&self, args: &tools::Read) -> Result<Output> {
@@ -257,17 +261,24 @@ impl Worker {
             before.as_deref() != Some(&after),
             "The file already contains exactly this text"
         );
-        let digest = Sha256::digest(&after);
+        let proposal = Proposal {
+            path: rel.into(),
+            tool: tool.into(),
+            before,
+            after,
+        };
+        // Preview and apply the very same proposal. Review::apply verifies the
+        // original bytes again if the author changed the file while deciding.
+        let preview = Arc::new(proposal.preview());
+        if self.turn.permission_mode == PermissionMode::AskForApproval {
+            ensure!(
+                self.approved(ApprovalAction::Edit(Arc::clone(&preview)))?,
+                "The user declined this edit."
+            );
+        }
+        let digest = Sha256::digest(&proposal.after);
         let (tx, rx) = mpsc::channel();
-        self.send(Event::Change(
-            Proposal {
-                path: rel.into(),
-                tool: tool.into(),
-                before,
-                after,
-            },
-            tx,
-        ))?;
+        self.send(Event::Change(proposal, preview, tx))?;
         self.reply(rx)??;
         self.turn
             .transcript
@@ -351,23 +362,7 @@ impl Worker {
         }
         Ok(out)
     }
-    pub(super) fn ask(
-        &self,
-        text: String,
-        choices: Vec<String>,
-        kind: QuestionKind,
-    ) -> Result<String> {
-        let (answer, rx) = mpsc::channel();
-        self.send(Event::Question(Question {
-            text,
-            choices,
-            kind,
-            answer,
-        }))?;
-        self.reply(rx)
-    }
-    /// Commands are opt-in for each invocation. Keep the shell read-only so
-    /// every source modification still travels through the review protocol.
+    /// Ask mode runs one approved command in the read-only sandbox.
     #[cfg(target_os = "macos")]
     pub(super) fn shell(&self, command: &str) -> Result<String> {
         let profile = include_str!("readonly.sb");
@@ -388,6 +383,24 @@ impl Worker {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         self.capture_shell(cmd)
+    }
+
+    /// Full Access deliberately runs outside the shell sandbox after the user
+    /// confirms that permission mode in the composer.
+    #[cfg(unix)]
+    pub(super) fn shell_full_access(&self, command: &str) -> Result<String> {
+        let mut cmd = Command::new("/bin/bash");
+        cmd.args(["--noprofile", "--norc", "-c", command])
+            .current_dir(&self.turn.root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        self.capture_shell(cmd)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn shell_full_access(&self, _command: &str) -> Result<String> {
+        bail!("Full Access shell commands are not available on Windows yet.")
     }
 
     #[cfg(target_os = "linux")]

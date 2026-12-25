@@ -264,7 +264,7 @@ impl Workspace {
                 icon_btn(id, symbol, p)
                     .size(px(18.))
                     .rounded(px(4.))
-                    .tooltip(tip(tooltip))
+                    .tooltip(tooltip)
                     .on_click(cx.listener(move |s, _, w, cx| s.go_to_change(next, w, cx))),
             );
         }
@@ -278,7 +278,7 @@ impl Workspace {
                     .size(px(18.))
                     .rounded(px(4.))
                     .text_color(rgb(color))
-                    .tooltip(tip(tooltip))
+                    .tooltip(tooltip)
                     .on_click(
                         cx.listener(move |s, _, w, cx| s.decide_review(Some(current), keep, w, cx)),
                     ),

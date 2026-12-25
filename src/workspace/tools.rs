@@ -168,10 +168,9 @@ impl Workspace {
                 .px(px(8.))
                 .gap(px(4.))
                 .text_size(px(12.))
-                .hover(move |s| s.bg(p.hover))
                 .child(icon(icon_name, 12.))
                 .when(self.editor_width > 488., |s| s.child(name))
-                .tooltip(tip(name))
+                .tooltip(name)
         };
         bar = bar
             .child(
@@ -375,7 +374,7 @@ impl Workspace {
                                     .opacity(0.)
                                     .group_hover("version", |s| s.opacity(1.)),
                             )
-                            .tooltip(tip(format!("Remove label {name}")))
+                            .tooltip(format!("Remove label {name}"))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Err(e) = history::label(&s.root, &id, &tag, true) {
@@ -452,11 +451,13 @@ impl Workspace {
             .px(px(16.))
             .pt(px(24.))
             .gap(px(16.))
-            .child(row().gap(px(6.)).child(label("Versions", 20., 28.)).child(
-                icon_btn("ver-info", "info", p).size(px(20.)).tooltip(tip(
-                    "Versions are created when you save or restore the project.",
-                )),
-            ))
+            .child(
+                row().gap(px(6.)).child(label("Versions", 20., 28.)).child(
+                    icon_btn("ver-info", "info", p)
+                        .size(px(20.))
+                        .tooltip("Versions are created when you save or restore the project."),
+                ),
+            )
             .child(
                 col()
                     .overflow_hidden()
@@ -475,7 +476,9 @@ impl Workspace {
             .report
             .as_ref()
             .map(|r| r.issues.clone())
-            .unwrap_or_else(|| compiler::diagnostics(&self.build.logs));
+            .unwrap_or_else(|| {
+                compiler::diagnostics(&self.build.logs, &self.build.root, &self.files)
+            });
         for t in &self.tabs {
             for item in &t.syntax.problems {
                 list.push(compiler::Diagnostic {
@@ -562,7 +565,7 @@ impl Workspace {
                             .flex_1()
                             .gap(px(2.))
                             .child(label(text.clone(), 12., 16.).truncate())
-                            .child(label("latex", 11., 16.).text_color(rgb(0xa1a1aa))),
+                            .child(label("latex", 11., 16.).text_color(p.muted)),
                     )
                     .tooltip(tip(text))
                     .child(
@@ -662,11 +665,7 @@ impl Workspace {
                     .h(px(50.))
                     .border_b_2()
                     .border_color(transparent_black())
-                    .text_color(if p.dark {
-                        p.secondary
-                    } else {
-                        rgb(0x666666).into()
-                    })
+                    .text_color(p.secondary)
                     .cursor_pointer()
                     .when(selected, |s| s.text_color(p.text).border_color(p.text))
                     .child(title(name))
@@ -681,7 +680,7 @@ impl Workspace {
         };
         col()
             .size_full()
-            .bg(p.panel)
+            .bg(p.right_panel)
             .text_color(p.text)
             .child(bar)
             .child(content)

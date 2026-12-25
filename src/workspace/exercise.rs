@@ -15,7 +15,11 @@ impl Workspace {
         self.save_settings(cx);
         cx.spawn_in(w, async move |this, cx| {
             let mut d = Driver::new(this, cx);
-            let result = Self::exercise(&mut d).await;
+            let result = if dir.join("chat-activity").is_file() {
+                Self::exercise_activity(&mut d).await
+            } else {
+                Self::exercise(&mut d).await
+            };
             if result.is_err() {
                 let _ = d.read(|s, _| {
                     eprintln!(
@@ -326,7 +330,7 @@ impl Workspace {
             "Repeated Settings must reuse the window"
         );
         for size in [17, 14] {
-            prefs.click(918., 230.).await?;
+            prefs.click(912., 184.).await?;
             prefs.key("cmd-a").await?;
             prefs.type_text(&size.to_string()).await?;
             prefs.key("enter").await?;
@@ -392,55 +396,26 @@ impl Workspace {
         eprintln!("✓ zoom → PDF capture → tools/settings → resizing");
         Self::exercise_files(d).await?;
 
-        d.click(427., 794.).await?;
+        let input = d.read(|s, _| s.chat.layout.controls.get()[0].center())?;
+        d.click(input.x.into(), input.y.into()).await?;
         d.type_text("update document").await?;
         ensure!(
             d.read(|s, cx| s.chat.draft(cx) == "update document")?,
             "Composer input"
         );
         d.key("enter").await?;
-        for command in [false, true] {
-            d.until("tool prompt", |s, _| {
-                s.chat.question.is_some() || !s.chat.busy()
-            })
-            .await?;
-            ensure!(
-                d.read(|s, _| s
-                    .chat
-                    .question
-                    .as_ref()
-                    .is_some_and(|q| (q.kind == crate::agent::QuestionKind::Shell) == command))?,
-                "Missing prompt"
-            );
-            d.until("question layout", |s, _| !s.chat.animating())
-                .await?;
-            d.frame().await?;
-            d.shot(if command { "command" } else { "question" })?;
-            let answer = d.read(|s, _| s.chat.layout.answer.get())?;
-            d.click(answer.x.into(), answer.y.into()).await?;
-            ensure!(
-                d.read(|s, _| s
-                    .chat
-                    .question
-                    .as_ref()
-                    .is_none_or(|q| (q.kind == crate::agent::QuestionKind::Shell) != command))?,
-                "Answer button"
-            );
-        }
+        Self::exercise_approvals(d).await?;
         d.until("agent completion", |s, _| !s.chat.busy()).await?;
         ensure!(
             d.read(|s, _| s.chat.error.is_empty()
                 && s.chat.review.files.len() == 2
                 && s.chat.current.tokens == 28
-                && s.build
-                    .report
-                    .as_ref()
-                    .is_some_and(|r| r.artifact.is_some())
+                && s.build.report.as_ref().is_some_and(|r| r.pdf.is_some())
                 && s.chat
                     .current
                     .messages
                     .iter()
-                    .any(|m| m.text.starts_with("Compile  ")))?,
+                    .any(|m| m.text.starts_with("LaTeX check  ")))?,
             "End of assistant turn"
         );
         ensure!(

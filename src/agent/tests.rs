@@ -50,7 +50,9 @@ pub(super) fn new_turn(root: &std::path::Path, base: &str, model: &str, response
         root: root.into(),
         active: "main.tex".into(),
         settings: prefs,
+        latex: None,
         transcript,
+        permission_mode: PermissionMode::AskForApproval,
         extra_dirs: vec![],
         allowed: vec![],
     }
@@ -59,6 +61,31 @@ pub(super) fn new_turn(root: &std::path::Path, base: &str, model: &str, response
 #[test]
 fn runtime_check_accepts_platform_tool_registry() -> Result<()> {
     check_runtime()
+}
+
+fn check_latex(root: &std::path::Path, id: u64) -> compiler::Report {
+    let (log, rx) = async_channel::unbounded();
+    let result = compiler::compile(root, "main.tex", &false.into(), &log, false);
+    let mut lines = vec![];
+    let mut stamp = None;
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            compiler::Message::Line(line) => lines.push(line),
+            compiler::Message::Sources(source) => stamp = Some(source),
+            compiler::Message::Done(_) => unreachable!(),
+        }
+    }
+    if let Err(e) = &result {
+        lines.push(format!("Error: {e:#}"));
+    }
+    compiler::Report {
+        id,
+        tex: "main.tex".into(),
+        stamp,
+        elapsed: Duration::ZERO,
+        issues: compiler::diagnostics(&lines, "main.tex", &project::scan(root).unwrap()),
+        pdf: result.ok().map(|result| result.pdf),
+    }
 }
 
 #[test]
@@ -70,7 +97,7 @@ fn native_agent_multistep_and_resume() -> Result<()> {
         let root = dir.path();
         let source = "\\documentclass{article}\n\\title{Title}\n\\begin{document}Other text\\end{document}\n";
         fs::write(root.join("main.tex"), source)?;
-        let (_job, rx) = start(new_turn(root, &base, "fixture", responses));
+        let (_job, rx) = start(new_turn(root, &base, "fixture", responses), None);
         let mut review = Review::default();
         let mut text = String::new();
         let mut usage = 0;
@@ -79,34 +106,29 @@ fn native_agent_multistep_and_resume() -> Result<()> {
         loop {
             match rx.recv_blocking()? {
                 Event::Text(delta) => text.push_str(&delta),
+                Event::Activity(_) => (),
                 Event::Action(_, detail) => ensure!(!detail.starts_with("Error:"), "{detail}"),
                 Event::Usage(tokens, _) => usage = tokens,
-                Event::Question(q) => {
-                    let index = usize::from(q.kind == QuestionKind::Shell);
-                    q.answer.send(q.choices[index].clone()).unwrap();
+                Event::Input(request) => {
+                    assert_eq!(request.questions.len(), 1);
+                    assert_eq!(request.questions[0].choices()[0].title(), ("Yes", true));
+                    request.reply.send(vec![Some("Yes".into())]).unwrap();
                 }
-                Event::Change(p, tx) => {
+                Event::Approval(q) => {
+                    q.reply.send(true).unwrap();
+                }
+                Event::Change(p, preview, tx) => {
+                    assert_eq!(preview.path, p.path);
+                    assert_eq!(preview.creating, p.before.is_none());
                     changes += 1;
                     tx.send(review.apply(root, p)).unwrap();
                 }
-                Event::Build(BuildMode::Compile, tx) => {
+                Event::AfterEdits(tx) => {
                     compiled += 1;
-                    let (log, _rx) = async_channel::unbounded();
-                    let result = compiler::compile(root, "main.tex", &false.into(), &log, false)?;
-                    tx.send(Ok(Some(compiler::Report {
-                        id: compiled,
-                        tex: result.tex,
-                        elapsed: result.elapsed,
-                        issues: Vec::new(),
-                        artifact: Some(compiler::Artifact {
-                            name: result.pdf,
-                            data: Arc::new(result.data),
-                            stamp: result.stamp,
-                        }),
-                    })))
-                    .ok();
+                    let report = check_latex(root, compiled);
+                    assert!(report.pdf.is_some(), "{:?}", report.issues);
+                    let _ = tx.send(Ok(report));
                 }
-                Event::Build(..) => bail!("Unexpected request for previous build"),
                 Event::End(outcome) => {
                     outcome?;
                     break;
@@ -131,7 +153,7 @@ fn native_agent_multistep_and_resume() -> Result<()> {
         turn.transcript
             .messages
             .push(Message::new(Role::User, "Continue"));
-        let (_next, rx) = start(turn);
+        let (_next, rx) = start(turn, None);
         loop {
             if let Event::End(outcome) = rx.recv_blocking()? {
                 outcome?;
@@ -143,16 +165,171 @@ fn native_agent_multistep_and_resume() -> Result<()> {
 }
 
 #[test]
+fn chat_can_find_and_edit_an_unopened_chapter_from_the_project_map() -> Result<()> {
+    let (_server, base) = fixture()?;
+    for responses in [true, false] {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let chapter = format!("{}.tex", uuid::Uuid::new_v4());
+        let main = format!("\\documentclass{{book}}\\input{{intro}}\\input{{{chapter}}}");
+        let intro = r"\chapter{Introduction}";
+        fs::write(root.join("main.tex"), &main)?;
+        fs::write(root.join("intro.tex"), intro)?;
+        fs::write(root.join(&chapter), r"\chapter{Methods} The entropy of X.")?;
+        let mut turn = new_turn(root, &base, "project-map", responses);
+        turn.active = "intro.tex".into();
+        turn.transcript.messages[0].text =
+            "Clarify the entropy definition throughout the paper".into();
+        turn.allowed = vec!["Read".into(), "Edit".into()];
+        turn.settings.realtime = false;
+        let (_job, events) = start(turn, None);
+        let mut review = Review::default();
+        let mut approvals = 0;
+        let mut shown = None;
+        loop {
+            match events.recv_blocking()? {
+                Event::Approval(q) => {
+                    let ApprovalAction::Edit(preview) = q.action else {
+                        bail!("Missing edit preview")
+                    };
+                    assert_eq!(preview.path, chapter);
+                    assert_eq!((preview.deletions, preview.additions), (1, 1));
+                    assert_eq!(
+                        preview.lines[0].text,
+                        fs::read_to_string(root.join(&chapter))?
+                    );
+                    assert!(preview.lines[1].text.contains("Shannon entropy of X"));
+                    shown = Some(preview);
+                    approvals += 1;
+                    q.reply.send(true).unwrap();
+                }
+                Event::Change(p, preview, reply) => {
+                    assert!(Arc::ptr_eq(&shown.take().unwrap(), &preview));
+                    assert_eq!(p.path, chapter);
+                    reply.send(review.apply(root, p)).unwrap();
+                }
+                Event::End(result) => {
+                    result?;
+                    break;
+                }
+                Event::AfterEdits(_) => bail!("Automatic compilation is off"),
+                _ => {}
+            }
+        }
+        assert_eq!(approvals, 1);
+        assert_eq!(review.files.len(), 1);
+        assert!(project::read(root, &chapter)?.contains("Shannon entropy of X"));
+        assert_eq!(project::read(root, "intro.tex")?, intro);
+        assert_eq!(project::read(root, "main.tex")?, main);
+    }
+    Ok(())
+}
+
+#[test]
 fn interrupt_stalled_http_request() -> Result<()> {
     let (_server, base) = fixture()?;
     let dir = tempfile::tempdir()?;
     let turn = new_turn(dir.path(), &base, "cancel", true);
-    let (job, rx) = start(turn);
+    let (job, rx) = start(turn, None);
     std::thread::sleep(Duration::from_millis(1300));
     let start_time = std::time::Instant::now();
     job.cancel();
     assert!(matches!(rx.recv_blocking()?, Event::End(Err(_))));
     assert!(start_time.elapsed() < Duration::from_secs(5));
+    Ok(())
+}
+
+#[test]
+fn plans_and_questions_round_trip_in_read_only_mode() -> Result<()> {
+    let (_server, base) = fixture()?;
+    for responses in [true, false] {
+        let root = tempfile::tempdir()?;
+        fs::write(root.path().join("main.tex"), "Test")?;
+        let mut turn = new_turn(root.path(), &base, "interaction", responses);
+        turn.permission_mode = PermissionMode::ReadOnly;
+        let (_running, rx) = start(turn, None);
+        let mut plans = Vec::new();
+        let mut asked = false;
+        loop {
+            match rx.recv_blocking()? {
+                Event::Activity(_) | Event::Text(_) | Event::Usage(..) => {}
+                Event::Action(name, detail) if name == "update_plan" => {
+                    let plan = serde_json::from_str::<UpdatePlan>(&detail)?;
+                    plans.push(plan.active());
+                }
+                Event::Input(request) => {
+                    assert_eq!(request.questions.len(), 3);
+                    assert!(request.questions[1].choices().is_empty());
+                    assert_eq!(
+                        request.questions[0].choices()[1].title(),
+                        ("Detailed", false)
+                    );
+                    request
+                        .reply
+                        .send(vec![Some("Detailed".into()), Some("entropy".into()), None])
+                        .unwrap();
+                    asked = true;
+                }
+                Event::Action(name, detail) => {
+                    assert_eq!(name, "request_user_input");
+                    let answer = serde_json::from_str::<Value>(&detail)?;
+                    assert_eq!(answer["answers"]["audience"]["answers"], json!([]));
+                }
+                Event::End(result) => {
+                    result?;
+                    break;
+                }
+                _ => bail!("Unexpected side effect while asking questions"),
+            }
+        }
+        assert!(asked);
+        assert_eq!(plans, vec![Some(1), None]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_freeform_answer_cannot_approve_a_write() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let turn = new_turn(root.path(), "http://localhost:1/v1", "local", true);
+    let (sender, rx) = async_channel::unbounded();
+    let worker = Worker {
+        turn,
+        sender,
+        job: Arc::default(),
+    };
+    let task = std::thread::spawn(move || {
+        let request = Tool::parse(
+            "request_user_input",
+            r#"{"questions":[{"id":"label","header":"Label","question":"Which label?","options":[]}]}"#,
+            &[],
+        )?;
+        let reply = worker.invoke(&request)?;
+        assert!(reply.summary().contains("Allow edit"));
+        let write = Tool::parse(
+            "Write",
+            r#"{"file_path":"note.txt","content":"Private draft\n"}"#,
+            &[],
+        )?;
+        Ok::<_, anyhow::Error>(worker.invoke(&write).unwrap_err().to_string())
+    });
+    let Event::Input(input) = rx.recv_blocking()? else {
+        bail!("Expected a form")
+    };
+    input.reply.send(vec![Some("Allow edit".into())]).unwrap();
+    let Event::Approval(approval) = rx.recv_blocking()? else {
+        bail!("Expected permission request")
+    };
+    let ApprovalAction::Edit(diff) = approval.action else {
+        bail!("Missing preview")
+    };
+    assert!(diff.creating);
+    assert_eq!(diff.lines[0].text, "Private draft\n");
+    assert!(!root.path().join("note.txt").exists());
+    approval.reply.send(false).unwrap();
+    assert!(task.join().unwrap()?.contains("declined"));
+    assert!(rx.try_recv().is_err());
+    assert!(!root.path().join("note.txt").exists());
     Ok(())
 }
 
@@ -165,7 +342,9 @@ fn scoped_tools_and_shell_are_read_only() -> Result<()> {
     fs::write(tmp.path().join("private.txt"), "NOT AUTHORIZED")?;
     fs::write(root.join("notes.txt"), "visible")?;
     std::os::unix::fs::symlink(tmp.path().join("private.txt"), root.join("alias.txt"))?;
-    let turn = new_turn(&root, "http://localhost:1/v1", "local", true);
+    let mut turn = new_turn(&root, "http://localhost:1/v1", "local", true);
+    // Invalid Write paths must fail even without the interactive approval step.
+    turn.permission_mode = PermissionMode::FullAccess;
     let (sender, _rx) = async_channel::bounded(20);
     let worker = Worker {
         job: Arc::default(),
@@ -211,7 +390,7 @@ fn page_images_reach_both_model_protocols() -> Result<()> {
     let pdf = crate::reader::tests::sample_pdf("tttsittttttt");
     fs::write(dir.path().join("document.pdf"), pdf)?;
     for responses in [true, false] {
-        let (_running, rx) = start(new_turn(dir.path(), &base, "pdf", responses));
+        let (_running, rx) = start(new_turn(dir.path(), &base, "pdf", responses), None);
         let mut reads = 0;
         loop {
             match rx.recv_blocking()? {
@@ -223,7 +402,7 @@ fn page_images_reach_both_model_protocols() -> Result<()> {
                     assert!(!detail.contains("Page 6 of 12"));
                     assert!(!detail.contains("base64,"));
                 }
-                Event::Text(_) | Event::Usage(..) => (),
+                Event::Text(_) | Event::Usage(..) | Event::Activity(_) => (),
                 Event::End(outcome) => {
                     outcome?;
                     break;
@@ -237,7 +416,7 @@ fn page_images_reach_both_model_protocols() -> Result<()> {
 }
 
 #[test]
-fn compile_diagnose_repair_and_export() -> Result<()> {
+fn latex_hook_reports_a_failed_edit_then_its_repair() -> Result<()> {
     let (_server, base) = fixture()?;
     for responses in [true, false] {
         let dir = tempfile::tempdir()?;
@@ -245,75 +424,44 @@ fn compile_diagnose_repair_and_export() -> Result<()> {
         let source =
             "\\documentclass{article}\n\\begin{document}\nStarting content\n\\end{document}\n";
         fs::write(root.join("main.tex"), source)?;
-        fs::create_dir(root.join("exports"))?;
-        let export = root.join("exports/proof.pdf");
-        fs::write(&export, b"protected")?;
-        let (_running, rx) = start(new_turn(&root, &base, "repair", responses));
+        let mut turn = new_turn(&root, &base, "repair", responses);
+        turn.allowed = vec!["Read".into(), "Edit".into()];
+        let (_running, rx) = start(turn, None);
         let mut review = Review::default();
-        let mut report = None;
-        let mut compiles = 0;
-        let mut prompts = 0;
-        let mut diagnoses = 0;
+        let mut checks = 0;
+        let mut diagnoses = vec![];
         loop {
             match rx.recv_blocking()? {
                 Event::Action(name, detail) => {
                     ensure!(!detail.starts_with("Error:"), "{name}: {detail}");
-                    if name.starts_with("ReadCompileErrors") {
-                        diagnoses += 1;
-                        assert!(detail.contains("main.tex"), "{detail}");
+                    if name.starts_with("LaTeX check") {
+                        diagnoses.push(serde_json::from_str::<Value>(&detail)?);
                     }
                 }
-                Event::Text(_) | Event::Usage(..) => (),
-                Event::Question(q) => {
-                    prompts += 1;
-                    assert_eq!(q.kind, QuestionKind::Overwrite);
-                    assert_eq!(q.text, "exports/proof.pdf");
-                    assert_eq!(fs::read(&export)?, b"protected");
-                    q.answer.send("Overwrite".into()).unwrap();
+                Event::Text(_) | Event::Usage(..) | Event::Activity(_) => (),
+                Event::Input(_) => bail!("Unexpected question during repair"),
+                Event::Approval(q) => {
+                    assert!(
+                        matches!(q.action, ApprovalAction::Edit(diff) if diff.path == "main.tex")
+                    );
+                    q.reply.send(true).unwrap();
                 }
-                Event::Change(p, tx) => tx.send(review.apply(&root, p)).unwrap(),
-                Event::Build(mode, tx) => {
-                    if matches!(mode, BuildMode::Compile) {
-                        compiles += 1;
-                        let (log, rx) = async_channel::unbounded();
-                        let result =
-                            compiler::compile(&root, "main.tex", &false.into(), &log, false);
-                        let mut lines = std::iter::from_fn(|| rx.try_recv().ok())
-                            .filter_map(|m| {
-                                if let compiler::Message::Line(s) = m {
-                                    Some(s)
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect::<Vec<_>>();
-                        if let Err(err) = &result {
-                            lines.push(format!("Error: {err:#}"));
-                        }
-                        assert_eq!(result.is_ok(), compiles == 2, "{lines:?}");
-                        let issues = compiler::diagnostics(&lines);
-                        if compiles == 1 {
-                            assert!(
-                                issues
-                                    .iter()
-                                    .any(|d| d.severity == "error" && d.line == Some(3)),
-                                "{issues:?}"
-                            );
-                            assert!(!root.join("main.pdf").exists());
-                        }
-                        report = Some(compiler::Report {
-                            id: compiles,
-                            tex: "main.tex".into(),
-                            elapsed: Duration::ZERO,
-                            issues,
-                            artifact: result.ok().map(|b| compiler::Artifact {
-                                name: b.pdf,
-                                data: Arc::new(b.data),
-                                stamp: b.stamp,
-                            }),
-                        });
+                Event::Change(p, _, tx) => tx.send(review.apply(&root, p)).unwrap(),
+                Event::AfterEdits(tx) => {
+                    checks += 1;
+                    let report = check_latex(&root, checks);
+                    assert!(report.current(&root)?);
+                    assert_eq!(report.pdf.is_some(), checks == 2, "{:?}", report.issues);
+                    if checks == 1 {
+                        assert!(
+                            report
+                                .issues
+                                .iter()
+                                .any(|d| d.severity == "error" && d.line == Some(3))
+                        );
+                        assert!(!root.join("main.pdf").exists());
                     }
-                    let _ = tx.send(Ok(report.clone()));
+                    tx.send(Ok(report)).ok();
                 }
                 Event::End(outcome) => {
                     outcome?;
@@ -321,14 +469,16 @@ fn compile_diagnose_repair_and_export() -> Result<()> {
                 }
             }
         }
-        assert_eq!(compiles, 2);
-        assert_eq!(diagnoses, 2);
-        assert_eq!(prompts, 1);
+        assert_eq!(checks, 2);
+        assert_eq!(diagnoses.len(), 2);
+        assert_eq!(diagnoses[0]["success"], false);
+        assert_eq!(diagnoses[1]["success"], true);
+        assert_eq!(diagnoses[1]["pdf"], "main.pdf");
         assert_eq!(
             fs::read_to_string(root.join("main.tex"))?,
             source.replace("Starting content", "Fixed by Prism")
         );
-        assert_eq!(fs::read(&export)?, fs::read(root.join("main.pdf"))?);
+        assert!(root.join("main.pdf").is_file());
         review.resolve(&root, "main.tex", None, false)?;
         assert_eq!(fs::read_to_string(root.join("main.tex"))?, source);
     }
@@ -346,7 +496,7 @@ fn failed_or_redirected_requests_do_not_disclose_service_text() -> Result<()> {
         ("status-500", "500"),
         ("incomplete", "closed"),
     ] {
-        let (_running, rx) = start(new_turn(dir.path(), &base, name, true));
+        let (_running, rx) = start(new_turn(dir.path(), &base, name, true), None);
         loop {
             match rx.recv_blocking()? {
                 Event::Text(_) | Event::Usage(..) => (),
@@ -392,12 +542,18 @@ fn edit_requires_a_current_source_read_and_review_preserves_undo() -> Result<()>
     let invalid = Tool::parse("Read", r#"{"file_path":"main.tex","pages":"1"}"#, &[])?;
     let task = std::thread::spawn(move || {
         let mut review = Review::default();
+        let mut approvals = 0;
         while let Ok(event) = rx.recv_blocking() {
-            if let Event::Change(p, tx) = event {
-                tx.send(review.apply(tmp.path(), p)).unwrap();
+            match event {
+                Event::Approval(q) => {
+                    approvals += 1;
+                    q.reply.send(true).unwrap();
+                }
+                Event::Change(p, _, tx) => tx.send(review.apply(tmp.path(), p)).unwrap(),
+                _ => (),
             }
         }
-        (review, tmp)
+        (review, tmp, approvals)
     });
     for tool in [&edit, &write] {
         assert!(
@@ -444,7 +600,8 @@ fn edit_requires_a_current_source_read_and_review_preserves_undo() -> Result<()>
             .contains("Replacements: 2000")
     );
     drop(worker);
-    let (mut review, tmp) = task.join().unwrap();
+    let (mut review, tmp, approvals) = task.join().unwrap();
+    assert_eq!(approvals, 2, "Only valid proposals should ask for approval");
     assert_eq!(review.files.len(), 1);
     assert_eq!(
         fs::read_to_string(&path)?,
@@ -456,104 +613,72 @@ fn edit_requires_a_current_source_read_and_review_preserves_undo() -> Result<()>
 }
 
 #[test]
-fn export_rejects_unsafe_paths_declines_and_stale_builds() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path().canonicalize()?;
-    let source = root.join("main.tex");
+fn turn_snapshot_rejects_stale_errors_even_if_a_pdf_exists() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let path = root.join("main.tex");
     fs::write(
-        &source,
-        "\\documentclass{article}\n\\begin{document}Old\\end{document}\n",
+        &path,
+        "\\documentclass{article}\n\\begin{document}\n\\badprismcommand\n\\end{document}\n",
     )?;
-    let (log, _rx) = async_channel::unbounded();
-    let built = compiler::compile(&root, "main.tex", &false.into(), &log, false)?;
-    let preview = compiler::Report {
-        id: 1,
-        tex: "main.tex".into(),
-        elapsed: built.elapsed,
-        issues: vec![],
-        artifact: Some(compiler::Artifact {
-            name: built.pdf,
-            data: Arc::new(built.data),
-            stamp: built.stamp,
-        }),
-    };
-    assert!(preview.current(&root)?);
-    fs::write(&source, "\\badprismcommand")?;
-    assert!(!preview.current(&root)?);
-    fs::write(root.join("old.pdf"), "author")?;
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(tmp.path().parent().unwrap(), root.join("linked"))?;
-    let turn = new_turn(&root, "http://localhost:1/v1", "local", true);
-    let (sender, rx) = async_channel::unbounded();
-    let worker = Worker {
-        turn,
-        job: Arc::default(),
-        sender,
-    };
-    let mut builds = build::Builds::default();
-    let run = |builds: &mut build::Builds, path: &str| -> Result<Output> {
-        let tool = Tool::parse("ExportPDF", &json!({"file_path":path}).to_string(), &[])?;
-        builds.execute(&worker, &tool)
-    };
-    let task = std::thread::spawn(move || {
-        let mut prompts = 0;
-        let mut compiles = 0;
-        let mut current = preview;
-        while let Ok(event) = rx.recv_blocking() {
-            match event {
-                Event::Question(q) => {
-                    assert_eq!(q.kind, QuestionKind::Overwrite);
-                    assert_eq!(q.text, "old.pdf");
-                    prompts += 1;
-                    q.answer.send("Cancel".into()).unwrap();
-                }
-                Event::Build(mode, tx) => {
-                    if matches!(mode, BuildMode::Compile) {
-                        compiles += 1;
-                        current.id += 1;
-                        current.artifact = None;
-                        current.issues =
-                            compiler::diagnostics(&["error: main.tex:1: Bad command".into()]);
-                    }
-                    let _ = tx.send(Ok(Some(current.clone())));
-                }
-                Event::Action(..) => (),
-                _ => panic!("Unexpected export side effect"),
-            }
-        }
-        (prompts, compiles)
-    });
-    let mut invalid = vec![
-        "/tmp/file.pdf",
-        "../file.pdf",
-        "file.tex",
-        ".hidden/file.pdf",
-        "external_1/out.pdf",
-    ];
-    #[cfg(unix)]
-    invalid.push("linked/out.pdf");
-    #[cfg(windows)]
-    invalid.push("linked/out.pdf");
-    for invalid in invalid {
-        assert!(run(&mut builds, invalid).is_err(), "{invalid}");
-    }
+    fs::write(root.join("main.pdf"), "older preview")?;
+    let mut turn = new_turn(root, "http://localhost:1/v1", "local", true);
+    turn.latex = Some(check_latex(root, 1));
+    let snapshot = context::snapshot(&turn)?;
+    assert_eq!(snapshot["latex_check"]["success"], false);
     assert!(
-        run(&mut builds, "old.pdf")
-            .unwrap_err()
-            .to_string()
-            .contains("declined")
+        snapshot["latex_check"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["line"] == 3)
     );
-    let result = run(&mut builds, "new.pdf")?;
-    assert!(result.summary().contains("Export failed"));
-    drop(worker);
-    assert_eq!(task.join().unwrap(), (1, 1));
-    assert_eq!(fs::read(root.join("old.pdf"))?, b"author");
-    assert!(!root.join("new.pdf").exists());
+    turn.allowed = vec!["Glob".into()];
+    assert!(context::snapshot(&turn)?["latex_check"].is_null());
+    turn.allowed.clear();
+    fs::write(
+        &path,
+        "\\documentclass{article}\n\\begin{document}Fixed\\end{document}\n",
+    )?;
+    assert!(context::snapshot(&turn)?["latex_check"].is_null());
+    turn.latex = Some(check_latex(root, 2));
+    assert_eq!(context::snapshot(&turn)?["latex_check"]["success"], true);
     Ok(())
 }
 
 #[test]
-fn ordered_parallel_reads_do_not_cross_edit_and_compile_boundaries() -> Result<()> {
+fn cached_latex_error_identifies_the_unopened_chapter() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("chapters"))?;
+    fs::write(
+        root.join("main.tex"),
+        "\\documentclass{article}\n\\begin{document}\n\\input{chapters/appendix}\n\\end{document}\n",
+    )?;
+    let chapter = root.join("chapters/appendix.tex");
+    fs::write(&chapter, "First line\n\\badprismcommand\n")?;
+    let mut turn = new_turn(root, "http://localhost:1/v1", "local", true);
+    turn.latex = Some(check_latex(root, 1));
+    let map = context::snapshot(&turn)?;
+    let report = &map["latex_check"];
+    assert_eq!(report["main"], "main.tex");
+    assert_eq!(report["errors"], 1, "{report}");
+    let issue = &report["diagnostics"][0];
+    assert_eq!(issue["file"], "chapters/appendix.tex", "{report}");
+    assert_eq!(issue["line"], 2);
+    assert!(
+        issue["context"]
+            .as_str()
+            .unwrap()
+            .contains("badprismcommand")
+    );
+    fs::write(chapter, "First line\nCorrected text\n")?;
+    assert!(context::snapshot(&turn)?["latex_check"].is_null());
+    Ok(())
+}
+
+#[test]
+fn ordered_parallel_reads_observe_the_edit_before_one_latex_check() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("project");
     let outside = tmp.path().join("supplement");
@@ -577,40 +702,44 @@ fn ordered_parallel_reads_do_not_cross_edit_and_compile_boundaries() -> Result<(
             ("Edit",json!({"file_path":"main.tex","old_string":"one","new_string":"two","replace_all":true})),
             ("Read",json!({"file_path":"main.tex"})),
             ("Grep",json!({"pattern":"two"})),
-            ("Compile",json!({})),
-            ("ReadCompileErrors",json!({})),
+            ("Write",json!({"file_path":"chapter.tex","content":"Chapter two\n"})),
+            ("Write",json!({"file_path":"notes.md","content":"Note\n"})),
         ].into_iter().enumerate().map(|(i,(name,args))|stream::Call{id:i.to_string(),name:name.into(),args:args.to_string()}).collect::<Vec<_>>();
-        worker.execute(&calls, &mut build::Builds::default())
+        worker.execute(&calls, &mut latex::Hook::default())
     });
     let mut review = Review::default();
     let mut builds = 0;
     let mut actions = vec![];
     while let Ok(event) = rx.recv_blocking() {
         match event {
-            Event::Change(p, tx) => tx.send(review.apply(&root, p)).unwrap(),
+            Event::Approval(q) => {
+                assert!(matches!(q.action, ApprovalAction::Edit(diff)
+                    if matches!(diff.path.as_str(), "main.tex" | "chapter.tex" | "notes.md")));
+                q.reply.send(true).unwrap();
+            }
+            Event::Change(p, _, tx) => tx.send(review.apply(&root, p)).unwrap(),
             Event::Action(name, _) => actions.push(name),
-            Event::Build(mode, tx) => {
-                if matches!(mode, BuildMode::Compile) {
-                    builds += 1;
-                }
-                let _ = tx.send(Ok(Some(compiler::Report {
+            Event::Activity(_) => (),
+            Event::AfterEdits(tx) => {
+                builds += 1;
+                assert_eq!(fs::read_to_string(root.join("main.tex"))?, "two two\n");
+                assert!(root.join("chapter.tex").is_file() && root.join("notes.md").is_file());
+                let _ = tx.send(Ok(compiler::Report {
                     id: builds,
                     tex: "main.tex".into(),
                     issues: vec![],
                     elapsed: Duration::ZERO,
-                    artifact: Some(compiler::Artifact {
-                        name: "main.pdf".into(),
-                        data: Arc::default(),
-                        stamp: [0; 32],
-                    }),
-                })));
+                    pdf: Some("main.pdf".into()),
+                    stamp: None,
+                }));
             }
             _ => bail!("Unexpected side effect"),
         }
     }
     let results = task.join().unwrap()?;
     assert_eq!(results.len(), 8);
-    assert_eq!(actions.len(), 8);
+    assert_eq!(actions.len(), 9);
+    assert_eq!(actions[8], "LaTeX check  main.tex");
     assert!(actions[2].starts_with("Read  external_1/note.txt"));
     assert!(results[0].summary().contains("one one"));
     assert!(results[1].summary().contains("main.tex:1: one one"));
@@ -619,13 +748,43 @@ fn ordered_parallel_reads_do_not_cross_edit_and_compile_boundaries() -> Result<(
     assert!(results[4].summary().contains("two two"));
     assert!(results[5].summary().contains("main.tex:1: two two"));
     assert_eq!(builds, 1);
-    assert_eq!(
-        serde_json::from_str::<Value>(&results[6].summary())?["success"],
-        true
-    );
-    assert_eq!(
-        serde_json::from_str::<Value>(&results[7].summary())?["build_id"],
-        1
-    );
+    assert!(!results[3].summary().contains("build_id"));
+    assert!(results[6].summary().contains("\"success\":true"));
+    assert!(results[6].summary().contains("\"build_id\":1"));
+    assert!(!results[7].summary().contains("build_id"));
+    Ok(())
+}
+
+#[test]
+fn hook_discards_a_report_superseded_while_waiting() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::write(
+        root.join("main.tex"),
+        "\\documentclass{article}\n\\begin{document}\n\\badprismcommand\n\\end{document}\n",
+    )?;
+    let failed = check_latex(root, 1);
+    assert!(failed.pdf.is_none() && failed.current(root)?);
+    let (sender, rx) = async_channel::unbounded();
+    let worker = Worker {
+        turn: new_turn(root, "http://localhost:1/v1", "local", true),
+        job: Arc::default(),
+        sender,
+    };
+    let task = std::thread::spawn(move || -> Result<String> {
+        let mut output = Output::text("Edited main.tex");
+        latex::Hook::default().after_edits(&worker, &mut output)?;
+        Ok(output.summary())
+    });
+    assert!(matches!(rx.recv_blocking()?, Event::Activity(_)));
+    let Event::AfterEdits(tx) = rx.recv_blocking()? else {
+        bail!("Expected a LaTeX check")
+    };
+    fs::write(root.join("main.tex"), "Newer text from the author")?;
+    tx.send(Ok(failed)).ok();
+    let result = task.join().unwrap()?;
+    assert!(result.contains("Discarded the outdated result"));
+    assert!(!result.contains("badprismcommand") && !result.contains("diagnostics"));
+    assert!(matches!(rx.recv_blocking()?, Event::Action(_, msg) if msg.starts_with("Error:")));
     Ok(())
 }
