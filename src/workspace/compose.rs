@@ -241,6 +241,12 @@ impl Chat {
             .map(|c| c.title.clone())
             .unwrap_or_default()
     }
+    pub(super) fn request_permission(&self) -> conversation::PermissionMode {
+        self.pins
+            .iter()
+            .find_map(|pin| pin.passage.as_ref())
+            .map_or(self.permission_mode, |p| p.permission(self.permission_mode))
+    }
     pub fn draft(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
     }
@@ -448,6 +454,53 @@ impl Workspace {
         }
         col().flex_1().child(list)
     }
+    pub(super) fn prepare_chat(
+        &mut self,
+        mut pin: Attachment,
+        prompt: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.chat.busy() {
+            self.msg("Finish the current reply first.", false, cx);
+            return;
+        }
+        if self.chat.pins.iter().any(|p| p.instruction.is_some()) {
+            self.expand_chat(w, cx);
+            self.msg(
+                "Remove the previous request attachment or send it first.",
+                false,
+                cx,
+            );
+            return;
+        }
+        let draft = self.chat.draft(cx);
+        let prefix = if draft.is_empty() {
+            prompt.to_owned()
+        } else {
+            format!("{prompt}\n\n")
+        };
+        let next = format!("{prefix}{draft}");
+        pin.instruction = Some(prefix);
+        self.chat.pins.push(pin);
+        self.chat.set(next, w, cx);
+        self.chat.error.clear();
+        self.expand_chat(w, cx);
+    }
+
+    pub(super) fn remove_pin(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if i >= self.chat.pins.len() {
+            return;
+        }
+        let removed = self.chat.pins.remove(i);
+        if let Some(prefix) = removed.instruction
+            && let Some(rest) = self.chat.draft(cx).strip_prefix(&prefix)
+        {
+            self.chat.set(rest.into(), w, cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn pin_text(&mut self, name: String, content: String, cx: &mut Context<Self>) {
         self.chat.pins.push(Attachment::text(name, content));
         cx.notify()
@@ -529,6 +582,10 @@ impl Workspace {
     }
     pub(super) fn prompt(&mut self, suggest: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.expand_chat(w, cx);
+        if self.chat.pins.iter().any(|pin| pin.instruction.is_some()) {
+            self.msg("Send or remove the prepared request first.", false, cx);
+            return;
+        }
         if !suggest.is_empty() {
             self.chat.set(suggest.into(), w, cx);
             self.submit_chat(w, cx);
@@ -698,7 +755,7 @@ impl Workspace {
                 return true;
             }
             if key == "backspace" && self.chat.draft(cx).is_empty() && !self.chat.pins.is_empty() {
-                self.chat.pins.pop();
+                self.remove_pin(self.chat.pins.len() - 1, w, cx);
                 return true;
             }
         }
@@ -1004,39 +1061,35 @@ impl Workspace {
                 .w_full()
                 .flex_shrink_0();
             for (i, pin) in self.chat.pins.iter().enumerate() {
-                chips =
-                    chips.child(
-                        row()
-                            .gap(px(5.))
-                            .rounded(px(7.))
-                            .bg(p.hover)
-                            .px(px(6.))
-                            .h(px(26.))
-                            .max_w(px(226.))
-                            .flex_shrink_0()
-                            .child(
-                                icon(
-                                    if pin.image.is_some() {
-                                        "image"
-                                    } else if pin.label.starts_with("Skill · ") {
-                                        "sparkles"
-                                    } else {
-                                        "paperclip"
-                                    },
-                                    12.,
-                                )
-                                .text_color(p.muted),
+                chips = chips.child(
+                    row()
+                        .gap(px(5.))
+                        .rounded(px(7.))
+                        .bg(p.hover)
+                        .px(px(6.))
+                        .h(px(26.))
+                        .max_w(px(226.))
+                        .flex_shrink_0()
+                        .child(
+                            icon(
+                                if pin.image.is_some() {
+                                    "image"
+                                } else if pin.label.starts_with("Skill · ") {
+                                    "sparkles"
+                                } else {
+                                    "paperclip"
+                                },
+                                12.,
                             )
-                            .child(label(pin.label.clone(), 12., 16.).truncate())
-                            .child(icon_btn(("unpin", i), "x", p).size(px(16.)).on_click(
-                                cx.listener(move |s, _, _, cx| {
-                                    if i < s.chat.pins.len() {
-                                        s.chat.pins.remove(i);
-                                    }
-                                    cx.notify()
-                                }),
-                            )),
-                    );
+                            .text_color(p.muted),
+                        )
+                        .child(label(pin.label.clone(), 12., 16.).truncate())
+                        .child(
+                            icon_btn(("unpin", i), "x", p)
+                                .size(px(16.))
+                                .on_click(cx.listener(move |s, _, w, cx| s.remove_pin(i, w, cx))),
+                        ),
+                );
             }
             if self.chat.pending_pins > 0 {
                 chips = chips.child(label("Reading attachments…", 12., 26.).text_color(p.muted));
@@ -1091,7 +1144,7 @@ impl Workspace {
             .menu
             .as_ref()
             .is_some_and(|(popup, _)| matches!(popup, Popup::Permission));
-        let mode = self.chat.permission_mode;
+        let mode = self.chat.request_permission();
         let model_width = (self.editor_width - if plan { 400. } else { 306. }).clamp(72., 205.);
         let mut footer = row()
             .px(px(12.))
@@ -1138,7 +1191,11 @@ impl Workspace {
                     .gap(px(5.))
                     .text_color(p.secondary)
                     .when(permission_menu_open, |s| s.bg(p.active))
-                    .tooltip("Change permissions")
+                    .tooltip(if mode == self.chat.permission_mode {
+                        "Change permissions"
+                    } else {
+                        "This request has fewer permissions than the chat default"
+                    })
                     .child(icon(permission_icon(mode), 14.))
                     .when(self.editor_width >= 560., |d| {
                         d.child(label(permission_label(mode), 12., 16.))

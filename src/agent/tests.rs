@@ -613,6 +613,76 @@ fn edit_requires_a_current_source_read_and_review_preserves_undo() -> Result<()>
 }
 
 #[test]
+fn fresh_tool_read_cannot_authorize_an_outdated_or_out_of_scope_rewrite() -> Result<()> {
+    use crate::conversation::passage::{Intent, Passage};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let file = root.join("main.tex");
+    let text = "Begin\nIt works $x$.\nEnd";
+    let mut turn = new_turn(root, "http://localhost:1/v1", "local", true);
+    turn.transcript.messages[0].context.push(Passage::pin(
+        "@main.tex".into(),
+        "main.tex",
+        text,
+        6..text.len() - 4,
+        Intent::Revise,
+    )?);
+    let (sender, rx) = async_channel::unbounded();
+    let worker = Worker {
+        turn,
+        sender,
+        job: Arc::default(),
+    };
+    let read = Tool::parse("Read", r#"{"file_path":"main.tex"}"#, &[])?;
+    let edit = |old: &str, new: &str| {
+        Tool::Edit(tools::Edit {
+            file_path: "main.tex".into(),
+            old_string: old.into(),
+            new_string: new.into(),
+            replace_all: None,
+        })
+    };
+    let valid = edit("It works", "The method works");
+    let t = std::thread::spawn(move || {
+        let mut review = Review::default();
+        let mut approvals = 0;
+        while let Ok(event) = rx.recv_blocking() {
+            match event {
+                Event::Approval(approval) => {
+                    approvals += 1;
+                    approval.reply.send(true).unwrap();
+                }
+                Event::Change(p, _, tx) => tx.send(review.apply(tmp.path(), p)).unwrap(),
+                _ => (),
+            }
+        }
+        (approvals, review, tmp)
+    });
+    fs::write(&file, format!("{text}!"))?;
+    worker.invoke(&read)?;
+    assert!(
+        worker
+            .invoke(&valid)
+            .unwrap_err()
+            .to_string()
+            .contains("since selection")
+    );
+    fs::write(&file, text)?;
+    worker.invoke(&read)?;
+    assert!(worker.invoke(&edit("End", "Done")).is_err());
+    assert!(worker.invoke(&edit("$x$", "$y$")).is_err());
+    worker.invoke(&valid)?;
+    assert!(worker.invoke(&edit("method", "test")).is_err());
+    drop(worker);
+    let (approvals, mut review, tmp) = t.join().unwrap();
+    assert_eq!(approvals, 1);
+    assert_eq!(fs::read_to_string(&file)?, text.replace("It", "The method"));
+    review.resolve(tmp.path(), "main.tex", None, false)?;
+    assert_eq!(fs::read_to_string(file)?, text);
+    Ok(())
+}
+
+#[test]
 fn turn_snapshot_rejects_stale_errors_even_if_a_pdf_exists() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();

@@ -247,7 +247,7 @@ impl Workspace {
                 .or(matches.first()),
         };
         if let Some(r) = range {
-            editor.update(cx, |s, cx| folding::reveal(s,r.clone(),cx));
+            editor.update(cx, |s, cx| folding::reveal(s, r.clone(), cx));
         }
         cx.notify()
     }
@@ -532,12 +532,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let selection = self.selected_text(cx);
-        if let Some((name, content)) = selection {
-            self.pin_text(name, content, cx);
-        }
-        self.find.selection = None;
-        self.prompt(suggest, w, cx);
+        self.prepare_passage(suggest, crate::conversation::passage::Intent::Revise, w, cx);
     }
     fn text_view(&self, editor: Entity<EditorState>, p: Palette, cx: &mut Context<Self>) -> Div {
         let fs = self.settings.font_size as f32 * self.font_scale();

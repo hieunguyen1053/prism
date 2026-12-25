@@ -173,6 +173,11 @@ impl Workspace {
             d.read(|s, cx| s.find.selection.is_none() && value(&s.selection_input, cx).is_empty())?,
             "Selection dismissal"
         );
+        Self::exercise_passage(d).await?;
+        ensure!(
+            fs::read_to_string(&main)? == original,
+            "Cancelling a rewrite changed the source"
+        );
         d.drag((1043., 286.), (1110., 286.)).await?;
         let (pos, label, source) = d
             .read(|s, _| s.preview.toolbar_anchor())?
