@@ -1,6 +1,7 @@
 use super::dialog::menu_item;
 use super::*;
 use gpui_component::{Disableable as _, input::Rope};
+mod figure;
 mod table;
 
 pub(super) struct Insert {
@@ -11,6 +12,7 @@ pub(super) struct Insert {
 }
 
 enum Draft {
+    Figure(figure::Figure),
     Table(table::Grid),
 }
 
@@ -64,7 +66,11 @@ impl Workspace {
                 },
             )),
         );
-        (menu, 2, 220.)
+        let menu = menu.child(
+            menu_item("new-figure", "image", "Figure…", p)
+                .on_click(cx.listener(|s, _, w, cx| s.new_figure(w, cx))),
+        );
+        (menu, 3, 220.)
     }
 
     fn start_insert(&mut self, draft: Draft, cx: &mut Context<Self>) {
@@ -86,6 +92,16 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn finish_insert(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(mut state) = self.insert.take() else {
+            return false;
+        };
+        if let Draft::Figure(figure) = &mut state.draft {
+            figure.release(cx);
+        }
+        true
+    }
+
     fn apply_insert(&mut self, source: String, w: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = &self.insert else {
             return;
@@ -100,8 +116,15 @@ impl Workspace {
             return;
         }
         let range = state.range.clone();
+        if let Draft::Figure(figure) = &state.draft {
+            if let Err(error) = figure.commit(self, &source, cx) {
+                self.error(error, cx);
+                return;
+            }
+            self.load_files(cx);
+        }
         let end = range.start + source.len();
-        self.insert = None;
+        self.finish_insert(cx);
         self.dismiss(w, cx);
         self.replace(range, source, Some(end..end), w, cx);
     }
@@ -117,6 +140,12 @@ impl Workspace {
             return div();
         };
         let (heading, submit, content, source) = match &state.draft {
+            Draft::Figure(figure) => (
+                "Insert figure",
+                "Insert",
+                figure.render(&self.files, p, cx),
+                figure.source(cx),
+            ),
             Draft::Table(grid) => (
                 "Insert table",
                 "Insert",

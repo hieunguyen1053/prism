@@ -220,7 +220,7 @@ impl Workspace {
     }
     pub(super) fn cancel_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.dismiss(w, cx);
-        if self.insert.take().is_some()
+        if self.finish_insert(cx)
             && let Some(editor) = self.active_editor()
         {
             editor.update(cx, |field, cx| field.focus(w, cx));

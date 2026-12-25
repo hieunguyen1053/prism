@@ -271,6 +271,14 @@ pub fn relocate(root: &Path, old: &str, new: &str) -> Result<()> {
 }
 
 pub fn import(root: &Path, from: &Path, folder: &str) -> Result<String> {
+    let dest = import_destination(root, from, folder)?;
+    if dest != from {
+        persist_import(&dest, fs::File::open(from)?)?;
+    }
+    Ok(dest.strip_prefix(root)?.to_string_lossy().into())
+}
+
+pub(crate) fn import_destination(root: &Path, from: &Path, folder: &str) -> Result<PathBuf> {
     ensure!(from.is_file(), "Please select a file");
     let name = from
         .file_name()
@@ -282,7 +290,6 @@ pub fn import(root: &Path, from: &Path, folder: &str) -> Result<String> {
     } else {
         project_path(root, folder)?
     };
-    fs::create_dir_all(&dir)?;
     let mut dest = dir.join(&*name);
     let mut i = 1;
     while dest.try_exists()? || dest.is_symlink() {
@@ -297,12 +304,16 @@ pub fn import(root: &Path, from: &Path, folder: &str) -> Result<String> {
         dest = dir.join(format!("{stem} ({i}){ext}"));
         i += 1;
     }
-    if dest != from {
-        let mut f = NamedTempFile::new_in(&dir)?;
-        std::io::copy(&mut fs::File::open(from)?, &mut f)?;
-        f.persist_noclobber(&dest)?;
-    }
-    Ok(dest.strip_prefix(root)?.to_string_lossy().into())
+    Ok(dest)
+}
+
+pub(crate) fn persist_import(dest: &Path, mut reader: impl std::io::Read) -> Result<()> {
+    let dir = dest.parent().context("Missing import directory")?;
+    fs::create_dir_all(dir)?;
+    let mut f = NamedTempFile::new_in(dir)?;
+    std::io::copy(&mut reader, &mut f)?;
+    f.persist_noclobber(dest)?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
