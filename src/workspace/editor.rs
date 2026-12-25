@@ -449,6 +449,28 @@ impl Workspace {
                     .tooltip("New chat tab")
                     .on_click(cx.listener(|v, _, w, cx| v.expand_chat(w, cx))),
             )
+            .when(
+                self.settings.keymap == crate::storage::Keymap::Vim
+                    && self.active_editor().is_some(),
+                |r| {
+                    r.child(
+                        label(
+                            if self.editing.insert {
+                                "INSERT"
+                            } else {
+                                "NORMAL"
+                            },
+                            11.,
+                            18.,
+                        )
+                        .font_family(MONO)
+                        .text_color(p.secondary)
+                        .px(px(6.))
+                        .rounded(px(5.))
+                        .bg(p.hover),
+                    )
+                },
+            )
             .child(strip)
             .child(
                 button("tools")

@@ -76,6 +76,9 @@ impl Workspace {
             self.settings_error = None;
             self.menu = None;
         }
+        if was.keymap != self.settings.keymap {
+            self.editing = Default::default();
+        }
         if was.theme != self.settings.theme {
             self.p(w).apply(w, cx);
         }

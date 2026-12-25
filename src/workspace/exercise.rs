@@ -131,6 +131,7 @@ impl Workspace {
         d.key("cmd-z").await?;
         d.key("cmd-s").await?;
         ensure!(fs::read_to_string(&main)? == original, "Undo editor input");
+        Self::exercise_keymaps(d).await?;
         d.key("cmd-f").await?;
         d.type_text("abstract").await?;
         ensure!(
