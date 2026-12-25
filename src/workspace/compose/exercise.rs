@@ -69,6 +69,7 @@ impl Workspace {
     pub(in crate::workspace) async fn exercise_activity(d: &mut Driver<'_, Self>) -> Result<()> {
         d.until("initial build", |s, _| s.build.job.is_none())
             .await?;
+        Self::exercise_access(d).await?;
         d.change(|s, w, cx| {
             s.settings.theme = "Dark".into();
             s.p(w).apply(w, cx);

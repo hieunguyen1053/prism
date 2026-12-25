@@ -1,0 +1,252 @@
+use super::*;
+use crate::project;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::TcpStream,
+    time::Duration,
+};
+
+const PAPER: &str =
+    "\\documentclass{article}\n\\begin{document}\nOriginal text.\n\\end{document}\n";
+const MODERN: &str = "2026-07-28";
+
+fn project() -> Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("main.tex"), PAPER)?;
+    Ok(dir)
+}
+
+fn open(root: &Path) -> Result<(Session, String)> {
+    let (session, _) = Session::open(root, &project::scan(root)?, "main.tex")?;
+    let config: Value = serde_json::from_str(&session.config()?)?;
+    let grant = config["mcpServers"]["prism"]["env"][ENV]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    Ok((session, grant))
+}
+
+struct Client(BufReader<TcpStream>);
+impl Client {
+    fn connect(grant: &str) -> Result<Self> {
+        let socket = transport::connect(grant)?;
+        socket.set_read_timeout(Some(Duration::from_secs(10)))?;
+        Ok(Self(BufReader::new(socket)))
+    }
+    fn send(&mut self, req: Value) -> Result<()> {
+        writeln!(self.0.get_mut(), "{req}")?;
+        Ok(())
+    }
+    fn recv(&mut self) -> Result<Value> {
+        let mut line = String::new();
+        self.0.read_line(&mut line)?;
+        Ok(serde_json::from_str(&line)?)
+    }
+    fn request(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.send(json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))?;
+        self.recv()
+    }
+    fn init(&mut self) -> Result<()> {
+        let out=self.request("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"tests","version":"1"}}))?;
+        assert_eq!(out["result"]["protocolVersion"], "2025-11-25");
+        self.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
+    }
+    fn tool(&mut self, name: &str, args: Value) -> Result<Value> {
+        let out = self.request("tools/call", json!({"name":name,"arguments":args}))?;
+        ensure!(out["result"]["isError"] == false, "Tool failed: {out}");
+        Ok(serde_json::from_str(
+            out["result"]["content"][0]["text"].as_str().unwrap(),
+        )?)
+    }
+}
+
+#[test]
+fn authenticated_loopback_supports_both_protocols_and_revokes_live_access() -> Result<()> {
+    let dir = project()?;
+    let (session, grant) = open(dir.path())?;
+    let bad = format!("{}.{}", session.port, URL_SAFE_NO_PAD.encode([0u8; 32]));
+    assert!(transport::connect(&bad).is_err());
+    let mut client = Client::connect(&grant)?;
+    assert!(
+        client
+            .request("tools/list", json!({}))?
+            .get("error")
+            .is_some()
+    );
+    let meta = json!({"io.modelcontextprotocol/protocolVersion":MODERN,"io.modelcontextprotocol/clientCapabilities":{}});
+    let info = client.request("server/discover", json!({"_meta":meta}))?;
+    assert_eq!(info["result"]["supportedVersions"][0], MODERN);
+    assert_eq!(info["result"]["cacheScope"], "private");
+    let out = client.request("tools/list", json!({"_meta":meta}))?;
+    assert_eq!(out["result"]["resultType"], "complete");
+    assert_eq!(out["result"]["tools"].as_array().unwrap().len(), 4);
+    let out = client.request("tools/call", json!({"_meta":meta,"name":"list_sources"}))?;
+    assert!(
+        out["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("main.tex")
+    );
+    assert_eq!(
+        client.request(
+            "tools/list",
+            json!({"_meta":{"io.modelcontextprotocol/protocolVersion":"unknown"}})
+        )?["error"]["code"],
+        -32022
+    );
+    drop(client);
+    let mut client = Client::connect(&grant)?;
+    client.init()?;
+    assert_eq!(
+        client.tool("read_source", json!({"path":"main.tex"}))?["text"],
+        PAPER
+    );
+    assert_eq!(client.tool("compile", json!({}))?["success"], true);
+    assert!(!dir.path().join("main.pdf").exists());
+    drop(session);
+    assert!(client.recv().is_err());
+    assert!(transport::connect(&grant).is_err());
+    Ok(())
+}
+
+#[test]
+fn private_paths_links_and_files_added_after_grant_are_unavailable() -> Result<()> {
+    let dir = project()?;
+    let root = dir.path();
+    let private = [
+        ".prism/history.git/record.tex",
+        ".git/notes.tex",
+        ".credentials/notes.tex",
+        "private/data.tex",
+        "credentials.tex",
+        "keys.pem",
+        "token.txt",
+        "client.env",
+        "attachments/paper.tex",
+        "AGENTS.md",
+        "local.db",
+    ];
+    for name in private {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, "hidden")?;
+    }
+    fs::write(root.join("unexpected.tex"), "api_key = hidden")?;
+    fs::hard_link(root.join("keys.pem"), root.join("link.tex"))?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join(".git"), root.join("alias"))?;
+    let (_session, grant) = open(root)?;
+    let mut client = Client::connect(&grant)?;
+    client.init()?;
+    fs::write(root.join("added.tex"), "hidden")?;
+    fs::write(root.join("main.tex"), "new saved text")?;
+    assert_eq!(
+        client.tool("list_sources", json!({}))?["sources"],
+        json!(["main.tex"])
+    );
+    assert_eq!(
+        client.tool("read_source", json!({"path":"main.tex"}))?["text"],
+        PAPER
+    );
+    for path in private.into_iter().chain([
+        "alias/notes.tex",
+        "unexpected.tex",
+        "link.tex",
+        "added.tex",
+        "../parent.tex",
+        "/etc/example.tex",
+        r"C:\outside.tex",
+        r"..\outside.tex",
+        "main.tex:other",
+        "./main.tex",
+    ]) {
+        let out = client.request(
+            "tools/call",
+            json!({"name":"read_source","arguments":{"path":path}}),
+        )?;
+        assert_eq!(out["result"]["isError"], true, "{path}");
+        assert!(!out.to_string().contains("hidden"));
+    }
+    for name in ["Write", "Bash", "unknown"] {
+        assert_eq!(
+            client.request("tools/call", json!({"name":name,"arguments":{}}))?["error"]["code"],
+            -32602
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn proposals_need_explicit_review_and_exact_versions() -> Result<()> {
+    let dir = project()?;
+    let root = dir.path();
+    let file = root.join("main.tex");
+    let (session, grant) = open(root)?;
+    let mut client = Client::connect(&grant)?;
+    client.init()?;
+    let read = client.tool("read_source", json!({"path":"main.tex"}))?;
+    let mut args = json!({"path":"main.tex","revision":"stale","old_text":"Original text.","new_text":"Updated text."});
+    assert!(client.tool("propose_edit", args.clone()).is_err());
+    args["revision"] = read["revision"].clone();
+    let mut review = Review::default();
+    for decision in [false, true] {
+        assert_eq!(
+            client.tool("propose_edit", args.clone())?["status"],
+            "pending_review"
+        );
+        assert!(client.tool("propose_edit", args.clone()).is_err());
+        assert_eq!(fs::read_to_string(&file)?, PAPER);
+        let offer = session.offer().unwrap();
+        session.decide(&offer, decision, root, &mut review)?;
+        if !decision {
+            assert!(review.is_empty());
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(&file)?,
+        PAPER.replace("Original", "Updated")
+    );
+    review.resolve(root, "main.tex", None, false)?;
+    assert_eq!(fs::read_to_string(&file)?, PAPER);
+    client.tool("propose_edit", args)?;
+    let offer = session.offer().unwrap();
+    fs::write(&file, "independent edit")?;
+    assert!(session.decide(&offer, true, root, &mut review).is_err());
+    assert_eq!(fs::read_to_string(&file)?, "independent edit");
+    drop(session);
+    assert_eq!(fs::read_to_string(&file)?, "independent edit");
+    Ok(())
+}
+
+#[test]
+fn offline_diagnostics_preserve_locations_without_raw_logs_or_private_data() -> Result<()> {
+    let dir = project()?;
+    let root = dir.path();
+    fs::write(
+        root.join("main.tex"),
+        PAPER.replace("Original text.", r"\invalidtestcommand{unshared-data}"),
+    )?;
+    fs::write(root.join("main.pdf"), b"existing PDF")?;
+    let (_session, grant) = open(root)?;
+    let mut client = Client::connect(&grant)?;
+    client.init()?;
+    let out = client.tool("compile", json!({}))?;
+    assert_eq!(out["success"], false);
+    assert!(
+        out["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["file"] == "main.tex" && d["line"] == 3 && d["severity"] == "error"),
+        "{out}"
+    );
+    assert!(!out.to_string().contains("unshared-data"));
+    assert!(
+        !out.to_string()
+            .contains(&root.to_string_lossy().to_string())
+    );
+    assert_eq!(fs::read(root.join("main.pdf"))?, b"existing PDF");
+    Ok(())
+}

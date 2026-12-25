@@ -5844,6 +5844,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rusqlite",
+ "same-file",
  "schemars",
  "security-framework",
  "serde",

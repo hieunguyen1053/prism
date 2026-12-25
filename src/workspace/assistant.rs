@@ -508,7 +508,7 @@ impl Workspace {
                 ),
             )
     }
-    fn save_review(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_review(&mut self, cx: &mut Context<Self>) {
         self.chat.revision = self.chat.revision.wrapping_add(1);
         let key = format!("review:{}", self.root.display());
         if let Err(e) = self.store.set(&key, &self.chat.review) {

@@ -1,3 +1,4 @@
+mod access;
 mod citations;
 
 use super::*;
@@ -6,6 +7,7 @@ use similar::{ChangeTag, TextDiff};
 #[derive(Default)]
 pub(super) struct Tools {
     citations: citations::Status,
+    access: access::Access,
     versions: Vec<history::Snapshot>,
     loaded: usize,
     limit: usize,
@@ -632,6 +634,7 @@ impl Workspace {
                 .pt(px(24.))
                 .overflow_y_scroll()
                 .gap(px(16.))
+                .child(self.access_panel(p, cx))
                 .child(self.health_panel(p, cx))
                 .child(label("Summary", 20., 28.))
                 .child(cards),

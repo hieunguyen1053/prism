@@ -6,6 +6,8 @@ pub(super) struct Status {
     report: Option<Report>,
     task: Option<Task<()>>,
     last_tex: String,
+    #[cfg(feature = "visual-tests")]
+    first_finding: std::rc::Rc<std::cell::Cell<Point<Pixels>>>,
     page: usize,
 }
 
@@ -133,11 +135,7 @@ impl Workspace {
                     .text_color(p.secondary),
             );
         }
-        let mut list = col()
-            .id("citation-findings")
-            .max_h(px(246.))
-            .overflow_y_scroll()
-            .gap(px(4.));
+        let mut list = col().max_h(px(246.)).gap(px(4.));
         let mut group = None;
         for (i, f) in report
             .findings
@@ -199,7 +197,16 @@ impl Workspace {
                     .on_click(cx.listener(move |s, _, w, cx| s.open_finding(i, w, cx))),
             );
         }
-        card = card.child(list);
+        #[cfg(feature = "visual-tests")]
+        let list = list.on_children_prepainted({
+            let first = status.first_finding.clone();
+            move |bounds, _, _| {
+                if let Some(row) = bounds.first() {
+                    first.set(row.center());
+                }
+            }
+        });
+        card = card.child(list.id("citation-findings").overflow_y_scroll());
         let pages = report.findings.len().div_ceil(PAGE);
         if pages > 1 {
             card =
@@ -257,7 +264,8 @@ impl Workspace {
         })
         .await?;
         d.shot("citation-health")?;
-        d.click(1052., 188.).await?;
+        let at = d.read(|s, _| s.tools.citations.first_finding.get())?;
+        d.click(at.x.into(), at.y.into()).await?;
         ensure!(d.read(
             |s, cx| &source[s.active_editor().unwrap().read(cx).selected_range()] == "missing"
         )?);
