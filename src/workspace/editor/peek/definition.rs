@@ -8,29 +8,17 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(editor) = self
+        if !self
             .active_editor()
-            .filter(|e| e.focus_handle(cx).is_focused(w))
-        else {
+            .is_some_and(|e| e.focus_handle(cx).is_focused(w))
+        {
             return false;
-        };
+        }
         if !self
             .active_tab()
             .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style))
         {
             return false;
-        }
-        if key == "f12" {
-            let e = editor.read(cx);
-            self.definition_at(
-                e.cursor(),
-                e.range_to_bounds(&(e.cursor()..e.cursor()))
-                    .unwrap_or_else(|| e.input_bounds())
-                    .center(),
-                w,
-                cx,
-            );
-            return true;
         }
         let Some(peek) = &mut self.find.peek else {
             return false;
@@ -64,6 +52,24 @@ impl Workspace {
             }
         }
         true
+    }
+
+    pub(in crate::workspace) fn go_to_definition(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(editor) = self.active_editor() {
+            let e = editor.read(cx);
+            self.definition_at(
+                e.cursor(),
+                e.range_to_bounds(&(e.cursor()..e.cursor()))
+                    .unwrap_or_else(|| e.input_bounds())
+                    .center(),
+                w,
+                cx,
+            );
+        }
     }
 
     pub(in crate::workspace) fn definition_click(

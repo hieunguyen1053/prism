@@ -54,6 +54,10 @@ pub(super) struct Preview {
     error: Option<String>,
 }
 impl Preview {
+    pub(super) fn can_capture(&self) -> bool {
+        !self.pages.is_empty()
+    }
+
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let page_input = input("1", w, cx);
         cx.subscribe_in(&page_input, w, |v, ent, event: &InputEvent, w, cx| {
@@ -307,11 +311,24 @@ impl Workspace {
             }
         }
     }
+    pub(super) fn show_in_pdf(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = self.active_tab()
+            && let Some(e) = &t.editor
+        {
+            let rel = t.rel.clone();
+            let line = e.read(cx).cursor_position().line as usize + 1;
+            self.show_panel(Panel::Pdf, cx);
+            if !self.preview.show_line(&rel, line) {
+                self.msg("Recompile to enable SyncTeX", true, cx)
+            }
+        }
+    }
+
     pub(super) fn toggle_capture(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.preview.pages.is_empty() {
+        if !self.preview.can_capture() {
             return;
         }
-        self.panel = Panel::Pdf;
+        self.show_panel(Panel::Pdf, cx);
         self.preview.capture = !self.preview.capture;
         self.preview.selected = None;
         self.preview.drag = None;
@@ -705,11 +722,10 @@ impl Workspace {
         let width = if inline {
             self.editor_width
         } else {
-            (pane_space(f32::from(w.viewport_size().width), self.sidebar_width) - self.editor_width)
-                .max(110.)
+            self.right_width(w).max(110.)
         };
         let badge = !inline && (self.preview.draft || self.build.draft);
-        let height = f32::from(w.viewport_size().height)
+        let height = crate::menus::content_height(w)
             - if badge { 28. } else { 0. }
             - if inline {
                 2. * FRAME_GAP + 64. + 48.
@@ -947,6 +963,13 @@ impl Workspace {
             .track_scroll(&view.scroll)
             .child(pages)
             .track_focus(&view.focus)
+            .when(view.selected.is_some(), |scroll| {
+                scroll.on_action(
+                    cx.listener(move |s, _: &gpui_component::input::Copy, _, cx| {
+                        s.pdf_copy(inline, cx);
+                    }),
+                )
+            })
             .capture_any_mouse_down(cx.listener(move |s, _, w, cx| {
                 if let Some(v) = s.pdf_ref(inline) {
                     v.focus.focus(w, cx)

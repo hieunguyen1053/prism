@@ -226,7 +226,7 @@ impl Grid {
 }
 
 impl Workspace {
-    pub(super) fn edit_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn edit_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         let Some(editor) = self.active_editor() else {
             return;
@@ -256,7 +256,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn paste_spreadsheet(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn paste_spreadsheet(
+        &mut self,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.menu = None;
         match crate::table::spreadsheet(text) {
             Ok((model, notice)) => {
@@ -268,7 +273,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn new_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn new_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut table = Table::default();
         table.resize(3, 3);
         let grid = Grid::new(table, w, cx);
@@ -342,54 +347,80 @@ impl Workspace {
             d.read(|s, _| s.insert.is_none() && s.active_tab().unwrap().syntax.text == original)?,
             "Spreadsheet cancel"
         );
-        d.change(|s, w, cx| s.new_table(w, cx))?;
+        let selection = 0..original.find('\n').context("First line in TeX fixture")?;
+        let at = original.find("\n\n").context("Blank line in TeX fixture")? + 1;
+        d.change(|s, _, cx| {
+            s.notice = None;
+            s.active_editor()
+                .unwrap()
+                .update(cx, |ed, cx| ed.set_selected_range(selection.clone(), cx));
+        })?;
         d.frame().await?;
-        d.type_text("R&D").await?;
-        d.shot("table-grid")?;
-        d.key("escape").await?;
-        ensure!(
-            d.read(|s, _| s.insert.is_none() && s.active_tab().unwrap().syntax.text == original)?,
-            "Table cancel"
-        );
+        // Right-click inside the selection, then on the first blank line outside it.
+        for (x, y, target) in [(400., 85., selection), (600., 261., at..at)] {
+            d.down(x, y, MouseButton::Right, 1).await?;
+            d.up(x, y, MouseButton::Right, 1)?;
+            d.frame().await?;
+            ensure!(
+                d.read(|s, _| matches!(s.menu, Some((Popup::Editor, _))))?,
+                "Editor context menu"
+            );
+            if target.is_empty() {
+                d.motion(x + 60., y + 220., None).await?;
+                d.shot("editor-menu")?;
+            }
+            d.click(x + 60., y + 220.).await?;
+            ensure!(
+                d.read(|s, _| s.menu.is_none()
+                    && s.dialog == Some(Dialog::Insert)
+                    && s.insert.as_ref().is_some_and(|i| i.range == target))?,
+                "Insert table at {target:?} from editor context menu"
+            );
+            d.type_text("R&D").await?;
+            if !target.is_empty() {
+                d.shot("table-grid")?;
+                d.key("escape").await?;
+                ensure!(
+                    d.read(|s, _| s.insert.is_none()
+                        && s.active_tab().unwrap().syntax.text == original)?,
+                    "Table cancel"
+                );
+            }
+        }
         d.change(|s, w, cx| {
-            s.new_table(w, cx);
             let Some(Draft::Table(grid)) = s.insert.as_mut().map(|d| &mut d.draft) else {
                 return;
             };
-            grid.fields[0][0].update(cx, |s, cx| s.set_value("R&D", w, cx));
             set_input(&grid.caption, "Results", w, cx);
             grid.step(0, 1, true, w, cx);
         })?;
         d.frame().await?;
-        d.change(|s, w, cx| -> Result<()> {
+        let source = d.read(|s, cx| -> Result<_> {
             let Some(Draft::Table(grid)) = s.insert.as_ref().map(|i| &i.draft) else {
                 anyhow::bail!("No grid")
             };
-            let source = grid.source(cx)?;
-            ensure!(
-                source.contains(r"R\&D")
-                    && source.contains(r"\caption{Results}")
-                    && source.matches(r"\\").count() == 4,
-                "Table source"
-            );
-            s.apply_insert(source, w, cx);
-            Ok(())
+            grid.source(cx)
         })??;
-        d.frame().await?;
         ensure!(
-            d.read(|s, _| s
-                .active_tab()
-                .unwrap()
-                .syntax
-                .text
-                .contains(r"\caption{Results}"))?,
-            "Table insert"
+            source.contains(r"R\&D")
+                && source.contains(r"\caption{Results}")
+                && source.matches(r"\\").count() == 4,
+            "Table source"
+        );
+        let submit = d.read(|s, _| s.insert.as_ref().unwrap().submit_at.get())?;
+        d.click(submit.x.into(), submit.y.into()).await?;
+        let mut expected = original.clone();
+        expected.insert_str(at, &source);
+        ensure!(
+            d.read(|s, _| s.active_tab().unwrap().syntax.text == expected)?,
+            "Table inserted at the right-click position"
         );
         d.key("cmd-z").await?;
         ensure!(
             d.read(|s, _| s.active_tab().unwrap().syntax.text == original)?,
             "Table undo"
         );
+        eprintln!("✓ Insert table from editor context menu, cancel, insert at click and undo");
         Ok(())
     }
 }

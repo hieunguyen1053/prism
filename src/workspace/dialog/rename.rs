@@ -62,35 +62,23 @@ impl Workspace {
             })
             .collect()
     }
-    pub(in crate::workspace) fn rename_key(
-        &mut self,
-        key: &str,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.dialog == Some(Dialog::RenameSymbol) {
-            if key == "enter" && self.rename.preview.is_none() {
-                self.preview_rename(cx);
-                return true;
-            }
-            return false;
-        }
-        if self.dialog.is_some()
-            || key != "f2"
-            || !self
-                .active_tab()
-                .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Bib | Kind::Style))
-            || !self
-                .active_editor()
-                .is_some_and(|ed| ed.focus_handle(cx).is_focused(w))
+    pub(in crate::workspace) fn rename_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        if self.dialog == Some(Dialog::RenameSymbol)
+            && key == "enter"
+            && self.rename.preview.is_none()
         {
-            return false;
+            self.preview_rename(cx);
+            return true;
         }
-        self.open_rename(false, w, cx);
-        true
+        false
     }
 
-    pub(super) fn open_rename(&mut self, undo: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn open_rename(
+        &mut self,
+        undo: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.menu = None;
         self.close_reference(cx);
         let target = if undo {

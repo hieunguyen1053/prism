@@ -8,6 +8,7 @@ mod exercise;
 mod history;
 mod latex;
 mod mcp;
+mod menus;
 mod net;
 mod pdf;
 mod picker;
@@ -30,7 +31,8 @@ use std::{borrow::Cow, path::PathBuf};
 use storage::{Settings, Store};
 use ui::*;
 
-actions!(prism, [Quit, NewWindow, CloseWindow, ShowSettings]);
+use menus::{CloseWindow, ShowSettings};
+
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
         if mcp::bridge().is_err() {
@@ -57,7 +59,7 @@ fn main() {
     let reopen = store.clone();
     app.on_reopen(move |cx| {
         if cx.windows().is_empty() {
-            open(reopen.clone(), None, cx)
+            open(reopen.clone(), Start::Picker, cx)
         }
     });
     app.run(move |cx| {
@@ -72,59 +74,7 @@ fn main() {
             ])
             .expect("Unable to load embedded fonts");
         gpui_component::init(cx);
-        let new_store = store.clone();
-        cx.on_action(|_: &Quit, cx| cx.quit())
-            .on_action(move |_: &NewWindow, cx| open(new_store.clone(), None, cx));
-        cx.bind_keys([
-            KeyBinding::new(runtime::shortcut_static("cmd-q", "ctrl-q"), Quit, None),
-            KeyBinding::new(
-                runtime::shortcut_static("cmd-shift-n", "ctrl-shift-n"),
-                NewWindow,
-                None,
-            ),
-            KeyBinding::new(
-                runtime::shortcut_static("cmd-w", "ctrl-w"),
-                CloseWindow,
-                None,
-            ),
-            KeyBinding::new(
-                runtime::shortcut_static("cmd-,", "ctrl-,"),
-                ShowSettings,
-                None,
-            ),
-        ]);
-        cx.set_menus([
-            Menu {
-                disabled: false,
-                name: "Prism".into(),
-                items: vec![
-                    MenuItem::action("Settings…", ShowSettings),
-                    MenuItem::separator(),
-                    MenuItem::action("Quit Prism", Quit),
-                ],
-            },
-            Menu {
-                disabled: false,
-                name: "File".into(),
-                items: vec![
-                    MenuItem::action("New Window", NewWindow),
-                    MenuItem::action("Close", CloseWindow),
-                ],
-            },
-            Menu {
-                disabled: false,
-                name: "Edit".into(),
-                items: vec![
-                    MenuItem::action("Undo", gpui_component::input::Undo),
-                    MenuItem::action("Redo", gpui_component::input::Redo),
-                    MenuItem::separator(),
-                    MenuItem::action("Cut", gpui_component::input::Cut),
-                    MenuItem::action("Copy", gpui_component::input::Copy),
-                    MenuItem::action("Paste", gpui_component::input::Paste),
-                    MenuItem::action("Select All", gpui_component::input::SelectAll),
-                ],
-            },
-        ]);
+        menus::init(store.clone(), cx);
         let mut paths = std::env::args_os()
             .skip(1)
             .map(PathBuf::from)
@@ -134,16 +84,16 @@ fn main() {
             paths.extend(batch.iter().filter_map(|url| finder_path(url)));
         }
         if paths.is_empty() {
-            open(store.clone(), None, cx);
+            open(store.clone(), Start::Picker, cx);
         }
         for path in paths {
-            open(store.clone(), Some((path, None)), cx);
+            open(store.clone(), Start::Project(path, None), cx);
         }
         cx.spawn(async move |cx| {
             while let Ok(batch) = urls.recv().await {
                 cx.update(|cx| {
                     for path in batch.iter().filter_map(|url| finder_path(url)) {
-                        open(store.clone(), Some((path, None)), cx);
+                        open(store.clone(), Start::Project(path, None), cx);
                     }
                 });
             }
@@ -176,9 +126,15 @@ struct OpenProjects {
 }
 impl Global for OpenProjects {}
 
-fn open(store: Store, project: Option<(PathBuf, Option<String>)>, cx: &mut App) {
+enum Start {
+    Picker,
+    NewProject,
+    Project(PathBuf, Option<String>),
+}
+
+fn open(store: Store, start: Start, cx: &mut App) {
     let mut pending = None;
-    if let Some((path, _)) = &project
+    if let Start::Project(path, _) = &start
         && let Ok(path) = path.canonicalize()
     {
         let root = if path.is_dir() {
@@ -214,13 +170,14 @@ fn open(store: Store, project: Option<(PathBuf, Option<String>)>, cx: &mut App) 
             .insert(root.to_owned(), vec![]);
         pending = Some(root.to_owned());
     }
-    let (width, height) = if project.is_some() {
-        (1400., 900.)
-    } else {
-        picker::initial_size(&store)
+    let (width, height) = match start {
+        Start::Project(..) => (1400., 900.),
+        Start::Picker => picker::initial_size(&store),
+        Start::NewProject => picker::MODE,
     };
+    let height = height + menus::height();
     let mut options = open_options(width, height);
-    if project.is_none() {
+    if !matches!(start, Start::Project(..)) {
         options.window_min_size = Some(picker::minimum_size());
     }
     #[cfg(feature = "visual-tests")]
@@ -236,8 +193,8 @@ fn open(store: Store, project: Option<(PathBuf, Option<String>)>, cx: &mut App) 
     let task = cx.open_window(options, move |w, cx| {
         let settings: Settings = store.get("preferences");
         Palette::for_theme(&settings.theme, w).apply(w, cx);
-        let view: AnyView = match project {
-            Some((path, prompt)) => {
+        let view: AnyView = match start {
+            Start::Project(path, prompt) => {
                 let view =
                     cx.new(|cx| workspace::Workspace::new(path, prompt, store, settings, w, cx));
                 let key = view.read(cx).directory().to_owned();
@@ -251,8 +208,10 @@ fn open(store: Store, project: Option<(PathBuf, Option<String>)>, cx: &mut App) 
                 }
                 view.into()
             }
-            None => cx
-                .new(|cx| picker::Picker::new(store, settings, w, cx))
+            Start::Picker | Start::NewProject => cx
+                .new(|cx| {
+                    picker::Picker::new(store, settings, matches!(start, Start::NewProject), w, cx)
+                })
                 .into(),
         };
         let root = cx.new(|cx| Root::new(view, w, cx));

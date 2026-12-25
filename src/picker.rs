@@ -23,7 +23,7 @@ const PICKER_HEIGHT: f32 = 282.;
 const RECENT_ROW: f32 = 52.;
 const RECENT_VISIBLE: usize = 4;
 const WIZARD: (f32, f32) = (480., 640.);
-const MODE: (f32, f32) = (PICKER_WIDTH, 346.);
+pub(super) const MODE: (f32, f32) = (PICKER_WIDTH, 346.);
 
 fn recent_height(count: usize) -> f32 {
     RECENT_ROW * count.min(RECENT_VISIBLE) as f32
@@ -52,7 +52,7 @@ fn wordmark(dark: bool) -> Arc<Image> {
 }
 
 pub(super) fn minimum_size() -> Size<Pixels> {
-    size(px(PICKER_WIDTH), px(PICKER_HEIGHT))
+    size(px(PICKER_WIDTH), px(PICKER_HEIGHT + crate::menus::height()))
 }
 
 pub(super) fn initial_size(store: &Store) -> (f32, f32) {
@@ -92,7 +92,13 @@ pub struct Picker {
     blurred: Option<Arc<RenderImage>>,
 }
 impl Picker {
-    pub fn new(store: Store, settings: Settings, w: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Store,
+        settings: Settings,
+        new_project: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(w, cx);
         let folder = store
@@ -142,7 +148,11 @@ impl Picker {
             recent: store.get("recent"),
             settings,
             store,
-            step: Step::Picker,
+            step: if new_project {
+                Step::Mode
+            } else {
+                Step::Picker
+            },
             focus,
             folder,
             attachments: vec![],
@@ -186,7 +196,7 @@ impl Picker {
                 "preview" => Step::Preview,
                 "details" => Step::Details,
                 "blank" => Step::Blank,
-                _ => Step::Picker,
+                _ => this.step,
             };
             if matches!(this.step, Step::Preview | Step::Details) {
                 let next = this.step;
@@ -232,7 +242,7 @@ impl Picker {
         })
         .detach();
         #[cfg(feature = "visual-tests")]
-        if scene() == "exercise" {
+        if scene() == "exercise" && !new_project {
             let sandbox = crate::exercise::sandbox().expect("No GUI sandbox");
             this.folder = sandbox.join("projects");
             cx.spawn_in(w, async move |this, cx| {
@@ -252,7 +262,7 @@ impl Picker {
         (width, height): (f32, f32),
     ) -> anyhow::Result<()> {
         // macOS schedules content size changes on the foreground executor.
-        let expected = size(px(width), px(height));
+        let expected = size(px(width), px(height + crate::menus::height()));
         for _ in 0..40 {
             d.frame().await?;
             if d.cx.update(|w, _| w.viewport_size())? == expected {
@@ -282,9 +292,13 @@ impl Picker {
             let (scale, image) =
                 d.cx.update(|w, _| (w.scale_factor(), w.render_to_image()))?;
             let image = image?;
+            let top = crate::menus::height();
             let at = |x: f32, y: f32| {
                 image
-                    .get_pixel((x * scale).round() as u32, (y * scale).round() as u32)
+                    .get_pixel(
+                        (x * scale).round() as u32,
+                        ((y + top) * scale).round() as u32,
+                    )
                     .0
             };
             let background = at(12., 144.);
@@ -324,6 +338,7 @@ impl Picker {
         use crate::workspace::settings;
         use anyhow::{Context as _, ensure};
         Self::expect_size(d, (432., 282.)).await?;
+        let top = crate::menus::height();
         d.change(|s, w, cx| {
             s.recent = (0..5)
                 .map(|i| s.folder.join(format!("Project {i}")))
@@ -334,7 +349,7 @@ impl Picker {
         Self::expect_size(d, (432., 554.)).await?;
         d.shot("picker-recent")?;
         for (count, height) in [(4, 554.), (3, 502.), (2, 450.), (1, 398.), (0, 282.)] {
-            d.click(376., 332.).await?;
+            d.click(376., 332. + top).await?;
             ensure!(
                 d.read(|v, _| v.recent.len() == count && v.error.is_none())?,
                 "Remove recent project without opening it"
@@ -342,8 +357,17 @@ impl Picker {
             Self::expect_size(d, (432., height)).await?;
         }
         eprintln!("✓ Compact project picker → scrollable recent list → shrink on removal");
-        d.key(crate::runtime::shortcut_static("cmd-,", "ctrl-,"))
-            .await?;
+        if top > 0. {
+            d.key("f10").await?;
+            d.shot("picker-menu")?;
+            d.key("up").await?;
+            d.key("up").await?;
+            d.shot("picker-settings")?;
+            d.key("enter").await?;
+        } else {
+            d.key(crate::runtime::shortcut_static("cmd-,", "ctrl-,"))
+                .await?;
+        }
         d.until("Settings from the project chooser", |_, cx| {
             settings::current(cx).is_some() && cx.windows().len() == 2
         })
@@ -360,14 +384,30 @@ impl Picker {
                 .update(|w, _| w.is_minimizable() && w.is_resizable())?,
             "Settings should be a resizable and minimizable window"
         );
-        prefs.click(925., 124.).await?;
+        if top > 0. {
+            prefs.key("f10").await?;
+            prefs.key("right").await?;
+            prefs.shot("settings-menu")?;
+            prefs.key("escape").await?;
+            ensure!(
+                d.read(|_, cx| settings::current(cx).is_some())?,
+                "Escape keeps Settings open"
+            );
+            ensure!(
+                !prefs
+                    .cx
+                    .update(|w, cx| w.is_action_available(&crate::menus::Compile, cx))?,
+                "No build commands in Settings"
+            );
+        }
+        prefs.click(925., 124. + top).await?;
         prefs.key("escape").await?;
         ensure!(
             d.read(|_, cx| settings::current(cx).is_some())?,
             "Escape should close the theme menu before closing the window"
         );
-        prefs.click(925., 124.).await?;
-        prefs.click(875., 188.).await?;
+        prefs.click(925., 124. + top).await?;
+        prefs.click(875., 188. + top).await?;
         d.until("Apply Dark theme to the project chooser", |s, _| {
             s.settings.theme == "Dark"
         })
@@ -376,8 +416,8 @@ impl Picker {
         Self::check_brand(d, true).await?;
         d.shot("picker-dark")?;
         prefs.shot("settings-dark")?;
-        prefs.click(925., 124.).await?;
-        prefs.click(875., 156.).await?;
+        prefs.click(925., 124. + top).await?;
+        prefs.click(875., 156. + top).await?;
         d.until("Apply Light theme to the project chooser", |s, _| {
             s.settings.theme == "Light"
         })
@@ -390,11 +430,23 @@ impl Picker {
             s.step == Step::Picker && settings::current(cx).is_none() && cx.windows().len() == 1
         })
         .await?;
+        ensure!(
+            !d.cx
+                .update(|w, cx| w.is_action_available(&crate::menus::Compile, cx))?,
+            "Compile in project picker"
+        );
         eprintln!("✓ Settings from picker → theme menu → dark and light → close");
-        d.click(122., 222.).await?;
+        if top > 0. {
+            d.key("f10").await?;
+            d.key("down").await?;
+            d.key("down").await?;
+            d.key("enter").await?;
+        } else {
+            d.menu("File", "New Project…").await?;
+        }
         ensure!(d.read(|s, _| s.step == Step::Mode)?, "New project chooser");
         Self::expect_size(d, MODE).await?;
-        d.click(326., 190.).await?;
+        d.click(326., 190. + top).await?;
         ensure!(
             d.read(|s, _| s.step == Step::Blank
                 && REGISTRY.templates[s.selected].id == "blank-starter")?,
@@ -403,8 +455,8 @@ impl Picker {
         Self::expect_size(d, WIZARD).await?;
         d.key("escape").await?;
         Self::expect_size(d, (432., 282.)).await?;
-        d.click(125., 222.).await?;
-        d.click(110., 190.).await?;
+        d.click(125., 222. + top).await?;
+        d.click(110., 190. + top).await?;
         ensure!(d.read(|s, _| s.step == Step::Gallery)?, "Template gallery");
         d.key(crate::runtime::shortcut_static("cmd-k", "ctrl-k"))
             .await?;
@@ -414,17 +466,17 @@ impl Picker {
             "Template search"
         );
         d.key("escape").await?;
-        d.click(277., 268.).await?;
+        d.click(277., 268. + top).await?;
         ensure!(
             d.read(|s, _| s.step == Step::Preview && s.preview.is_some() && s.selected == 0)?,
             "First page of research paper"
         );
-        d.click(350., 129.).await?;
+        d.click(350., 129. + top).await?;
         ensure!(d.read(|s, _| s.step == Step::Details)?, "Use Template");
         d.change(|s, w, cx| s.name.update(cx, |n, cx| n.set_value("sample", w, cx)))?;
         d.frame().await?;
-        d.down(230., 506., MouseButton::Left, 1).await?;
-        d.up(230., 506., MouseButton::Left, 1)?;
+        d.down(230., 506. + top, MouseButton::Left, 1).await?;
+        d.up(230., 506. + top, MouseButton::Left, 1)?;
         ensure!(
             crate::exercise::sandbox()?
                 .join("projects/sample/main.tex")
@@ -464,7 +516,7 @@ impl Picker {
     fn fit_window(&self, w: &mut Window) {
         if !w.is_fullscreen() {
             let (width, height) = self.dimensions();
-            w.resize(size(px(width), px(height)));
+            w.resize(size(px(width), px(height + crate::menus::height())));
         }
     }
     fn launch(
@@ -479,8 +531,21 @@ impl Picker {
             cx.notify();
             return;
         }
-        super::open(self.store.clone(), Some((root, prompt)), cx);
+        super::open(self.store.clone(), super::Start::Project(root, prompt), cx);
         w.remove_window()
+    }
+    fn choose_path(&self, folder: bool, w: &Window, cx: &Context<Self>) {
+        paths(folder, false, w, cx, move |v, paths, w, cx| {
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            if folder {
+                v.launch(path, None, w, cx)
+            } else if path.is_file() {
+                super::open(v.store.clone(), super::Start::Project(path, None), cx);
+                w.remove_window();
+            }
+        })
     }
     fn attach(&mut self, files: Vec<PathBuf>) {
         self.show_refs = true;
@@ -601,11 +666,7 @@ impl Picker {
                     .text_color(white())
                     .child(icon("folder-open", 20.))
                     .child("Open Folder")
-                    .on_click(cx.listener(|_, _, w, cx| {
-                        paths(true, false, w, cx, |v, paths, w, cx| {
-                            v.launch(paths[0].clone(), None, w, cx)
-                        })
-                    })),
+                    .on_click(cx.listener(|s, _, w, cx| s.choose_path(true, w, cx))),
             );
         // The window itself is the surface. There is no outer sheet or shadow.
         let mut content = col()
@@ -1319,7 +1380,7 @@ impl Picker {
                 s.on_click(cx.listener(|v, _, w, cx| v.create(w, cx)))
             });
         let height = if blank { 71. } else { 94. };
-        let form=col().id("form").overflow_y_scroll().w_full().max_h(px((f32::from(w.viewport_size().height)-168.).max(150.))).p(px(if blank{0.}else{20.}))
+        let form=col().id("form").overflow_y_scroll().w_full().max_h(px((crate::menus::content_height(w)-168.).max(150.))).p(px(if blank{0.}else{20.}))
             .child(title("What are you writing?").font_weight(FontWeight::SEMIBOLD))
             .child(label("Describe your document and OpenAI will generate tailored content.",12.,20.).text_color(p.muted).mt(px(2.)).w_full().when(!blank,|d|d.max_w(px(358.))))
             .child(col().flex_shrink_0().h(px(height)).w_full().bg(p.code).rounded(px(12.)).border_1().border_color(p.border).relative().px(px(2.)).py(px(5.)).mt(px(if blank{11.}else{8.})).mb(px(16.))
@@ -1425,6 +1486,20 @@ impl Render for Picker {
             .on_action(cx.listener(|v, _: &super::ShowSettings, w, cx| {
                 crate::workspace::settings::open_from_picker(v.store.clone(), w, cx)
             }))
+            .when(self.step == Step::Picker, |root| {
+                root.on_action(
+                    cx.listener(|s, _: &crate::menus::NewProject, w, cx| s.go(Step::Mode, w, cx)),
+                )
+                .on_action(
+                    cx.listener(|s, _: &crate::menus::OpenFolder, w, cx| {
+                        s.choose_path(true, w, cx)
+                    }),
+                )
+                .on_action(cx.listener(
+                    |s, _: &crate::menus::OpenDocument, w, cx| s.choose_path(false, w, cx),
+                ))
+            })
+            .map(|root| crate::menus::window(root, p, w, cx))
             .on_key_down(cx.listener(Self::on_key))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
                 if matches!(s.step, Step::Details | Step::Blank) {
@@ -1441,7 +1516,13 @@ impl Render for Picker {
             .when(self.step == Step::Details, |d| {
                 d.child(self.detail(p, w, cx))
             })
-            .child(drag_area().absolute().top_0().w_full().h(px(38.)))
+            .child(
+                drag_area()
+                    .absolute()
+                    .top(px(crate::menus::height()))
+                    .w_full()
+                    .h(px(38.)),
+            )
             .when_some(self.error.clone(), |s, err| {
                 s.child(
                     label(err, 13., 18.)

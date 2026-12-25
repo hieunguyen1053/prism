@@ -1,5 +1,8 @@
 use super::*;
-use gpui_component::tab::{Tab, TabBar};
+use gpui_component::{
+    Selectable as _,
+    tab::{Tab, TabBar},
+};
 
 #[derive(Clone)]
 struct FileDrag {
@@ -24,6 +27,12 @@ impl Render for FileDrag {
 }
 
 impl Workspace {
+    pub(super) fn has_outline(&self) -> bool {
+        let doc = &self.document_outline;
+        self.active_tab().is_some_and(|t| t.kind == Kind::Tex)
+            && (!doc.targets.is_empty() || !doc.warnings.is_empty())
+    }
+
     pub(super) fn sidebar(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let files = self.side == Side::Files;
         let settings_open = settings::is_open_for(w.window_handle(), cx);
@@ -239,14 +248,12 @@ impl Workspace {
             main = main.child(self.chat_list(p, cx));
         }
         let height = if self.outline_height == 0. {
-            (f32::from(w.viewport_size().height) * 0.24).round()
+            (crate::menus::content_height(w) * 0.24).round()
         } else {
             self.outline_height
         };
         let doc = &self.document_outline;
-        if self.active_tab().is_some_and(|t| t.kind == Kind::Tex)
-            && (!doc.targets.is_empty() || !doc.warnings.is_empty())
-        {
+        if self.has_outline() {
             let mut outline = col()
                 .relative()
                 .w_full()
@@ -327,43 +334,34 @@ impl Workspace {
             }
             main = main.child(outline);
         }
+        let footer_button = |id, symbol: &str, name, open| {
+            button(id)
+                .h(px(40.))
+                .px(px(8.))
+                .rounded(px(11.))
+                .open(open)
+                .when(open, |b| b.bg(p.active).text_color(p.text))
+                .icon(icon(symbol, 16.))
+                .label(name)
+        };
         main.child(
             row()
                 .flex_shrink_0()
                 .h(px(65.))
                 .w_full()
                 .px(px(12.))
+                .gap(px(4.))
                 .child(
-                    row()
-                        .id("settings")
-                        .h(px(44.))
+                    footer_button("settings", "settings", "Settings", settings_open)
                         .flex_1()
-                        .px(px(10.))
-                        .gap(px(10.))
-                        .rounded(px(12.))
-                        .cursor_pointer()
-                        .when(settings_open, |s| s.bg(p.active).text_color(p.text))
-                        .hover(move |s| s.bg(p.hover).text_color(p.text))
-                        .child(icon("settings", 16.).text_color(if settings_open {
-                            p.text
-                        } else {
-                            p.secondary
-                        }))
-                        .child(title("Settings"))
-                        .tooltip(tip(format!(
-                            "Settings  {}",
-                            crate::runtime::shortcut_label(",")
-                        )))
+                        .tooltip(format!("Settings  {}", crate::runtime::shortcut_label(",")))
                         .on_click(cx.listener(|s, _, w, cx| s.open_settings(None, w, cx))),
                 )
+                .child(div().w(hairline(w)).h(px(18.)).bg(p.border_heavy))
                 .child(
-                    button("project-git")
-                        .gap(px(6.))
-                        .px(px(10.))
-                        .h(px(36.))
-                        .when(self.panel == Panel::Git, |b| b.bg(p.active))
-                        .child(icon("git-branch", 16.))
-                        .child(label("Git", 13., 18.))
+                    footer_button("project-git", "git-branch", "Git", self.panel == Panel::Git)
+                        .flex_none()
+                        .w(px(64.))
                         .tooltip("Open project Git and discussions")
                         .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(false, w, cx))),
                 ),

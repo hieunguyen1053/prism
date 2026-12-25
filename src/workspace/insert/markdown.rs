@@ -98,6 +98,15 @@ impl Workspace {
                 .is_some_and(|e| Some(e.entity_id()) == self.note_preview)
     }
 
+    pub(in crate::workspace) fn toggle_note_preview(&mut self, cx: &mut Context<Self>) {
+        self.note_preview = if self.previewing_note() {
+            None
+        } else {
+            self.active_editor().map(|e| e.entity_id())
+        };
+        cx.notify();
+    }
+
     pub(in crate::workspace) fn note_controls(
         &self,
         bar: Div,
@@ -113,14 +122,7 @@ impl Workspace {
                 .border_color(p.border)
                 .when(open, |b| b.bg(p.active))
                 .child(if open { "Hide preview" } else { "Preview" })
-                .on_click(cx.listener(|s, _, _, cx| {
-                    s.note_preview = if s.previewing_note() {
-                        None
-                    } else {
-                        s.active_editor().map(|e| e.entity_id())
-                    };
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|s, _, _, cx| s.toggle_note_preview(cx))),
         )
         .child(
             button("note-to-tex")
@@ -175,7 +177,7 @@ impl Workspace {
             )
     }
 
-    fn convert_note(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn convert_note(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.is_note() {
             return;
         }

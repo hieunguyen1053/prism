@@ -1,4 +1,5 @@
 pub(super) mod citations;
+mod editor_menu;
 pub(super) mod rename;
 use super::*;
 use gpui_component::{
@@ -662,7 +663,6 @@ impl Workspace {
             }));
         let (mut count, mut width) = (3, 178.);
         match popup {
-            Popup::Insert => (menu, count, width) = self.insert_menu(menu, p, cx),
             Popup::NewChat => {
                 count = 1;
                 menu = menu.child(
@@ -827,110 +827,7 @@ impl Workspace {
                         .on_click(cx.listener(move |s, _, _, cx| s.menu(Popup::Editor, at, cx))),
                 );
             }
-            Popup::Editor => {
-                let math = self
-                    .active_tab()
-                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style));
-                count = 11 + usize::from(math);
-                width = 256.;
-                if self.selected_text(cx).is_some() {
-                    count += 1;
-                    menu = menu.child(
-                        menu_item("discussion", "message-square", "Comment on selection", p)
-                            .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(true, w, cx))),
-                    );
-                }
-                for (i, (name, sym, _, _)) in editor::WRAPS.iter().copied().enumerate() {
-                    if matches!(i, 3 | 6) {
-                        menu = menu.child(div().my(px(4.)).h(px(1.)).bg(p.border));
-                    }
-                    menu = menu.child(menu_item(("wrap", i), sym, name, p).on_click(cx.listener(
-                        move |s, _, w, cx| {
-                            s.menu = None;
-                            s.wrap(i, w, cx)
-                        },
-                    )));
-                }
-                if math {
-                    menu = menu.child(
-                        menu_item(
-                            "symbol-palette",
-                            "sigma",
-                            crate::runtime::shortcut_static(
-                                "Math symbols    ⇧⌘L",
-                                "Math symbols    Ctrl+Shift+L",
-                            ),
-                            p,
-                        )
-                        .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::Symbols, w, cx))),
-                    );
-                }
-                menu = menu
-                    .child(
-                        menu_item("proof", "spell-check", "Proofread with AI", p).on_click(
-                            cx.listener(|v, _, w, cx| {
-                                v.menu = None;
-                                v.selection_prompt(
-                                    "Proofread and fix any errors in this text",
-                                    w,
-                                    cx,
-                                )
-                            }),
-                        ),
-                    )
-                    .child(
-                        menu_item("forward", "locate-fixed", "Show in PDF", p).on_click(
-                            cx.listener(|v, _, _, cx| {
-                                v.menu = None;
-                                if let Some(t) = v.active_tab()
-                                    && let Some(e) = &t.editor
-                                {
-                                    let rel = t.rel.clone();
-                                    let line = e.read(cx).cursor_position().line as usize + 1;
-                                    v.panel = Panel::Pdf;
-                                    if !v.preview.show_line(&rel, line) {
-                                        v.msg("Recompile to enable SyncTeX", true, cx)
-                                    }
-                                }
-                                cx.notify()
-                            }),
-                        ),
-                    );
-                if self
-                    .active_tab()
-                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Bib | Kind::Style))
-                {
-                    count += 1;
-                    menu = menu.child(
-                        menu_item("rename-symbol", "pencil", "Rename symbol…   F2", p)
-                            .on_click(cx.listener(|s, _, w, cx| s.open_rename(false, w, cx))),
-                    );
-                    if self.rename.can_undo() {
-                        count += 1;
-                        menu = menu.child(
-                            menu_item("undo-rename", "undo-2", "Revert last rename…", p)
-                                .on_click(cx.listener(|s, _, w, cx| s.open_rename(true, w, cx))),
-                        );
-                    }
-                }
-                if self.active_tab().is_some_and(|t| t.kind == Kind::Tex) {
-                    count += 1;
-                    menu = menu.child(
-                        menu_item("citation", "search", "Find reference…", p)
-                            .on_click(cx.listener(|s, _, w, cx| s.open_citations(w, cx))),
-                    );
-                }
-                if self
-                    .active_tab()
-                    .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Bib))
-                {
-                    count += 1;
-                    menu = menu.child(
-                        menu_item("doi", "book-open", "Import from DOI…", p)
-                            .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
-                    );
-                }
-            }
+            Popup::Editor => return self.editor_menu(menu, *at, p, w, cx),
             Popup::Model | Popup::Effort | Popup::Permission | Popup::Research | Popup::Chat(_) => {
                 (menu, count, width) = self.chat_menu(menu, popup, p, cx);
             }

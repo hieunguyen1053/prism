@@ -62,6 +62,7 @@ impl Workspace {
             Ok(files) => {
                 self.files = files;
                 self.index_commands(cx);
+                self.refresh_project_tools(cx);
             }
             Err(e) => self.error(e, cx),
         }
@@ -234,9 +235,14 @@ impl Workspace {
                         _ => {}
                     })
                     .detach();
-                    cx.observe(&e, |s, editor, cx| {
+                    // Refresh selection-dependent menu actions for keyboard
+                    // selections as well as mouse drags.
+                    let mut had_selection = false;
+                    cx.observe(&e, move |s, editor, cx| {
+                        let selected = !editor.read(cx).selected_range().is_empty();
+                        let changed = std::mem::replace(&mut had_selection, selected) != selected;
                         if s.active_tab().is_some_and(|t| {
-                            t.editor.as_ref() == Some(&editor) && t.merge.is_some()
+                            t.editor.as_ref() == Some(&editor) && (t.merge.is_some() || changed)
                         }) {
                             cx.notify();
                         }
@@ -297,8 +303,8 @@ impl Workspace {
         if self.chat.mode == ChatMode::Maximum {
             self.chat.mode = ChatMode::Minimal;
         }
+        self.citation_tab_changed(cx);
         if self.panel == Panel::Info {
-            self.refresh_citations(cx);
             self.update_metrics(cx);
         }
         let rel = &self.tabs[i].rel;
@@ -421,10 +427,7 @@ impl Workspace {
             self.schedule_spelling(cx);
         }
         self.delayed_save(cx);
-        if self.panel == Panel::Info {
-            self.refresh_citations(cx);
-            self.update_metrics(cx);
-        }
+        self.refresh_project_tools(cx);
         if builds {
             self.update_outline(cx);
         }
@@ -654,10 +657,7 @@ impl Workspace {
                 }
             }
         }
-        if self.panel == Panel::Info {
-            self.refresh_citations(cx);
-            self.update_metrics(cx);
-        }
+        self.refresh_project_tools(cx);
         self.update_outline(cx);
         if rebuild
             && self.settings.realtime

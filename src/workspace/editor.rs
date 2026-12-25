@@ -497,13 +497,6 @@ impl Workspace {
                             .tooltip("Switch between LaTeX source and visual editing")
                             .on_click(cx.listener(|s, _, w, cx| s.toggle_visual(w, cx))),
                     )
-                    .child(
-                        icon_btn("insert", "plus", p)
-                            .tooltip("Insert LaTeX")
-                            .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
-                                s.menu(Popup::Insert, e.position(), cx)
-                            })),
-                    )
                 },
             )
             .child(
@@ -569,6 +562,7 @@ impl Workspace {
             .text_color(p.text)
             .gutter_style(gutter);
         let mut view = col()
+            .map(|root| self.command_actions(root, actions::Target::Editor, cx))
             .relative()
             .size_full()
             .bg(code_bg)
@@ -655,7 +649,7 @@ impl Workspace {
                     .absolute()
                     .left(px((f32::from(pos.x) - self.sidebar_width)
                         .clamp(6., (self.editor_width - 396.).max(6.))))
-                    .top(pos.y - px(54.))
+                    .top(pos.y - px(54. + crate::menus::height()))
                     .px(px(12.))
                     .py(px(8.))
                     .max_w(px(384.))

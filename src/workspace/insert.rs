@@ -1,6 +1,9 @@
 use super::dialog::menu_item;
 use super::*;
-use gpui_component::{Disableable as _, input::Rope};
+use gpui_component::{
+    Disableable as _,
+    input::{InputHitArea, Rope},
+};
 mod equation;
 mod figure;
 mod markdown;
@@ -12,6 +15,8 @@ pub(super) struct Insert {
     source: Rope,
     range: Range<usize>,
     draft: Draft,
+    #[cfg(feature = "visual-tests")]
+    submit_at: std::rc::Rc<std::cell::Cell<Point<Pixels>>>,
 }
 
 enum Draft {
@@ -55,59 +60,8 @@ fn source_preview(source: &Result<String>, p: Palette) -> impl IntoElement {
 }
 
 impl Workspace {
-    pub(super) fn insert_menu(
-        &self,
-        menu: Div,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> (Div, usize, f32) {
-        let menu = menu.child(
-            menu_item("new-table", "grid-2x2", "Table…", p)
-                .on_click(cx.listener(|s, _, w, cx| s.new_table(w, cx))),
-        );
-        let menu = menu.child(
-            menu_item("edit-table", "pencil", "Edit Table…", p)
-                .on_click(cx.listener(|s, _, w, cx| s.edit_table(w, cx))),
-        );
-        let menu = menu.child(
-            menu_item("paste-sheet", "clipboard", "Paste Spreadsheet…", p).on_click(cx.listener(
-                |s, _, w, cx| {
-                    let text = cx.read_from_clipboard().and_then(|clip| clip.text());
-                    s.paste_spreadsheet(text.as_deref().unwrap_or_default(), w, cx);
-                },
-            )),
-        );
-        let menu = menu.child(
-            menu_item("new-figure", "image", "Figure…", p)
-                .on_click(cx.listener(|s, _, w, cx| s.new_figure(w, cx))),
-        );
-        if self.math_target(cx).is_some() {
-            let menu = menu.child(
-                menu_item("edit-equation", "sigma", "Edit Equation…", p)
-                    .on_click(cx.listener(|s, _, w, cx| s.open_equation(false, w, cx))),
-            );
-            (menu, 5, 220.)
-        } else {
-            let menu = menu
-                .child(
-                    menu_item("inline-equation", "sigma", "Inline Equation…", p)
-                        .on_click(cx.listener(|s, _, w, cx| s.open_equation(false, w, cx))),
-                )
-                .child(
-                    menu_item(
-                        "display-equation",
-                        "square-function",
-                        "Display Equation…",
-                        p,
-                    )
-                    .on_click(cx.listener(|s, _, w, cx| s.open_equation(true, w, cx))),
-                );
-            (menu, 6, 220.)
-        }
-    }
-
     fn start_insert(&mut self, draft: Draft, cx: &mut Context<Self>) {
-        self.menu = None;
+        let menu = self.menu.take();
         let Some(editor) = self.active_editor().filter(|_| {
             self.active_tab().is_some_and(|t| t.kind == Kind::Tex)
                 || matches!(draft, Draft::Note(_)) && self.is_note()
@@ -115,11 +69,20 @@ impl Workspace {
             return;
         };
         let input = editor.read(cx);
+        let mut range = input.selected_range();
+        if let Some((Popup::Editor, at)) = menu
+            && let Some(InputHitArea::Text { offset, .. }) = input.hit_test(at).map(|hit| hit.area)
+            && !range.contains(&offset)
+        {
+            range = offset..offset;
+        }
         self.insert = Some(Insert {
             editor: editor.entity_id(),
             source: input.text().clone(),
-            range: input.selected_range(),
+            range,
             draft,
+            #[cfg(feature = "visual-tests")]
+            submit_at: Default::default(),
         });
         self.dialog = Some(Dialog::Insert);
         cx.notify();
@@ -250,6 +213,16 @@ impl Workspace {
         let preview = source_preview(&source, p);
         let invalid = source.is_err()
             || matches!(&state.draft, Draft::Equation(eq) if !eq.ready(source.as_deref().unwrap_or_default(),cx));
+        let actions = row().justify_end().gap(px(10.)).flex_shrink_0();
+        #[cfg(feature = "visual-tests")]
+        let actions = actions.on_children_prepainted({
+            let at = state.submit_at.clone();
+            move |bounds, _, _| {
+                if let Some(submit) = bounds.last() {
+                    at.set(submit.center());
+                }
+            }
+        });
         overlay().child(
             card.w(px(652.))
                 .max_h(relative(0.94))
@@ -265,10 +238,7 @@ impl Workspace {
                         .child(preview),
                 )
                 .child(
-                    row()
-                        .justify_end()
-                        .gap(px(10.))
-                        .flex_shrink_0()
+                    actions
                         .child(
                             button("cancel-insert")
                                 .child("Cancel")
