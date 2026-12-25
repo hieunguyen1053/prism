@@ -11,16 +11,24 @@ mod protected;
 pub(crate) use protected::preserves_markup;
 pub mod plain;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutlineObject {
+    Figure,
+    Table,
+    Equation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutlineKind {
     Section(usize),
-    Object,
+    Object(OutlineObject),
     Include,
 }
 #[derive(Debug, Clone)]
 pub struct Heading {
     pub title: String,
     pub line: usize,
+    pub range: Range<usize>,
     pub kind: OutlineKind,
 }
 #[derive(Debug, Clone)]
@@ -89,10 +97,12 @@ fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
                 .and_then(|b| field(b, "name"))
                 .unwrap_or("");
             let category = match name.trim_end_matches('*') {
-                "figure" | "wrapfigure" => "Figure",
-                "table" | "longtable" | "wraptable" => "Table",
-                "equation" | "align" | "gather" | "multline" | "alignat" | "flalign" => "Equation",
-                _ if kind == "displayed_equation" => "Equation",
+                "figure" | "wrapfigure" => OutlineObject::Figure,
+                "table" | "longtable" | "wraptable" => OutlineObject::Table,
+                "equation" | "align" | "gather" | "multline" | "alignat" | "flalign" => {
+                    OutlineObject::Equation
+                }
+                _ if kind == "displayed_equation" => OutlineObject::Equation,
                 _ => return None,
             };
             let mut cursor = n.walk();
@@ -107,11 +117,11 @@ fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
                     _ => {}
                 }
             }
-            let title = match detail {
-                Some(t) => format!("{category} · {t}"),
-                None => format!("{category} · Line {}", n.start_position().row + 1),
-            };
-            (OutlineKind::Object, title)
+            let title = detail
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("Line {}", n.start_position().row + 1));
+            (OutlineKind::Object(category), title)
         }
         _ => {
             let level = [
@@ -133,6 +143,7 @@ fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
         kind,
         title: title.replace('\n', " "),
         line: n.start_position().row + 1,
+        range: n.byte_range(),
     })
 }
 
@@ -548,8 +559,11 @@ mod tests {
         let s = r"\section{Mở đầu} $x+y$ \subsection{A} \[P\] % \section{Ignored}";
         let mut doc = Syntax::new(Kind::Tex, s.to_string());
         assert_eq!(doc.outline.len(), 3);
-        assert!(matches!(doc.outline[2].kind, OutlineKind::Object));
-        assert!(doc.outline[2].title.starts_with("Equation"));
+        assert_eq!(
+            doc.outline[2].kind,
+            OutlineKind::Object(OutlineObject::Equation)
+        );
+        assert_eq!(doc.outline[2].title, "Line 1");
         assert_eq!(doc.outline[0].title, "Mở đầu");
         assert!(matches!(doc.outline[1].kind, OutlineKind::Section(3)));
         assert_eq!(doc.math.len(), 2);

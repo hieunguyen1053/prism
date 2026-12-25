@@ -76,6 +76,7 @@ enum Popup {
     Research,
     ImageZoom,
     OpenEditor,
+    OutlineFilter,
     File(String),
     Zoom(bool),
     Model,

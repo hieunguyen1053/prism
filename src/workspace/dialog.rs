@@ -657,12 +657,20 @@ impl Workspace {
             .border_color(p.border)
             .p(px(if selector_menu { 6. } else { 5. }))
             .shadow(shadow)
-            .on_mouse_down_out(cx.listener(|v, _, _, cx| {
+            .on_mouse_down_out(cx.listener(|v, e: &MouseDownEvent, _, cx| {
+                let trigger = match v.menu {
+                    Some((Popup::OutlineFilter, _)) => Some(v.document_outline.filter_button.get()),
+                    _ => None,
+                };
+                if trigger.is_some_and(|bounds| bounds.contains(&e.position)) {
+                    return;
+                }
                 v.menu = None;
                 cx.notify()
             }));
         let (mut count, mut width) = (3, 178.);
         match popup {
+            Popup::OutlineFilter => return self.outline_menu(menu, p, cx),
             Popup::NewChat => {
                 count = 1;
                 menu = menu.child(
