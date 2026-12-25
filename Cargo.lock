@@ -5834,6 +5834,7 @@ dependencies = [
  "libc",
  "libloading",
  "lsp-types",
+ "markdown",
  "mupdf",
  "notify",
  "objc2-app-kit 0.3.2",

@@ -131,7 +131,9 @@ pub fn tex_cache() -> Result<PathBuf> {
         "Unexpected TeX cache link"
     );
     let _guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION")));
+    // Seed revision 2 adds fonts for converted Markdown, including italic
+    // and monospaced text, to installations on the same app version.
+    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-2"));
     if !marker.is_file() && seed.is_dir() {
         for entry in walkdir::WalkDir::new(&seed) {
             let entry = entry?;

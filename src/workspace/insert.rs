@@ -3,6 +3,7 @@ use super::*;
 use gpui_component::{Disableable as _, input::Rope};
 mod equation;
 mod figure;
+mod markdown;
 mod table;
 pub(super) mod visual;
 
@@ -16,6 +17,7 @@ pub(super) struct Insert {
 enum Draft {
     Equation(equation::Equation),
     Figure(figure::Figure),
+    Note(markdown::Conversion),
     Prose(visual::Prose),
     Table(table::Grid),
 }
@@ -106,10 +108,10 @@ impl Workspace {
 
     fn start_insert(&mut self, draft: Draft, cx: &mut Context<Self>) {
         self.menu = None;
-        let Some(editor) = self
-            .active_editor()
-            .filter(|_| self.active_tab().is_some_and(|t| t.kind == Kind::Tex))
-        else {
+        let Some(editor) = self.active_editor().filter(|_| {
+            self.active_tab().is_some_and(|t| t.kind == Kind::Tex)
+                || matches!(draft, Draft::Note(_)) && self.is_note()
+        }) else {
             return;
         };
         let input = editor.read(cx);
@@ -154,16 +156,35 @@ impl Workspace {
         {
             return;
         }
-        let range = state.range.clone();
-        if !matches!(state.draft, Draft::Figure(_))
-            && self
-                .active_tab()
-                .is_some_and(|tab| tab.syntax.text.get(range.clone()) == Some(source.as_str()))
+        let range = if let Draft::Note(note) = &state.draft {
+            if note.source().ok().as_ref() != Some(&source) {
+                return;
+            }
+            let destination = note.target().cloned();
+            let Some(target) = destination else {
+                return;
+            };
+            match self.activate_destination(&target, w, cx) {
+                Ok(range) => range,
+                Err(e) => {
+                    self.error(e, cx);
+                    return;
+                }
+            }
+        } else {
+            state.range.clone()
+        };
+        if !matches!(
+            self.insert.as_ref().map(|s| &s.draft),
+            Some(Draft::Figure(_))
+        ) && self
+            .active_tab()
+            .is_some_and(|tab| tab.syntax.text.get(range.clone()) == Some(source.as_str()))
         {
             self.cancel_dialog(w, cx);
             return;
         }
-        if let Draft::Figure(figure) = &state.draft {
+        if let Some(Draft::Figure(figure)) = self.insert.as_ref().map(|s| &s.draft) {
             if let Err(error) = figure.commit(self, &source, cx) {
                 self.error(error, cx);
                 return;
@@ -192,6 +213,12 @@ impl Workspace {
             return div();
         };
         let (heading, submit, content, source) = match &state.draft {
+            Draft::Note(note) => (
+                "Insert Markdown selection",
+                "Insert",
+                note.render(p, cx),
+                note.source(),
+            ),
             Draft::Prose(prose) => ("Edit text", "Update", prose.render(p), Ok(prose.source(cx))),
             Draft::Equation(eq) => (
                 if eq.editing {
