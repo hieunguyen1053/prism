@@ -81,6 +81,7 @@ impl Workspace {
         ensure!(d.read(|s, _| s.side == Side::Chats)?, "Chats tab");
         Self::exercise_citations(d).await?;
         d.click(42., 72.).await?;
+        Self::exercise_markdown(d).await?;
         Self::exercise_visual(d).await?;
         Self::exercise_equation(d).await?;
         Self::exercise_figure(d).await?;

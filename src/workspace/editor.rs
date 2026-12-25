@@ -478,6 +478,7 @@ impl Workspace {
                 },
             )
             .child(strip)
+            .when(self.is_note(), |bar| self.note_controls(bar, p, cx))
             .when(
                 self.active_tab()
                     .is_some_and(|t| t.kind == Kind::Tex && t.editor.is_some()),
@@ -594,7 +595,11 @@ impl Workspace {
                     .left(px(-6.))
                     .right(px(2.))
                     // Keep the source viewport above the floating chat dock.
-                    .bottom(self.chat.dock_height())
+                    .bottom(if self.previewing_note() {
+                        px(0.)
+                    } else {
+                        self.chat.dock_height()
+                    })
                     .child(full),
             )
             .overflow_hidden()
@@ -735,7 +740,9 @@ impl Workspace {
                     )
             } else if let Some(e) = t.editor.clone() {
                 let source = self.text_view(e.clone(), p, cx);
-                if let Some(v) = &self.visual {
+                if self.previewing_note() {
+                    self.note_split(source, &t.syntax.text, p)
+                } else if let Some(v) = &self.visual {
                     col().relative().size_full().child(source).child(v.render(
                         e,
                         &t.syntax.text,
