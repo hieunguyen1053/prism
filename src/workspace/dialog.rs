@@ -901,7 +901,7 @@ impl Workspace {
                     );
                 }
             }
-            Popup::Model | Popup::Effort | Popup::Permission | Popup::Chat(_) => {
+            Popup::Model | Popup::Effort | Popup::Permission | Popup::Research | Popup::Chat(_) => {
                 (menu, count, width) = self.chat_menu(menu, popup, p, cx);
             }
         }

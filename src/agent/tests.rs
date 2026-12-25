@@ -485,6 +485,76 @@ fn one_selected_crop_reaches_both_protocols_and_image_rejection_is_actionable() 
 }
 
 #[test]
+fn literature_review_scopes_the_question_and_traces_pdf_evidence() -> Result<()> {
+    use crate::conversation::{
+        Attachment,
+        research::{Builtin, fixtures},
+    };
+    let (_server, base) = fixture()?;
+    let project = tempfile::tempdir()?;
+    let root = project.path();
+    fixtures::papers(root)?;
+    fs::write(root.join("unselected.txt"), "private notes")?;
+    let task = Builtin::Literature;
+    for responses in [true, false] {
+        let mut turn = new_turn(root, &base, "literature", responses);
+        turn.allowed = task.tools();
+        turn.permission_mode = task.permission(PermissionMode::FullAccess);
+        turn.transcript.messages[0].text = "Do not replay earlier material".into();
+        let mut m = Message::new(Role::User, "Does feedback improve recall?");
+        m.context.push(task.pin());
+        for file in ["alfa.pdf", "beta.pdf"] {
+            m.context
+                .push(Attachment::file(file.into(), &root.join(file), Some(file))?);
+        }
+        m.context.push(Attachment::unreadable("damaged.pdf".into()));
+        task.validate(&m.context)?;
+        turn.transcript.messages.push(m);
+        let (sender, _rx) = async_channel::unbounded();
+        let worker = Worker {
+            turn,
+            sender,
+            job: Arc::default(),
+        };
+        let tool = Tool::parse(
+            "Read",
+            r#"{"file_path":"unselected.txt"}"#,
+            &worker.turn.allowed,
+        )?;
+        assert!(
+            worker
+                .invoke(&tool)
+                .unwrap_err()
+                .to_string()
+                .contains("outside")
+        );
+        let (_running, rx) = start(worker.turn, None);
+        let mut text = String::new();
+        loop {
+            match rx.recv_blocking()? {
+                Event::Text(chunk) => text.push_str(&chunk),
+                Event::Usage(..) => (),
+                Event::End(result) => {
+                    result?;
+                    break;
+                }
+                _ => bail!("Unexpected action during synthesis"),
+            }
+        }
+        for expected in [
+            "trial, p. 1",
+            "beta, p. 2",
+            "12 points",
+            "six months",
+            "damaged.pdf",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn latex_hook_reports_a_failed_edit_then_its_repair() -> Result<()> {
     let (_server, base) = fixture()?;
     for responses in [true, false] {

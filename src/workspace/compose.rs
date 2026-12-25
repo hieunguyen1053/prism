@@ -2,6 +2,7 @@ mod activity;
 #[cfg(feature = "visual-tests")]
 mod exercise;
 mod form;
+mod research;
 mod transcribe;
 
 use super::*;
@@ -111,6 +112,10 @@ pub(super) struct ChatLayout {
     pub controls: Cell<[Bounds<Pixels>; 3]>,
     #[cfg(feature = "visual-tests")]
     pub frame: Cell<Bounds<Pixels>>,
+    #[cfg(feature = "visual-tests")]
+    pub research_items: std::cell::RefCell<Vec<Point<Pixels>>>,
+    #[cfg(feature = "visual-tests")]
+    pub research: Cell<Point<Pixels>>,
     #[cfg(feature = "visual-tests")]
     pub prose_controls: Cell<[Point<Pixels>; 3]>,
     #[cfg(feature = "visual-tests")]
@@ -255,6 +260,9 @@ impl Chat {
         std::mem::take(&mut self.pins)
     }
     pub(super) fn request_permission(&self) -> conversation::PermissionMode {
+        if let Some(task) = self.builtin() {
+            return task.permission(self.permission_mode);
+        }
         if self.transcribing() {
             return conversation::PermissionMode::ReadOnly;
         }
@@ -593,6 +601,10 @@ impl Workspace {
         rel: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        let source_label = label.clone();
+        if self.chat.builtin().is_some() {
+            self.chat.error.clear();
+        }
         self.chat.pending_pins += 1;
         let generation = self.chat.pin_generation;
         cx.notify();
@@ -607,7 +619,12 @@ impl Workspace {
                 s.chat.pending_pins -= 1;
                 match result {
                     Ok(pin) => s.add_pin(pin, cx),
-                    Err(e) => s.error(e, cx),
+                    Err(e) => {
+                        if s.chat.builtin().is_some() {
+                            s.add_pin(Attachment::unreadable(source_label), cx);
+                        }
+                        s.error(e, cx)
+                    }
                 }
                 cx.notify()
             });
@@ -700,9 +717,9 @@ impl Workspace {
                         .iter()
                         .find(|t| t.rel == item.label && t.editor.is_some())
                     {
-                        self.chat
-                            .pins
-                            .push(Attachment::text(name, t.syntax.text.clone()));
+                        let mut pin = Attachment::text(name, t.syntax.text.clone());
+                        pin.project_file = Some(t.rel.clone());
+                        self.chat.pins.push(pin);
                     } else {
                         match project::project_path(&self.root, &item.label) {
                             Ok(path) => self.queue_attachment(name, path, Some(item.label), cx),
@@ -715,6 +732,18 @@ impl Workspace {
                     draft.replace_range(item.replace, "");
                 }
                 CompletionKind::Skill => {
+                    if let Some(&task) = conversation::research::ACTIONS
+                        .iter()
+                        .find(|task| task.title() == item.label)
+                    {
+                        if !self.can_prepare(w, cx) {
+                            return;
+                        }
+                        draft.replace_range(item.replace, "");
+                        self.chat.set(draft, w, cx);
+                        self.prepare_research(task, w, cx);
+                        return;
+                    }
                     let Some(skill) = self
                         .chat
                         .skills
@@ -909,6 +938,7 @@ impl Workspace {
             return (menu, 2, 154.);
         }
         match kind {
+            Popup::Research => self.research_menu(menu, p, cx),
             Popup::Model => {
                 let models = self.chat.models(&self.settings);
                 menu = menu.child(
@@ -1146,7 +1176,8 @@ impl Workspace {
                     .w_full()
                     .flex_shrink_0()
                     .child(chips)
-                    .children(self.image_card(p, cx)),
+                    .children(self.image_card(p, cx))
+                    .children(self.sources_bar(p, cx)),
             );
         }
         let effort = EFFORT
@@ -1198,7 +1229,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|(popup, _)| matches!(popup, Popup::Permission));
         let mode = self.chat.request_permission();
-        let model_width = (self.editor_width - if plan { 400. } else { 306. }).clamp(72., 205.);
+        let model_width = (self.editor_width - if plan { 429. } else { 335. }).clamp(72., 205.);
         let mut footer = row()
             .px(px(12.))
             .w_full()
@@ -1280,6 +1311,14 @@ impl Workspace {
             );
         }
         footer = footer
+            .child(
+                icon_btn("research-workflows", "sparkles", p)
+                    .size(px(27.))
+                    .tooltip("Research skills")
+                    .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
+                        s.menu(Popup::Research, e.position(), cx)
+                    })),
+            )
             .child(spacer())
             .child(
                 row()
@@ -1343,6 +1382,7 @@ impl Workspace {
             move |bounds, _, _| {
                 let mut controls = layout.controls.get();
                 controls[1] = bounds[0];
+                layout.research.set(bounds[bounds.len() - 4].center());
                 controls[2] = *bounds.last().unwrap();
                 layout.controls.set(controls);
             }

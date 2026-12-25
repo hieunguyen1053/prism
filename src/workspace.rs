@@ -69,6 +69,7 @@ enum Popup {
     Add(String),
     Insert,
     NewChat,
+    Research,
     ImageZoom,
     OpenEditor,
     File(String),

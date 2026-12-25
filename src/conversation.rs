@@ -16,6 +16,7 @@ use std::{
 };
 
 pub mod passage;
+pub mod research;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transcription {
@@ -72,6 +73,12 @@ pub struct Attachment {
     pub text: String,
     pub image: Option<String>,
     #[serde(skip)]
+    pub builtin: Option<research::Builtin>,
+    #[serde(skip)]
+    pub project_file: Option<String>,
+    #[serde(skip)]
+    pub unavailable: bool,
+    #[serde(skip)]
     pub transcription: Option<Transcription>,
     #[serde(skip)]
     pub passage: Option<passage::Passage>,
@@ -118,6 +125,7 @@ impl Attachment {
         let doc = Document::parse(path, bytes)?;
         let mut pin = Self {
             label,
+            project_file: project_rel.map(String::from),
             ..Self::default()
         };
         match doc {
@@ -378,7 +386,7 @@ fn add_skill_scope(path: &Path, list: &mut Vec<Skill>) {
 }
 
 pub fn skills(root: &Path, home: Option<PathBuf>) -> Vec<Skill> {
-    let mut list = Vec::new();
+    let mut list = research::ACTIONS.iter().map(|s| s.skill()).collect();
     for base in [root.join(".agents/skills"), root.join(".codex/skills")] {
         add_skill_scope(&base, &mut list);
     }
