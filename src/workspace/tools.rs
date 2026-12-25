@@ -1,6 +1,7 @@
 mod citations;
 mod live;
 mod problems;
+mod words;
 
 use super::*;
 use chrono::{DateTime, Local};
@@ -14,7 +15,7 @@ pub(super) struct Tools {
     loaded: usize,
     limit: usize,
     pub compare: Option<Comparison>,
-    counts: [usize; 8],
+    counts: words::Counts,
 }
 pub(super) struct Comparison {
     id: String,
@@ -48,20 +49,9 @@ impl Workspace {
         }
         if panel == Panel::Info {
             self.refresh_citations(cx);
-            self.update_metrics();
+            self.update_metrics(cx);
         }
         cx.notify()
-    }
-    pub(super) fn update_metrics(&mut self) {
-        let mut parts = Vec::new();
-        for f in self.files.iter().filter(|f| f.kind.is_text() && !f.large()) {
-            if let Some(t) = self.tabs.iter().find(|t| t.rel == f.rel) {
-                parts.push(t.syntax.text.clone());
-            } else if let Ok(s) = project::read(&self.root, &f.rel) {
-                parts.push(s);
-            }
-        }
-        self.tools.counts = latex::metrics(&parts.join("\n\n"));
     }
     pub(super) fn reload_history(&mut self, cx: &mut Context<Self>) {
         self.tools.limit = self.tools.limit.max(50);
@@ -479,36 +469,6 @@ impl Workspace {
     }
 
     fn metrics_view(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let mut cards = col().gap(px(8.)).w_full().flex_shrink_0();
-        for (titles, values) in latex::METRICS.chunks(3).zip(self.tools.counts.chunks(3)) {
-            let mut line = row().items_stretch().gap(px(8.)).w_full().flex_shrink_0();
-            for (name, value) in titles.iter().zip(values) {
-                line = line.child(
-                    col()
-                        .flex_1()
-                        .bg(p.code)
-                        .min_h(px(114.))
-                        .rounded(px(8.))
-                        .p(px(20.))
-                        .border_1()
-                        .border_color(p.border)
-                        .gap(px(12.))
-                        .font_weight(FontWeight::LIGHT)
-                        .child(label(*name, 12., 16.).text_color(p.nav).w_full())
-                        .child(label(value.to_string(), 20., 28.)),
-                );
-            }
-            for _ in titles.len()..3 {
-                line = line.child(
-                    col()
-                        .flex_1()
-                        .p(px(20.))
-                        .border_1()
-                        .border_color(transparent_black()),
-                );
-            }
-            cards = cards.child(line);
-        }
         col().flex_1().child(
             col()
                 .id("metrics")
@@ -517,8 +477,7 @@ impl Workspace {
                 .overflow_y_scroll()
                 .gap(px(16.))
                 .child(self.health_panel(p, cx))
-                .child(label("Summary", 20., 28.))
-                .child(cards),
+                .child(self.word_card(p, cx)),
         )
     }
     pub(super) fn render_right(

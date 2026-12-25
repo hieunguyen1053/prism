@@ -284,6 +284,7 @@ impl Workspace {
         }
         if self.panel == Panel::Info {
             self.refresh_citations(cx);
+            self.update_metrics(cx);
         }
         let rel = &self.tabs[i].rel;
         for dir in Path::new(rel).ancestors().skip(1) {
@@ -394,7 +395,7 @@ impl Workspace {
         self.delayed_save(cx);
         if self.panel == Panel::Info {
             self.refresh_citations(cx);
-            self.update_metrics();
+            self.update_metrics(cx);
         }
         if builds {
             self.update_outline(cx);
@@ -623,7 +624,7 @@ impl Workspace {
         }
         if self.panel == Panel::Info {
             self.refresh_citations(cx);
-            self.update_metrics();
+            self.update_metrics(cx);
         }
         self.update_outline(cx);
         if rebuild

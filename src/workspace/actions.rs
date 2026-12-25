@@ -52,7 +52,7 @@ impl Command {
             Self::Format => ("Format LaTeX", shortcut_static("⇧⌘I", "Ctrl+Shift+I")),
             Self::Comment => ("Toggle comment", shortcut_static("⌘/", "Ctrl+/")),
             Self::Log => ("Show problems and compilation log", "F8"),
-            Self::Metrics => ("Show document information", ""),
+            Self::Metrics => ("Show word count and document information", ""),
             Self::History => ("Show version history", ""),
             Self::Pdf => ("Show PDF preview", ""),
             Self::Debug => (
