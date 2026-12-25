@@ -3,10 +3,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{HashMap, HashSet},
-    sync::LazyLock,
-};
+use std::{collections::HashMap, sync::LazyLock};
 
 /// The TeX file is part of the identity, even for roots with the same basename.
 /// Generated PDF and SyncTeX must not invalidate their own build.
@@ -82,6 +79,10 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
     });
     static INPUT_LOCATION: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)^(?:error|warning):\s*(.+?):(\d+)(?::|$)").unwrap());
+    static BOX: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(?:over|under)full\s+\\[hv]box\b").unwrap());
+    static BOX_LINE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(?:at|on)(?: input)? lines?\s+(\d+)").unwrap());
     static LINE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(?:l\.|on input line )(\d+)\b").unwrap());
     // TeX can report the literal argument of \input, omitting ".tex".
@@ -108,7 +109,7 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
                 .copied()
         })
     };
-    let mut seen = HashSet::new();
+    let mut seen = HashMap::<_, usize>::new();
     let mut located = HashMap::new();
     let mut tex_errors = Vec::new();
     let key = |line: usize, message: &str| {
@@ -117,7 +118,7 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
             message.trim().trim_end_matches('.').to_ascii_lowercase(),
         )
     };
-    let mut result = Vec::new();
+    let mut result: Vec<Diagnostic> = Vec::new();
     // Ignore errors from the offline pass if Tectonic retried with package fetching.
     let start = lines.iter().rposition(|line| line == RETRY).unwrap_or(0);
     for (i, line) in lines.iter().enumerate().skip(start) {
@@ -132,11 +133,13 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
                 .captures(text)
                 .or_else(|| INPUT_LOCATION.captures(text))
         };
+        let is_box = BOX.is_match(text);
         let warning = lower.starts_with("warning:")
             || lower.starts_with("latex warning:")
             || lower.starts_with("package warning:")
             || lower.starts_with("package ") && lower.contains(" warning:");
-        if !(warning
+        if !(is_box
+            || warning
             || loc.is_some()
             || lower.starts_with("error:")
             || lower.starts_with("! ")
@@ -160,14 +163,35 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
             .take(4)
             .collect::<Vec<_>>();
         let number = loc.as_ref().and_then(|m| m[2].parse().ok()).or_else(|| {
+            if is_box {
+                return BOX_LINE.captures(text).and_then(|m| m[1].parse().ok());
+            }
             nearby
                 .iter()
                 .find_map(|s| LINE.captures(s.trim()).and_then(|m| m[1].parse().ok()))
         });
-        if !seen.insert((text, number)) {
+        let snippet = nearby
+            .iter()
+            .map(|l| limited(l, 160))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim_end()
+            .to_owned();
+        if let Some(&idx) = seen.get(&(text, number)) {
+            let prior = &mut result[idx].context;
+            if !snippet.is_empty() && !prior.contains(&snippet) && prior.len() < 2400 {
+                if !prior.is_empty() {
+                    prior.push('\n');
+                }
+                prior.push_str(&snippet);
+            }
             continue;
         }
-        if !warning && let Some(line) = number {
+        seen.insert((text, number), result.len());
+        if !is_box
+            && !warning
+            && let Some(line) = number
+        {
             if let Some(prefix) = loc.as_ref() {
                 located.insert(key(line, &text[prefix[0].len()..]), result.len());
             } else if let Some(problem) = text.strip_prefix("! ") {
@@ -183,17 +207,17 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
             message.truncate(message.floor_char_boundary(800));
         }
         result.push(Diagnostic {
-            severity: if warning { "warning" } else { "error" },
+            severity: if is_box {
+                "box"
+            } else if warning {
+                "warning"
+            } else {
+                "error"
+            },
             file,
             line: number,
             message,
-            context: nearby
-                .iter()
-                .map(|l| limited(l, 160))
-                .collect::<Vec<_>>()
-                .join("\n")
-                .trim_end()
-                .to_owned(),
+            context: snippet,
         });
     }
     // stdout ("! ...", "l.3 ...") and stderr ("error: main.tex:3: ...")
@@ -267,6 +291,31 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn box_reports_keep_source_location_and_repeated_context() {
+        let lines = [
+            r"Overfull \hbox (10.0pt too wide) in paragraph at lines 15--18",
+            r"warning: part.tex:8: Underfull \vbox (badness 10000)",
+            r"error: x.tex:3: Invalid command",
+            "first context",
+            "one",
+            "two",
+            "three",
+            r"error: x.tex:3: Invalid command",
+            "second context",
+        ]
+        .map(String::from);
+        let items = diagnostics(&lines, "main.tex", &[]);
+        assert_eq!(items.len(), 3);
+        assert_eq!((items[0].severity, items[0].line), ("box", Some(15)));
+        assert_eq!(
+            (items[1].severity, items[1].file.as_deref(), items[1].line),
+            ("box", Some("part.tex"), Some(8))
+        );
+        assert!(items[2].context.contains("first context"));
+        assert!(items[2].context.contains("second context"));
+    }
 
     #[test]
     fn diagnostics_keep_paths_lines_and_context_in_last_attempt() {

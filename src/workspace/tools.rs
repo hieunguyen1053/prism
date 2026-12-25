@@ -1,5 +1,6 @@
 mod citations;
 mod live;
+mod problems;
 
 use super::*;
 use chrono::{DateTime, Local};
@@ -7,6 +8,7 @@ use similar::{ChangeTag, TextDiff};
 #[derive(Default)]
 pub(super) struct Tools {
     live: live::Live,
+    problems: problems::Problems,
     citations: citations::Status,
     versions: Vec<history::Snapshot>,
     loaded: usize,
@@ -476,136 +478,6 @@ impl Workspace {
             )
     }
 
-    fn issues(&self) -> Vec<compiler::Diagnostic> {
-        let mut list = self
-            .build
-            .report
-            .as_ref()
-            .map(|r| r.issues.clone())
-            .unwrap_or_else(|| {
-                compiler::diagnostics(&self.build.logs, &self.build.root, &self.files)
-            });
-        for t in &self.tabs {
-            for item in &t.syntax.problems {
-                list.push(compiler::Diagnostic {
-                    file: Some(t.rel.clone()),
-                    line: Some(item.line),
-                    severity: "error",
-                    message: format!("{}:{}: {}", t.rel, item.line, item.message),
-                    context: String::new(),
-                });
-            }
-        }
-        for f in &self.tools.live.items {
-            let item = &f.problem;
-            list.push(compiler::Diagnostic {
-                file: Some(f.path.clone()),
-                line: Some(item.line),
-                severity: f.severity,
-                message: format!("{}:{}: {}", f.path, item.line, item.message),
-                context: "Code Check".into(),
-            });
-        }
-        list
-    }
-    pub(super) fn fix_build(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let issues = self
-            .issues()
-            .into_iter()
-            .map(|d| d.message)
-            .collect::<Vec<_>>()
-            .join("\n");
-        self.prompt(&format!("Review the project logs and fix the warnings and errors. Keep changes minimal and explain what changed.\n\nRelevant logs\n{issues}"),w,cx)
-    }
-    fn log_view(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let issues = self.issues();
-        let mut list = col()
-            .id("warning-list")
-            .m(px(12.))
-            .rounded(px(16.))
-            .bg(p.code)
-            .border_1()
-            .border_color(p.border)
-            .overflow_y_scroll()
-            .child(
-                row()
-                    .px(px(12.))
-                    .py(px(8.))
-                    .border_b_1()
-                    .border_color(p.border)
-                    .child(
-                        label(format!("{} findings", issues.len()), 12., 16.)
-                            .text_color(p.nav)
-                            .flex_1(),
-                    )
-                    .child(
-                        button("fix-all")
-                            .bg(p.btn)
-                            .text_color(p.btn_text)
-                            .h(px(28.))
-                            .px(px(12.))
-                            .text_size(px(12.))
-                            .child("Fix all with AI")
-                            .on_click(cx.listener(|s, _, w, cx| s.fix_build(w, cx))),
-                    ),
-            );
-        if issues.is_empty() {
-            list = list.child(
-                center()
-                    .py(px(24.))
-                    .child(label("No warnings or errors", 12., 16.).text_color(p.nav)),
-            );
-        }
-        for (i, issue) in issues.into_iter().enumerate() {
-            let msg = issue.message;
-            let text = msg.clone();
-            let severity = match issue.severity {
-                "info" => 0x0284c7,
-                "warning" => 0xd97706,
-                _ => 0xdc2626,
-            };
-            let loc = issue
-                .file
-                .or_else(|| (!self.build.root.is_empty()).then(|| self.build.root.clone()))
-                .zip(issue.line);
-            list = list.child(
-                row()
-                    .id(("log", i))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .gap(px(8.))
-                    .flex_shrink_0()
-                    .child(icon("triangle-alert", 14.).text_color(rgb(severity)))
-                    .child(
-                        col()
-                            .flex_1()
-                            .gap(px(2.))
-                            .child(label(text.clone(), 12., 16.).truncate())
-                            .child(label(issue.severity, 11., 16.).text_color(p.muted)),
-                    )
-                    .tooltip(tip(text))
-                    .child(
-                        button(("fix", i))
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(p.hover)
-                            .h(px(28.))
-                            .px(px(12.))
-                            .text_size(px(12.))
-                            .child("Fix with AI")
-                            .on_click(cx.listener(move |v, _, w, cx| {
-                                cx.stop_propagation();
-                                v.prompt(&format!("{msg}\n\nFix this LaTeX problem."), w, cx)
-                            })),
-                    )
-                    .when_some(loc, |s, (file, n)| {
-                        s.cursor_pointer()
-                            .on_click(cx.listener(move |v, _, w, cx| v.jump(&file, n, w, cx)))
-                    }),
-            );
-        }
-        col().size_full().child(list)
-    }
     fn metrics_view(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let mut cards = col().gap(px(8.)).w_full().flex_shrink_0();
         for (titles, values) in latex::METRICS.chunks(3).zip(self.tools.counts.chunks(3)) {
@@ -668,7 +540,7 @@ impl Workspace {
         for (i, (which, name)) in [
             (Panel::Info, "Project Info"),
             (Panel::Version, "Version"),
-            (Panel::Log, "Log"),
+            (Panel::Log, "Problems"),
         ]
         .into_iter()
         .enumerate()
