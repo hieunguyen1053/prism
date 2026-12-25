@@ -56,7 +56,7 @@ impl Tab {
 }
 impl Workspace {
     pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
-        self.schedule_check(cx);
+        self.refresh_check(cx);
         match project::scan(&self.root) {
             Ok(files) => {
                 self.files = files;
@@ -291,7 +291,7 @@ impl Workspace {
         self.stops = None;
         self.active = Some(i);
         self.find.selection = None;
-        self.schedule_check(cx);
+        self.refresh_check(cx);
         self.find.hover = None;
         if self.chat.mode == ChatMode::Maximum {
             self.chat.mode = ChatMode::Minimal;

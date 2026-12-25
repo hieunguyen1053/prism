@@ -76,6 +76,7 @@ impl Workspace {
         d.frame().await?;
         Self::exercise_outline(d).await?;
         Self::check_panel_inset(d)?;
+        Self::exercise_problems(d).await?;
         Self::exercise_live(d).await?;
         Self::exercise_rename(d).await?;
         Self::exercise_definition(d).await?;

@@ -577,6 +577,13 @@ impl Workspace {
             } else {
                 return;
             }
+        } else if key == "f8"
+            && !cmd
+            && !m.alt
+            && self.menu.is_none()
+            && self.chat.mode != ChatMode::Maximum
+        {
+            self.step_problem(m.shift, w, cx);
         } else if self.definition_key(key, w, cx) {
         } else if self.chat_key(e, w, cx) {
         } else if cmd

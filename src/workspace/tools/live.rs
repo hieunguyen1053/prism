@@ -6,7 +6,7 @@ use lsp_types::{Diagnostic, DiagnosticSeverity};
 #[derive(Default)]
 pub(super) struct Live {
     pub(super) items: Vec<Finding>,
-    pending: Option<Task<()>>,
+    pub(super) pending: Option<Task<()>>,
     cache: check::Cache,
 }
 
@@ -17,6 +17,10 @@ impl Workspace {
             self.tools.live.items.clear();
             self.mark_live(cx);
         }
+        self.refresh_check(cx);
+    }
+
+    pub(in crate::workspace) fn refresh_check(&mut self, cx: &mut Context<Self>) {
         self.tools.live.pending = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(180))
@@ -142,7 +146,12 @@ Tiếng Việt \input{no-chapter}
                         .diagnostic_marks
                         .as_ref()
                         .is_some_and(|m| m.get_ranges(cx).len() == 4)
-                    && s.issues().iter().any(|i| i.message.contains("Expected"))
+                    && s.active_tab()
+                        .unwrap()
+                        .syntax
+                        .problems
+                        .iter()
+                        .any(|i| i.message.contains("Expected"))
             })?,
             "Diagnostic ranges should preserve Unicode offsets"
         );
