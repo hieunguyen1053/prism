@@ -43,6 +43,14 @@ pub struct Turn {
 }
 
 impl Turn {
+    fn journal(&self) -> Option<&str> {
+        use crate::conversation::research::{Builtin, journal};
+        let user = self
+            .selected_material()
+            .filter(|m| m.builtin() == Some(Builtin::Journal))?;
+        journal::target(&user.context).ok()?.project_file.as_deref()
+    }
+
     fn selected_material(&self) -> Option<&crate::conversation::Message> {
         self.transcript
             .messages
@@ -71,7 +79,7 @@ pub enum Event {
     Approval(Approval),
     Input(InputRequest),
     Change(Proposal, Arc<EditPreview>, mpsc::Sender<Result<()>>),
-    AfterEdits(LatexReply),
+    AfterEdits(LatexReply, Option<String>),
     End(Result<()>),
 }
 

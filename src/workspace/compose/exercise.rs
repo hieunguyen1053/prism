@@ -189,6 +189,7 @@ impl Workspace {
         Self::exercise_literature(d).await?;
         Self::exercise_verification(d).await?;
         Self::exercise_reviewer(d).await?;
+        Self::exercise_journal(d).await?;
         eprintln!("✓ Stop, approval previews, file changes and expandable tool results");
         Ok(())
     }

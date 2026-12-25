@@ -114,6 +114,31 @@ class Handler(BaseHTTPRequestHandler):
                 assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
+        if model in ("journal", "journal-failure"):
+            guide = data["instructions"] if is_responses else items[0]["content"]
+            assert "single, minimal Edit" in guide and "guidelines" in guide
+            assert {t.get("function", t)["name"] for t in data["tools"]} == {"Read", "Edit", "request_user_input"}
+            parts = next(m["content"] for m in items if m.get("role") == "user")
+            path = "pilot.tex" if '"manuscript":"pilot.tex"' in parts[-1]["text"] else "main.tex"
+            assert "Pilot Journal" in str(parts) and "fig:one" in str(parts)
+            assert "private appendix" not in str(parts)
+            if count == 0:
+                call = ("Read", {"file_path": path})
+            elif count == 1:
+                assert "documentclass" in results[-1]
+                call = ("Edit", {"file_path": path, "old_string": r"\documentclass{article}",
+                                 "new_string": r"\documentclass[11pt,twocolumn]{article}"})
+            else:
+                call = None
+                assert "Prism automatic LaTeX check" in results[-1]
+                assert ('"success":true' if model == "journal" else '"success":false') in results[-1]
+            answer = "Applied 11pt and two columns. Compilation " + ("succeeded." if model == "journal" else "failed. See the log.")
+            output = responses if is_responses else chat_completions
+            body = output(text=answer + " Keep or revert the proposal in Review.", call=call)
+            for key in [b"call_1", b"fc_1", b"resp_a", b"msg_1"]:
+                body = body.replace(key, key + str(count).encode())
+            self.respond(body, "text/event-stream")
+            return
         if model == "reviewer":
             guide = data["instructions"] if is_responses else items[0]["content"]
             assert "advisory peer review" in guide and "unsupported" in guide

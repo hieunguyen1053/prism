@@ -333,11 +333,7 @@ impl Workspace {
                 fs::create_dir_all(&dir)?;
                 fs::write(
                     dir.join("sample.tex"),
-                    r"\documentclass{article}
-\usepackage{amsmath}
-\begin{document}
-\[\begin{aligned} f(x) &= x^2 + 1 \\ f'(x) &= 2x \end{aligned}\]
-\end{document}",
+                    include_str!("../../../tests/tex-resources/aligned.tex"),
                 )?;
                 let (tx, _rx) = async_channel::unbounded();
                 let build =

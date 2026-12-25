@@ -130,11 +130,18 @@ pub fn tex_cache() -> Result<PathBuf> {
         !base.is_symlink() && !target.is_symlink(),
         "Unexpected TeX cache link"
     );
+    // Track new fonts separately so an existing installation at the same
+    // application version can pick up the journal and aligned math fixtures.
+    let journal_fonts = target.join(".journal-fonts-2");
+    let mut refresh = seed.is_dir() && !journal_fonts.is_file();
     let _guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     // Seed revision 2 adds fonts for converted Markdown, including italic
     // and monospaced text, to installations on the same app version.
     let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-2"));
     if !marker.is_file() && seed.is_dir() {
+        refresh = true;
+    }
+    if refresh {
         for entry in walkdir::WalkDir::new(&seed) {
             let entry = entry?;
             let out = target.join(entry.path().strip_prefix(&seed)?);
@@ -144,6 +151,7 @@ pub fn tex_cache() -> Result<PathBuf> {
                 project::atomic_write(&out, &fs::read(entry.path())?)?;
             }
         }
+        project::atomic_write(&journal_fonts, b"")?;
         project::atomic_write(&marker, b"")?;
     }
     Ok(target)

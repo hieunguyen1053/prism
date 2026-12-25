@@ -77,6 +77,8 @@ pub struct Attachment {
     #[serde(skip)]
     pub evidence: bool,
     #[serde(skip)]
+    pub journal: Option<[u8; 32]>,
+    #[serde(skip)]
     pub builtin: Option<research::Builtin>,
     #[serde(skip)]
     pub project_file: Option<String>,

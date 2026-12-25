@@ -38,6 +38,24 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.menu = None;
+        if task == Builtin::Journal {
+            if !self.can_prepare(w, cx) {
+                return;
+            }
+            let source = self.journal_source().and_then(|(path, source)| {
+                conversation::research::journal::manuscript(path, source)
+            });
+            match source {
+                Ok(pin) => {
+                    self.dismiss_selection(w, cx);
+                    self.prepare_chat(task.pin(), task.prompt(), w, cx);
+                    self.chat.pins.push(pin);
+                    cx.notify();
+                }
+                Err(e) => self.error(e, cx),
+            }
+            return;
+        }
         if task == Builtin::Reviewer {
             self.prepare_reviewer(w, cx);
             return;
@@ -61,6 +79,46 @@ impl Workspace {
             "Synthesize the selected studies around my research question."
         };
         self.prepare_chat(task.pin(), prompt, w, cx);
+    }
+
+    fn journal_source(&self) -> Result<(String, String)> {
+        let active = self
+            .active_tab()
+            .map(|tab| tab.rel.as_str())
+            .unwrap_or_default();
+        let file = project::tex_root(&self.root, &self.files, active)
+            .context("Open a LaTeX manuscript first.")?;
+        ensure!(
+            !self
+                .tabs
+                .iter()
+                .any(|t| t.rel == file && (t.dirty || t.merge.is_some())),
+            "Save the manuscript and finish any pending review first."
+        );
+        ensure!(
+            self.chat.review.for_file(&file).is_none(),
+            "Finish the previous review of {file} first."
+        );
+        ensure!(
+            self.files
+                .iter()
+                .any(|e| e.rel == file && e.size <= 4 * 1024 * 1024),
+            "Choose a manuscript up to 4 MB."
+        );
+        let source = project::read(&self.root, &file)?;
+        Ok((file, source))
+    }
+
+    pub(in crate::workspace) fn validate_journal(&self) -> Result<()> {
+        use conversation::research::journal;
+        journal::validate(&self.chat.pins)?;
+        let pin = journal::target(&self.chat.pins)?;
+        let (file, text) = self.journal_source()?;
+        ensure!(
+            pin.project_file.as_ref() == Some(&file),
+            "Return to the attached manuscript before sending."
+        );
+        journal::current(pin, &text)
     }
 
     fn prepare_reviewer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -225,8 +283,20 @@ impl Workspace {
                         .h(px(26.))
                         .bg(p.hover)
                         .child(icon("paperclip", 13.))
-                        .child(label("Add sources", 12., 16.))
-                        .tooltip("Choose papers or use @ for project files")
+                        .child(label(
+                            if task == Builtin::Journal {
+                                "Add guidelines"
+                            } else {
+                                "Add sources"
+                            },
+                            12.,
+                            16.,
+                        ))
+                        .tooltip(if task == Builtin::Journal {
+                            "Choose a journal template or guidelines, or use @ for project files"
+                        } else {
+                            "Choose papers or use @ for project files"
+                        })
                         .on_click(cx.listener(|_, _, w, cx| {
                             paths(false, true, w, cx, |s, files, w, cx| {
                                 s.attach_chat(files, w, cx)
@@ -434,6 +504,88 @@ impl Workspace {
 
 #[cfg(feature = "visual-tests")]
 impl Workspace {
+    pub(in crate::workspace) async fn exercise_journal(
+        d: &mut crate::exercise::Driver<'_, Self>,
+    ) -> Result<()> {
+        use conversation::research::journal::{GUIDE, SAMPLE};
+        let root = crate::exercise::sandbox()?.join("projects/sample");
+        let file = root.join("pilot.tex");
+        fs::write(&file, SAMPLE)?;
+        fs::write(root.join("guide.md"), GUIDE)?;
+        d.change(|s, w, cx| {
+            s.new_chat(w, cx);
+            s.settings.model.clear();
+            s.settings.realtime = false;
+            s.settings.auto_format = true;
+            s.chat.permission_mode = conversation::PermissionMode::FullAccess;
+            s.refresh_project(w, cx);
+            s.open_tab("pilot.tex".into(), w, cx);
+        })?;
+        d.until("Journal chat", |s, _| !s.chat.animating()).await?;
+        Self::choose_research(d, Builtin::Journal).await?;
+        d.change(|s, w, cx| s.submit_chat(w, cx))?;
+        ensure!(
+            d.read(|s, _| !s.chat.busy()
+                && s.chat.error.contains("Which journal")
+                && s.chat.pins.len() == 2)?,
+            "Missing guidelines should keep the prompt and manuscript"
+        );
+        d.frame().await?;
+        d.shot("journal-guidelines")?;
+        d.change(|s, w, cx| {
+            s.settings.model = "journal".into();
+            s.attach_chat(vec![root.join("guide.md")], w, cx);
+        })?;
+        d.until("Guidelines", |s, _| s.chat.pending_pins == 0)
+            .await?;
+        d.change(|s, w, cx| s.submit_chat(w, cx))?;
+        d.until("Formatting proposal", |s, _| {
+            s.chat.approval.is_some() || !s.chat.busy()
+        })
+        .await?;
+        ensure!(
+            d.read(|s, _| s.chat.approval.is_some())? && fs::read_to_string(&file)? == SAMPLE,
+            "Review before migration"
+        );
+        d.frame().await?;
+        d.shot("journal-proposal")?;
+        let approve = d.read(|s, _| s.chat.layout.answer.get())?;
+        d.click(approve.x.into(), approve.y.into()).await?;
+        d.until("Compile after approval", |s, _| !s.chat.busy())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.chat.error.is_empty()
+                && s.chat.review.for_file("pilot.tex").is_some()
+                && s.build
+                    .report
+                    .as_ref()
+                    .is_some_and(|r| r.pdf.as_deref() == Some("pilot.pdf"))
+                && s.chat
+                    .current
+                    .messages
+                    .last()
+                    .is_some_and(|m| m.text.contains("Compilation succeeded"))
+                && !s.settings.realtime
+                && s.settings.auto_format)?
+                && fs::read_to_string(&file)?
+                    == SAMPLE.replace("{article}", "[11pt,twocolumn]{article}"),
+            "Expected a checked preamble edit"
+        );
+        d.frame().await?;
+        d.shot("journal-review")?;
+        d.change(|s, w, cx| s.decide_review(None, false, w, cx))?;
+        d.until("Recompile after revert", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.chat.review.is_empty())? && fs::read_to_string(file)? == SAMPLE,
+            "Exact manuscript restoration"
+        );
+        eprintln!(
+            "✓ Missing journal guidelines, preamble approval, explicit PDF check and full revert"
+        );
+        Ok(())
+    }
+
     pub(in crate::workspace) async fn exercise_reviewer(
         d: &mut crate::exercise::Driver<'_, Self>,
     ) -> Result<()> {

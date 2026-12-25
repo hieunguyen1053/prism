@@ -89,6 +89,102 @@ fn check_latex(root: &std::path::Path, id: u64) -> compiler::Report {
 }
 
 #[test]
+fn journal_requires_approval_checks_real_build_and_reverts() -> Result<()> {
+    use crate::conversation::{
+        Attachment,
+        research::{Builtin, journal},
+    };
+    let (_server, base) = fixture()?;
+    for (responses, succeeds) in [(true, true), (false, true), (true, false)] {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let file = root.join("main.tex");
+        let source = if succeeds {
+            journal::SAMPLE.to_owned()
+        } else {
+            journal::SAMPLE.replace(r"\maketitle", r"\badpilotcommand")
+        };
+        fs::write(&file, &source)?;
+        fs::write(root.join("appendix.tex"), "private appendix")?;
+        let skill = Builtin::Journal;
+        let mut turn = new_turn(
+            root,
+            &base,
+            if succeeds {
+                "journal"
+            } else {
+                "journal-failure"
+            },
+            responses,
+        );
+        turn.permission_mode = skill.permission(PermissionMode::FullAccess);
+        turn.settings.realtime = false;
+        turn.allowed = skill.tools();
+        let user = turn.transcript.messages.last_mut().unwrap();
+        user.text = skill.prompt().into();
+        user.context = vec![
+            skill.pin(),
+            journal::manuscript("main.tex".into(), source.clone())?,
+            Attachment::text("template.md".into(), journal::GUIDE.into()),
+        ];
+        let (_job, rx) = start(turn, None);
+        let mut review = Review::default();
+        let mut approved = false;
+        let mut checked = false;
+        let mut answer = String::new();
+        loop {
+            match rx.recv_blocking()? {
+                Event::Text(s) => answer.push_str(&s),
+                Event::Approval(q) => {
+                    assert!(matches!(q.action, ApprovalAction::Edit(_)));
+                    assert_eq!(fs::read_to_string(&file)?, source);
+                    assert!(!approved);
+                    approved = true;
+                    q.reply.send(true).unwrap();
+                }
+                Event::Change(p, _, tx) => {
+                    assert!(approved);
+                    assert_eq!(p.path, "main.tex");
+                    assert_eq!(
+                        p.after,
+                        source.replace("{article}", "[11pt,twocolumn]{article}")
+                    );
+                    tx.send(review.apply(root, p)).unwrap();
+                }
+                Event::AfterEdits(tx, path) => {
+                    assert_eq!(path.as_deref(), Some("main.tex"));
+                    checked = true;
+                    let report = check_latex(root, 1);
+                    assert_eq!(report.pdf.is_some(), succeeds, "{:?}", report.issues);
+                    tx.send(Ok(report)).unwrap();
+                }
+                Event::End(outcome) => {
+                    outcome?;
+                    break;
+                }
+                _ => (),
+            }
+        }
+        assert!(
+            checked
+                && answer.contains(if succeeds {
+                    "Compilation succeeded"
+                } else {
+                    "Compilation failed"
+                })
+        );
+        let newer = format!("{}% new version\n", fs::read_to_string(&file)?);
+        fs::write(&file, &newer)?;
+        assert!(review.resolve(root, "main.tex", None, false).is_err());
+        assert_eq!(fs::read_to_string(&file)?, newer);
+        fs::write(&file, &review.files[0].after)?;
+        review.resolve(root, "main.tex", None, false)?;
+        assert_eq!(fs::read_to_string(&file)?, source);
+    }
+    Ok(())
+}
+
+#[test]
 fn native_agent_multistep_and_resume() -> Result<()> {
     let (_server, base) = fixture()?;
     assert_eq!(auth::models(&base, "", None)?.len(), 2);
@@ -123,7 +219,7 @@ fn native_agent_multistep_and_resume() -> Result<()> {
                     changes += 1;
                     tx.send(review.apply(root, p)).unwrap();
                 }
-                Event::AfterEdits(tx) => {
+                Event::AfterEdits(tx, _) => {
                     compiled += 1;
                     let report = check_latex(root, compiled);
                     assert!(report.pdf.is_some(), "{:?}", report.issues);
@@ -212,7 +308,7 @@ fn chat_can_find_and_edit_an_unopened_chapter_from_the_project_map() -> Result<(
                     result?;
                     break;
                 }
-                Event::AfterEdits(_) => bail!("Automatic compilation is off"),
+                Event::AfterEdits(_, _) => bail!("Automatic compilation is off"),
                 _ => {}
             }
         }
@@ -697,7 +793,7 @@ fn latex_hook_reports_a_failed_edit_then_its_repair() -> Result<()> {
                     q.reply.send(true).unwrap();
                 }
                 Event::Change(p, _, tx) => tx.send(review.apply(&root, p)).unwrap(),
-                Event::AfterEdits(tx) => {
+                Event::AfterEdits(tx, _) => {
                     checks += 1;
                     let report = check_latex(&root, checks);
                     assert!(report.current(&root)?);
@@ -1040,7 +1136,7 @@ fn ordered_parallel_reads_observe_the_edit_before_one_latex_check() -> Result<()
             Event::Change(p, _, tx) => tx.send(review.apply(&root, p)).unwrap(),
             Event::Action(name, _) => actions.push(name),
             Event::Activity(_) => (),
-            Event::AfterEdits(tx) => {
+            Event::AfterEdits(tx, _) => {
                 builds += 1;
                 assert_eq!(fs::read_to_string(root.join("main.tex"))?, "two two\n");
                 assert!(root.join("chapter.tex").is_file() && root.join("notes.md").is_file());
@@ -1097,7 +1193,7 @@ fn hook_discards_a_report_superseded_while_waiting() -> Result<()> {
         Ok(output.summary())
     });
     assert!(matches!(rx.recv_blocking()?, Event::Activity(_)));
-    let Event::AfterEdits(tx) = rx.recv_blocking()? else {
+    let Event::AfterEdits(tx, _) = rx.recv_blocking()? else {
         bail!("Expected a LaTeX check")
     };
     fs::write(root.join("main.tex"), "Newer text from the author")?;
