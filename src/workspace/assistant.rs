@@ -227,6 +227,7 @@ impl Workspace {
             for pin in &mut message.context {
                 pin.inline = Default::default();
                 pin.passage = None;
+                pin.transcription = None;
                 pin.instruction = None;
             }
         }

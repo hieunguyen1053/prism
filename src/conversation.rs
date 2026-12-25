@@ -17,7 +17,23 @@ use std::{
 
 pub mod passage;
 
-pub const TABLE_PROMPT: &str = "Transcribe the selected image as a LaTeX table. Preserve headings, merged cells, alignment, units, numbers and notes. Mark unreadable cells with % uncertain comments on separate lines. Return the code and any required packages in chat for review. Leave project files unchanged.";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transcription {
+    Table,
+    Equation,
+}
+impl Transcription {
+    pub fn prompt(self) -> &'static str {
+        match self {
+            Self::Table => {
+                "Transcribe the selected image as a LaTeX table. Preserve headings, merged cells, alignment, units, numbers and notes. Mark unreadable cells with % uncertain comments on separate lines. Return the code and any required packages in chat for review. Leave project files unchanged."
+            }
+            Self::Equation => {
+                "Transcribe the selected image as LaTeX math. Preserve alignment, line breaks, delimiters, equation numbers, indices and operators. Mark uncertain symbols explicitly in separate LaTeX comments and explain plausible alternatives. Return the code and any required packages in chat for review. Leave project files unchanged."
+            }
+        }
+    }
+}
 
 const TEXT_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 10 * 1024 * 1024;
@@ -55,6 +71,8 @@ pub struct Attachment {
     pub label: String,
     pub text: String,
     pub image: Option<String>,
+    #[serde(skip)]
+    pub transcription: Option<Transcription>,
     #[serde(skip)]
     pub passage: Option<passage::Passage>,
     /// Remove the prepared prompt with its pin only while it is still intact.

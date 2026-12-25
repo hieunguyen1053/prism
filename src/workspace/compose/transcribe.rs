@@ -3,7 +3,7 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
-use crate::conversation::TABLE_PROMPT as TABLE;
+use crate::conversation::Transcription;
 
 pub(super) struct PreviewImage {
     index: usize,
@@ -49,21 +49,20 @@ impl Chat {
     }
 
     pub(in crate::workspace) fn transcribing(&self) -> bool {
-        self.pins
-            .iter()
-            .any(|p| p.image.is_some() && p.instruction.is_some())
+        self.pins.iter().any(|p| p.transcription.is_some())
     }
 }
 
 impl Workspace {
-    fn transcribe_image(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn transcribe_image(&mut self, target: Transcription, w: &mut Window, cx: &mut Context<Self>) {
         let Some(active) = &self.chat.image else {
             return;
         };
         let i = active.index;
         if self.can_prepare(w, cx) && self.chat.pins.get(i).is_some_and(|pin| pin.image.is_some()) {
             self.chat.pins[i].text = "Selected image for transcription.".into();
-            self.prepare_pin(i, TABLE, w, cx);
+            self.chat.pins[i].transcription = Some(target);
+            self.prepare_pin(i, target.prompt(), w, cx);
         }
     }
 
@@ -116,6 +115,7 @@ impl Workspace {
                     return;
                 };
                 pin.instruction = previous.instruction.take();
+                pin.transcription = previous.transcription;
                 pin.text = std::mem::take(&mut previous.text);
                 *previous = pin;
                 s.chat.preview_image(i);
@@ -128,7 +128,7 @@ impl Workspace {
         let active = self.chat.image.as_ref()?;
         let pin = self.chat.pins.get(active.index)?;
         let image = active.image.clone();
-        let prepared = pin.instruction.is_some();
+        let prepared = pin.transcription;
         let available = f32::from(self.chat.layout.available.get().size.height);
         let height = if active.large {
             (available - 300.).clamp(96., 360.)
@@ -139,19 +139,42 @@ impl Workspace {
             .gap(px(4.))
             .flex_wrap()
             .w_full()
-            .when(!prepared, |row| {
-                row.child(
-                    button("image-to-table")
-                        .px(px(9.))
-                        .h(px(26.))
-                        .bg(p.hover)
-                        .child(icon("grid-2x2", 14.))
-                        .child(label("Image to Table", 12., 16.))
-                        .on_click(cx.listener(|s, _, w, cx| s.transcribe_image(w, cx))),
+            .when(prepared.is_none(), |row| {
+                row.children(
+                    [
+                        (
+                            Transcription::Table,
+                            "image-to-table",
+                            "grid-2x2",
+                            "Image to Table",
+                        ),
+                        (
+                            Transcription::Equation,
+                            "image-to-equation",
+                            "sigma",
+                            "Image to Equation",
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(target, id, glyph, title)| {
+                        button(id)
+                            .px(px(9.))
+                            .h(px(26.))
+                            .bg(p.hover)
+                            .child(icon(glyph, 14.))
+                            .child(label(title, 12., 16.))
+                            .on_click(
+                                cx.listener(move |s, _, w, cx| s.transcribe_image(target, w, cx)),
+                            )
+                    }),
                 )
             })
-            .when(prepared, |row| {
-                row.child(label("Table · Read only", 12., 16.).text_color(p.muted))
+            .when_some(prepared, |row, target| {
+                let name = match target {
+                    Transcription::Table => "Table · Read only",
+                    Transcription::Equation => "Equation · Read only",
+                };
+                row.child(label(name, 12., 16.).text_color(p.muted))
             })
             .child(spacer())
             .child(
@@ -171,7 +194,12 @@ impl Workspace {
         #[cfg(feature = "visual-tests")]
         let actions = actions.on_children_prepainted({
             let layout = self.chat.layout.clone();
-            move |bounds, _, _| layout.table.set(bounds[0].center())
+            move |bounds, _, _| {
+                if prepared.is_none() {
+                    layout.table.set(bounds[0].center());
+                    layout.equation.set(bounds[1].center());
+                }
+            }
         });
         Some(
             col()
@@ -239,7 +267,8 @@ impl Workspace {
                     .image
                     .as_deref()
                     .is_some_and(|url| url.starts_with("data:image/png;base64,"))
-                && s.chat.draft(cx) == format!("{TABLE}\n\nUse booktabs.")
+                && s.chat.draft(cx)
+                    == format!("{}\n\nUse booktabs.", Transcription::Table.prompt())
                 && s.chat.request_permission() == conversation::PermissionMode::ReadOnly
                 && !s.chat.busy()
                 && s.chat.current.messages.is_empty())?,
@@ -294,6 +323,67 @@ impl Workspace {
             "Remove and cancel preserve the draft and source"
         );
         eprintln!("✓ Captured table → edit instruction → replace, remove and cancel");
+        Self::exercise_equation_image(d).await
+    }
+
+    async fn exercise_equation_image(d: &mut crate::exercise::Driver<'_, Self>) -> Result<()> {
+        let dir = crate::exercise::sandbox()?.join("formula");
+        let crop =
+            d.cx.background_spawn(async move {
+                fs::create_dir_all(&dir)?;
+                fs::write(
+                    dir.join("sample.tex"),
+                    r"\documentclass{article}
+\usepackage{amsmath}
+\begin{document}
+\[\begin{aligned} f(x) &= x^2 + 1 \\ f'(x) &= 2x \end{aligned}\]
+\end{document}",
+                )?;
+                let (tx, _rx) = async_channel::unbounded();
+                let build =
+                    crate::compiler::compile(&dir, "sample.tex", &false.into(), &tx, false)?;
+                crate::pdf::capture_page(
+                    &build.data,
+                    0,
+                    crate::pdf::Region::between((220., 107.), (395., 200.)),
+                )
+            })
+            .await?;
+        let pixels = image::load_from_memory(&crop)?.into_luma8();
+        ensure!(
+            pixels.as_raw().iter().filter(|v| **v < 110).count() > 50,
+            "Missing equation"
+        );
+        d.change(|s, w, cx| {
+            s.chat.set("Use amsmath.".into(), w, cx);
+            s.pin_image("Formula".into(), crop, cx);
+            s.chat.permission_mode = conversation::PermissionMode::FullAccess;
+        })?;
+        d.frame().await?;
+        let at = d.read(|s, _| s.chat.layout.equation.get())?;
+        d.click(at.x.into(), at.y.into()).await?;
+        d.frame().await?;
+        ensure!(
+            d.read(|s, cx| s.chat.pins.len() == 1
+                && s.chat.pins[0].transcription == Some(Transcription::Equation)
+                && s.chat.draft(cx).contains("uncertain symbols")
+                && s.chat.draft(cx).ends_with("Use amsmath.")
+                && !s.chat.busy()
+                && s.chat.current.messages.is_empty()
+                && s.chat.request_permission() == conversation::PermissionMode::ReadOnly)?,
+            "Prepare equation transcription without sending"
+        );
+        d.shot("image-to-equation")?;
+        d.type_text(" please").await?;
+        d.change(|s, w, cx| {
+            s.remove_pin(0, w, cx);
+            s.chat.permission_mode = conversation::PermissionMode::AskForApproval;
+        })?;
+        ensure!(
+            d.read(|s, cx| s.chat.draft(cx) == "Use amsmath. please")?,
+            "Keep the author's instruction"
+        );
+        eprintln!("✓ Editable aligned equation request with a real PDF crop");
         Ok(())
     }
 }

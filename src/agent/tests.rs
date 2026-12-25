@@ -418,7 +418,7 @@ fn page_images_reach_both_model_protocols() -> Result<()> {
 #[test]
 fn one_selected_crop_reaches_both_protocols_and_image_rejection_is_actionable() -> Result<()> {
     use crate::{
-        conversation::{Attachment, TABLE_PROMPT},
+        conversation::{Attachment, Transcription},
         pdf,
     };
     let (_server, base) = fixture()?;
@@ -430,14 +430,23 @@ fn one_selected_crop_reaches_both_protocols_and_image_rejection_is_actionable() 
         0,
         pdf::Region::between((45., 30.), (260., 150.)),
     )?;
+    let math = pdf::capture_page(
+        &crate::reader::tests::sample_pdf("e"),
+        0,
+        pdf::Region::between((45., 30.), (260., 150.)),
+    )?;
     for responses in [true, false] {
-        for model in ["table-image", "status-415"] {
+        for (model, intent, crop) in [
+            ("table-image", Transcription::Table, &png),
+            ("equation-image", Transcription::Equation, &math),
+            ("status-415", Transcription::Equation, &math),
+        ] {
             let mut turn = new_turn(dir.path(), &base, model, responses);
             turn.permission_mode = PermissionMode::ReadOnly;
             turn.allowed = vec!["request_user_input".into()];
             let user = &mut turn.transcript.messages[0];
-            user.context.push(Attachment::image("Page 1".into(), &png)?);
-            user.text = TABLE_PROMPT.into();
+            user.context.push(Attachment::image("Page 1".into(), crop)?);
+            user.text = intent.prompt().into();
             let (_running, rx) = start(turn, None);
             let mut answer = String::new();
             loop {
@@ -453,7 +462,16 @@ fn one_selected_crop_reaches_both_protocols_and_image_rejection_is_actionable() 
                             );
                         } else {
                             result?;
-                            assert!(answer.contains(r"\begin{tabular}") && answer.contains("42"));
+                            match intent {
+                                Transcription::Table => assert!(
+                                    answer.contains(r"\begin{tabular}") && answer.contains("42")
+                                ),
+                                Transcription::Equation => assert!(
+                                    answer.contains(r"\begin{aligned}")
+                                        && answer.matches("&=").count() == 2
+                                        && answer.contains("% uncertain")
+                                ),
+                            }
                         }
                         break;
                     }
