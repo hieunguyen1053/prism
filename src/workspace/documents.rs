@@ -1,4 +1,5 @@
 use super::*;
+mod draft;
 #[cfg(feature = "visual-tests")]
 mod exercise;
 mod references;
@@ -662,7 +663,14 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.settings.realtime {
+        if self.build.draft {
+            if self.settings.realtime {
+                self.compile(false, w, cx);
+            }
+            let _ = reply.send(Err(anyhow::anyhow!(
+                "Draft preview is active. Recompile normally before validating the final PDF."
+            )));
+        } else if !self.settings.realtime {
             let _ = reply.send(Err(anyhow::anyhow!("Automatic compilation is off")));
         } else if let Err(err) = self.begin_build(false, Some(reply.clone()), w, cx) {
             let _ = reply.send(Err(err));
@@ -677,13 +685,21 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.build.scheduled = None;
+        if manual {
+            self.build.draft = false;
+        }
+        let draft = self.build.draft;
         if self.settings.auto_format && manual {
             self.format(w, cx)
         }
-        self.save_all(cx)?;
-        let active = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");
-        let root = project::tex_root(&self.root, &self.files, active)
-            .context("No LaTeX file found in this project")?;
+        let root = if draft {
+            self.reference_project().main_file()
+        } else {
+            self.save_all(cx)?;
+            let active = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");
+            project::tex_root(&self.root, &self.files, active)
+        }
+        .context("No LaTeX file found in this project")?;
         if let Some(old) = self.build.agent_reply.take() {
             let _ = old.send(Err(anyhow::anyhow!(
                 "Compilation superseded by a newer build"
@@ -694,14 +710,26 @@ impl Workspace {
         self.build.elapsed = None;
         let started = std::time::Instant::now();
         self.tools.compare = None;
-        self.record("[compile] Pre-compile", cx);
+        if !draft {
+            self.record("[compile] Pre-compile", cx);
+        }
         self.build.seq += 1;
         let seq = self.build.seq;
         self.build.job = None;
         self.build.error = None;
         self.build.logs.clear();
         self.build.root = root.clone();
-        let (job, rx) = compiler::Job::start(self.root.clone(), root);
+        let (job, rx) = if draft {
+            let buffers = self
+                .tabs
+                .iter()
+                .filter(|t| t.dirty && t.editor.is_some() && t.kind.is_text())
+                .map(|t| (t.rel.clone(), t.syntax.text.clone()))
+                .collect();
+            compiler::Job::draft(self.root.clone(), root, buffers)
+        } else {
+            compiler::Job::start(self.root.clone(), root)
+        };
         self.build.job = Some(job);
         let mut stamp = None;
         cx.spawn_in(w, async move |this, cx| {
@@ -731,7 +759,10 @@ impl Workspace {
                                             w,
                                             cx,
                                         )?;
-                                        pdf = Some(output.pdf);
+                                        v.preview.draft = draft;
+                                        if !draft {
+                                            pdf = Some(output.pdf);
+                                        }
                                         Ok(())
                                     });
                                     if let Err(e) = load {
@@ -740,8 +771,13 @@ impl Workspace {
                                         if manual {
                                             v.error(e, cx);
                                         }
-                                    } else {
+                                    } else if !draft {
                                         v.load_files(cx);
+                                    }
+                                    // A draft cannot satisfy a build request, refresh the
+                                    // published PDF or become the agent's validation report.
+                                    if draft {
+                                        continue;
                                     }
                                     let report = compiler::Report {
                                         id: seq,
@@ -781,6 +817,9 @@ impl Workspace {
     }
     pub(super) fn interrupt_build(&mut self, cx: &mut Context<Self>) {
         self.build.job = None;
+        if self.build.draft {
+            self.build.draft = self.preview.draft;
+        }
         self.build.seq += 1;
         self.build.report = None;
         if let Some(tx) = self.build.agent_reply.take() {

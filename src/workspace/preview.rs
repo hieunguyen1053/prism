@@ -1,4 +1,5 @@
 use super::*;
+use gpui_component::Disableable;
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -35,6 +36,7 @@ struct Drag {
 }
 pub(super) struct Preview {
     pub data: Arc<Vec<u8>>,
+    pub draft: bool,
     pub focus: FocusHandle,
     pub file: String,
     pub map: SyncMap,
@@ -78,6 +80,7 @@ impl Preview {
         Self {
             focus: cx.focus_handle(),
             data: Default::default(),
+            draft: false,
             file: String::new(),
             map: SyncMap::default(),
             capture: false,
@@ -120,6 +123,7 @@ impl Preview {
             self.page = 0;
             self.zoom = Zoom::Width;
         }
+        self.draft = false;
         self.file = file;
         self.data = Arc::new(data);
         self.map = map;
@@ -509,12 +513,13 @@ impl Workspace {
     }
     fn pdf_toolbar(&self, inline: bool, width: f32, p: Palette, cx: &mut Context<Self>) -> Div {
         let view = self.pdf_ref(inline).unwrap();
+        let compact = !inline && width < 510.;
         let mut bar = row()
             .w_full()
             .flex_shrink_0()
             .px(px(8.))
             .h(px(48.))
-            .gap(px(4.))
+            .gap(px(if compact { 2. } else { 4. }))
             .text_size(px(12.))
             .text_color(p.text);
         let busy = self.build.job.is_some();
@@ -523,20 +528,23 @@ impl Workspace {
                 button("compile")
                     .bg(p.panel_control)
                     .h(px(32.))
-                    .px(px(12.))
+                    .px(px(if compact { 8. } else { 12. }))
                     .border_1()
                     .border_color(p.border_heavy)
                     .text_size(px(12.))
                     .gap(px(6.))
                     .shadow_sm()
                     .child(icon(if busy { "loader" } else { "refresh-cw" }, 14.))
-                    .when(width >= 396. || view.pages.is_empty(), |s| {
+                    .when(width >= 440. || view.pages.is_empty(), |s| {
                         s.child(if busy { "Compiling..." } else { "Recompile" })
                     })
                     .tooltip(if busy {
                         "Cancel compilation".to_owned()
                     } else {
-                        format!("Recompile  {}", crate::runtime::shortcut_label("↵"))
+                        format!(
+                            "Build final PDF and SyncTeX  {}",
+                            crate::runtime::shortcut_label("↵")
+                        )
                     })
                     .on_click(cx.listener(|s, _, w, cx| {
                         if s.build.job.is_some() {
@@ -546,14 +554,37 @@ impl Workspace {
                         }
                     })),
             );
+            if width > 307. {
+                let draft = self.build.draft;
+                let help = if draft {
+                    "Build the final PDF with images and SyncTeX"
+                } else {
+                    "Preview with graphics placeholders. Custom drawing commands and explicit final overrides may still render."
+                };
+                bar = bar.child(
+                    button("draft-mode")
+                        .disabled(busy)
+                        .px(px(9.))
+                        .h(px(30.))
+                        .text_size(px(12.))
+                        .when(draft, |b| b.bg(p.btn).text_color(p.btn_text))
+                        .child("Draft")
+                        .tooltip(help)
+                        .on_click(cx.listener(|s, _, w, cx| s.toggle_draft(w, cx))),
+                );
+            }
         }
         bar = bar.child(drag_area().flex_1().h_full());
         if !view.pages.is_empty() {
             let page = view.page;
             let count = view.pages.len();
             let muted = p.secondary;
-            let item = |key, symbol| icon_btn(key, symbol, p).size(px(28.)).text_color(muted);
-            if width > 305. {
+            let item = |key, symbol| {
+                icon_btn(key, symbol, p)
+                    .size(px(if compact { 24. } else { 28. }))
+                    .text_color(muted)
+            };
+            if width > if inline { 305. } else { 375. } {
                 bar = bar.child(
                     item(if inline { "up-i" } else { "up" }, "chevron-up")
                         .when(page == 0, |s| s.opacity(0.5))
@@ -606,7 +637,7 @@ impl Workspace {
                 );
             }
             bar = bar.child(label(format!("/ {count}"), 12., 16.).text_color(muted));
-            if width > 305. {
+            if width > if inline { 305. } else { 375. } {
                 bar = bar.child(
                     item(if inline { "down-i" } else { "down" }, "chevron-down")
                         .when(page + 1 >= count, |s| s.opacity(0.5))
@@ -629,7 +660,7 @@ impl Workspace {
                 .child(
                     button(if inline { "zoom-i" } else { "zoom" })
                         .h(px(28.))
-                        .px(px(13.))
+                        .px(px(if compact { 6. } else { 13. }))
                         .bg(p.hover)
                         .text_size(px(12.))
                         .font_weight(FontWeight::NORMAL)
@@ -677,7 +708,9 @@ impl Workspace {
             (pane_space(f32::from(w.viewport_size().width), self.sidebar_width) - self.editor_width)
                 .max(110.)
         };
+        let badge = !inline && (self.preview.draft || self.build.draft);
         let height = f32::from(w.viewport_size().height)
+            - if badge { 28. } else { 0. }
             - if inline {
                 2. * FRAME_GAP + 64. + 48.
             } else {
@@ -693,6 +726,27 @@ impl Workspace {
             .bg(if inline { p.panel } else { p.right_panel })
             .text_color(p.text)
             .child(self.pdf_toolbar(inline, width, p, cx));
+        if badge {
+            let status = if view.draft {
+                "DRAFT  ·  Image placeholders  ·  Recompile for final PDF"
+            } else if self.build.job.is_some() {
+                "Preparing draft…  ·  Final PDF unchanged"
+            } else {
+                "Draft unavailable  ·  Final PDF unchanged"
+            };
+            root = root.child(
+                center()
+                    .h(px(28.))
+                    .flex_shrink_0()
+                    .bg(rgb(if p.dark { 0x55390e } else { 0xfef3c7 }))
+                    .text_color(rgb(if p.dark { 0xfde68a } else { 0x854d0e }))
+                    .child(
+                        label(status, 11., 16.)
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate(),
+                    ),
+            );
+        }
         if let Some(error) = &view.error {
             return root.child(
                 center()

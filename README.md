@@ -36,10 +36,18 @@ The macOS build is ad hoc signed and is not notarized. Linux needs a Wayland or 
 
 1. Create a project from a template or open a folder containing a LaTeX project.
 2. Open **Settings → Integrations** to connect an assistant or configure an API endpoint.
-3. Edit your document and use **Recompile** to build it. Open **Tools → Log** for compiler diagnostics.
+3. Edit your document and use **Recompile** to build it. Open **Tools** for compiler diagnostics.
 4. Use `@` in the assistant composer to attach project files. Review proposed edits before applying them.
 
 For multi-file documents, use **Open Folder** on the directory containing the main document and its chapters. Opening a single file in a new workspace sets its parent directory as the project boundary. You can ask the assistant to work across chapters while a single chapter is open, or narrow the request to a file or selected text.
+
+### Draft previews and final PDFs
+
+Select **Draft** in the PDF toolbar or choose **Toggle draft preview** from the command palette. Prism runs Tectonic on a temporary snapshot, including unsaved text, and requests placeholders from the [LaTeX graphics packages](https://mirrors.ctan.org/macros/latex/required/graphics/graphics.pdf). The banner identifies the draft. Automatic previews stay in draft mode for this workspace until you select **Recompile** or turn Draft off.
+
+Custom drawing commands, per-image overrides and packages that bypass the graphics driver can still render. The compiler may read image dimensions, so missing images can still cause errors. Snapshots include up to 1 GiB of visible project files and skip hidden paths and symbolic links.
+
+Drafts leave the published PDF and SyncTeX files untouched. Run **Recompile** to restore source navigation and final diagnostics. Use **Export final PDF…** in the command palette to copy the current successful build.
 
 ### Editor keybindings
 
@@ -60,7 +68,7 @@ Prism refreshes a compact project map for each chat turn. It helps the assistant
 - With `request_user_input`, the assistant can ask up to three questions together. Choose an option or type an answer, then use **Next**, **Submit** or **Skip**. A suggested answer takes effect only after you submit it. Collapse chat and select **Answer questions** to return to a draft.
 - In **Ask for approval**, inspect the proposed additions and deletions before choosing **Allow edit** or **Deny**. Answering an assistant question cannot grant file or shell permissions. Review applied changes individually or undo them in the editor.
 - With **Compile as you type** enabled, Prism checks the document once per batch of accepted source edits. The assistant receives the result automatically. Open **LaTeX check** in chat to inspect errors and warnings. The arrow opens the first reported location in a project file. Use **Review request** to return to a pending approval.
-- Successful builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
+- Successful final builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
 
 ### Folding LaTeX source
 

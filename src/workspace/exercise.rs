@@ -52,6 +52,7 @@ impl Workspace {
             d.read(|s, _| s.build.error.is_none() && !s.preview.data.is_empty())?,
             "Missing initial PDF"
         );
+        Self::exercise_draft(d).await?;
         ensure!(root.join("main.synctex.gz").is_file(), "Missing SyncTeX");
         d.frame().await?;
         d.change(|s, w, cx| s.replace(0..skeleton.len(), original.into(), Some(0..0), w, cx))?;
@@ -267,8 +268,9 @@ impl Workspace {
         let at = |x: f32, y: f32| {
             sample.get_pixel((x * scale).round() as u32, (y * scale).round() as u32)
         };
-        // Sample the toolbar, Recompile button and margin above the first page.
-        for (x, y) in [(1080., 40.), (994., 30.), (1160., 78.)] {
+        d.shot("dark-pdf-toolbar")?;
+        // Sample the backgrounds above the Draft and Recompile text, then the page margin.
+        for (x, y) in [(1080., 30.), (994., 30.), (1160., 78.)] {
             ensure!(
                 at(x, y).0[..3].iter().all(|c| *c < 70),
                 "Light PDF panel control or margin at {x},{y}"

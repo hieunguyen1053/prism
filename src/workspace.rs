@@ -103,6 +103,7 @@ enum Dialog {
 }
 #[derive(Default)]
 struct BuildState {
+    draft: bool,
     job: Option<compiler::Job>,
     report: Option<compiler::Report>,
     agent_reply: Option<crate::agent::LatexReply>,
