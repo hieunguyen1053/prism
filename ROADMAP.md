@@ -43,7 +43,6 @@ Edit individual document elements visually while keeping LaTeX as the source of 
 | [Insert Figure #27](https://github.com/hieunguyen1053/prism/issues/27) | Place an image and set its width, caption and label. |
 | [Equation Editor #28](https://github.com/hieunguyen1053/prism/issues/28) | Edit inline or displayed math with a live preview. |
 | [Visual Table Editor #29](https://github.com/hieunguyen1053/prism/issues/29) | Edit an existing LaTeX table in a grid while preserving surrounding source. |
-| [Visual Editor #30](https://github.com/hieunguyen1053/prism/issues/30) | Switch between formatted editing and LaTeX source while preserving custom commands. |
 | [Markdown Support #31](https://github.com/hieunguyen1053/prism/issues/31) | Preview Markdown notes and insert selected material as LaTeX. |
 
 ## [Compilation & Diagnostics #6](https://github.com/hieunguyen1053/prism/issues/6)

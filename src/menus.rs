@@ -93,7 +93,6 @@ commands! {
     FullChat => "Open Full Chat";
     FocusEditor => "Focus Editor";
     FocusChat => "Focus Chat";
-    VisualEditor => "Toggle Visual Editor";
     NotePreview => "Toggle Markdown Preview";
     ConvertNote => "Convert Markdown to LaTeX…";
     Git => "Git";
@@ -195,7 +194,6 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::Outline.item(),
             C::FocusEditor.item(),
             C::FocusChat.item(),
-            C::VisualEditor.item(),
             C::NotePreview.item(),
             C::Pdf.item(),
             C::ShowInPdf.item(),

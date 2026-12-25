@@ -479,26 +479,6 @@ impl Workspace {
             )
             .child(strip)
             .when(self.is_note(), |bar| self.note_controls(bar, p, cx))
-            .when(
-                self.active_tab()
-                    .is_some_and(|t| t.kind == Kind::Tex && t.editor.is_some()),
-                |bar| {
-                    bar.child(
-                        button("toggle-visual")
-                            .h(px(30.))
-                            .text_size(px(12.))
-                            .border_1()
-                            .border_color(p.border)
-                            .child(if self.visual.is_some() {
-                                "Source"
-                            } else {
-                                "Visual"
-                            })
-                            .tooltip("Switch between LaTeX source and visual editing")
-                            .on_click(cx.listener(|s, _, w, cx| s.toggle_visual(w, cx))),
-                    )
-                },
-            )
             .child(
                 button("tools")
                     .h(px(32.))
@@ -676,7 +656,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         self.prepare_merge(p, cx);
-        self.prepare_visual(w, cx);
         let active = self.active_tab();
         let review = self.tools.compare.is_none()
             && active
@@ -732,17 +711,9 @@ impl Workspace {
                             ),
                     )
             } else if let Some(e) = t.editor.clone() {
-                let source = self.text_view(e.clone(), p, cx);
+                let source = self.text_view(e, p, cx);
                 if self.previewing_note() {
                     self.note_split(source, &t.syntax.text, p)
-                } else if let Some(v) = &self.visual {
-                    col().relative().size_full().child(source).child(v.render(
-                        e,
-                        &t.syntax.text,
-                        self.chat.dock_height(),
-                        p,
-                        cx,
-                    ))
                 } else {
                     source
                 }
