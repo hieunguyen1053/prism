@@ -270,6 +270,9 @@ impl Workspace {
         if self.chat.mode == ChatMode::Maximum {
             self.chat.mode = ChatMode::Minimal;
         }
+        if self.panel == Panel::Info {
+            self.refresh_citations(cx);
+        }
         let rel = &self.tabs[i].rel;
         for dir in Path::new(rel).ancestors().skip(1) {
             self.open_dirs.insert(dir.to_string_lossy().into());
@@ -371,6 +374,7 @@ impl Workspace {
         }
         self.delayed_save(cx);
         if self.panel == Panel::Info {
+            self.refresh_citations(cx);
             self.update_metrics();
         }
         if builds && self.settings.realtime {
@@ -595,6 +599,7 @@ impl Workspace {
             }
         }
         if self.panel == Panel::Info {
+            self.refresh_citations(cx);
             self.update_metrics();
         }
         if rebuild

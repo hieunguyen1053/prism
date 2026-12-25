@@ -1,5 +1,6 @@
 //! Resolve static TeX references without executing document commands.
 pub mod definition;
+pub mod health;
 pub mod lookup;
 use crate::{
     bibliography::Files,

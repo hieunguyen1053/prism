@@ -1,8 +1,11 @@
+mod citations;
+
 use super::*;
 use chrono::{DateTime, Local};
 use similar::{ChangeTag, TextDiff};
 #[derive(Default)]
 pub(super) struct Tools {
+    citations: citations::Status,
     versions: Vec<history::Snapshot>,
     loaded: usize,
     limit: usize,
@@ -40,6 +43,7 @@ impl Workspace {
             self.reload_history(cx)
         }
         if panel == Panel::Info {
+            self.refresh_citations(cx);
             self.update_metrics();
         }
         cx.notify()
@@ -621,7 +625,6 @@ impl Workspace {
             }
             cards = cards.child(line);
         }
-        let _ = cx;
         col().flex_1().child(
             col()
                 .id("metrics")
@@ -629,6 +632,7 @@ impl Workspace {
                 .pt(px(24.))
                 .overflow_y_scroll()
                 .gap(px(16.))
+                .child(self.health_panel(p, cx))
                 .child(label("Summary", 20., 28.))
                 .child(cards),
         )
