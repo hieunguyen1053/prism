@@ -20,6 +20,7 @@ mod storage;
 mod synctex;
 mod table;
 mod ui;
+mod vcs;
 mod workspace;
 mod zotero;
 use gpui::{prelude::*, *};

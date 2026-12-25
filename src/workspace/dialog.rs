@@ -833,6 +833,13 @@ impl Workspace {
                     .is_some_and(|t| matches!(t.kind, Kind::Tex | Kind::Style));
                 count = 11 + usize::from(math);
                 width = 256.;
+                if self.selected_text(cx).is_some() {
+                    count += 1;
+                    menu = menu.child(
+                        menu_item("discussion", "message-square", "Comment on selection", p)
+                            .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(true, w, cx))),
+                    );
+                }
                 for (i, (name, sym, _, _)) in editor::WRAPS.iter().copied().enumerate() {
                     if matches!(i, 3 | 6) {
                         menu = menu.child(div().my(px(4.)).h(px(1.)).bg(p.border));

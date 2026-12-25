@@ -643,6 +643,9 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        if self.panel == Panel::Git {
+            return self.collaboration_panel(p, cx);
+        }
         if self.panel == Panel::Pdf {
             return self.render_pdf(false, p, w, cx);
         }
