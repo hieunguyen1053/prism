@@ -114,6 +114,22 @@ class Handler(BaseHTTPRequestHandler):
                 assert json.loads(results[-1]) == {"answers": {"title": {"answers": ["Yes"]}}}
             if model == "fixture" and count == 8:
                 assert "Hello Prism" in str(results[-1])
+        if model == "reviewer":
+            guide = data["instructions"] if is_responses else items[0]["content"]
+            assert "advisory peer review" in guide and "unsupported" in guide
+            assert all(t.get("function", t)["name"] in ("Read", "request_user_input") for t in data["tools"])
+            parts = items[-1]["content"]
+            manuscript = "\n".join(p.get("text", "") for p in parts[:-1])
+            assert "eight volunteers" in manuscript and "all students" in manuscript
+            assert "private appendix" not in manuscript
+            assert '"heading":"Conclusion","line":5' in parts[-1]["text"]
+            assert "Limitations" not in manuscript
+            output = responses if is_responses else chat_completions
+            self.respond(output(text="High priority · Conclusion, line 6. The claim about all students is unsupported. "
+                "Only two volunteers reported improvement. Restrict the conclusion to self-reports and remove causal language.\n\n"
+                "Missing in scope · Limitations. Discuss the single site, small sample and absence of a comparison group."),
+                "text/event-stream")
+            return
         if model == "verification":
             guide = data["instructions"] if is_responses else items[0]["content"]
             for verdict in ["Supported", "Partially supported", "Contradicted", "Unverifiable"]:

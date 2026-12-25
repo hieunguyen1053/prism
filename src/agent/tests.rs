@@ -616,6 +616,56 @@ fn citation_verification_distinguishes_four_controlled_claims() -> Result<()> {
 }
 
 #[test]
+fn advisory_review_limits_evidence_and_makes_no_project_writes() -> Result<()> {
+    use crate::conversation::research::{Builtin, reviewer};
+    let (_server, base) = fixture()?;
+    let d = tempfile::tempdir()?;
+    let full = format!("{}\nprivate appendix", reviewer::SAMPLE);
+    fs::write(d.path().join("main.tex"), &full)?;
+    let skill = Builtin::Reviewer;
+    assert!(skill.validate(&[skill.pin()], skill.prompt()).is_err());
+    for responses in [true, false] {
+        let mut turn = new_turn(d.path(), &base, "reviewer", responses);
+        turn.allowed = skill.tools();
+        turn.permission_mode = skill.permission(PermissionMode::FullAccess);
+        let m = &mut turn.transcript.messages[0];
+        m.text = skill.prompt().into();
+        m.context.push(skill.pin());
+        m.context.push(reviewer::manuscript(
+            "@main.tex:1:1-6:55".into(),
+            reviewer::SAMPLE.into(),
+        ));
+        skill.validate(&m.context, &m.text)?;
+        assert!(Tool::parse("Edit", "{}", &turn.allowed).is_err());
+        let (_running, rx) = start(turn, None);
+        let mut answer = String::new();
+        loop {
+            match rx.recv_blocking()? {
+                Event::Text(chunk) => answer.push_str(&chunk),
+                Event::Usage(..) => (),
+                Event::End(result) => {
+                    result?;
+                    break;
+                }
+                _ => bail!("Unexpected side effect during review"),
+            }
+        }
+        for term in [
+            "High priority",
+            "Conclusion, line 6",
+            "unsupported",
+            "Restrict the conclusion",
+            "Limitations",
+        ] {
+            assert!(answer.contains(term), "{answer}");
+        }
+        assert_eq!(fs::read_dir(d.path())?.count(), 1);
+        assert_eq!(fs::read_to_string(d.path().join("main.tex"))?, full);
+    }
+    Ok(())
+}
+
+#[test]
 fn latex_hook_reports_a_failed_edit_then_its_repair() -> Result<()> {
     let (_server, base) = fixture()?;
     for responses in [true, false] {

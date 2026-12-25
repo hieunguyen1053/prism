@@ -174,7 +174,9 @@ impl Worker {
             .enable_all()
             .build()?;
         self.check()?;
-        history::snapshot(&self.turn.root, "[auto] Before agent edits")?;
+        if self.turn.permission_mode != PermissionMode::ReadOnly {
+            history::snapshot(&self.turn.root, "[auto] Before agent edits")?;
+        }
         let mut seen = HashSet::new();
         let mut hook = latex::Hook::default();
         for step in 0..MAX_TURNS {
