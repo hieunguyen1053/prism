@@ -416,6 +416,57 @@ fn page_images_reach_both_model_protocols() -> Result<()> {
 }
 
 #[test]
+fn one_selected_crop_reaches_both_protocols_and_image_rejection_is_actionable() -> Result<()> {
+    use crate::{
+        conversation::{Attachment, TABLE_PROMPT},
+        pdf,
+    };
+    let (_server, base) = fixture()?;
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("main.tex");
+    fs::write(&file, "Original manuscript")?;
+    let png = pdf::capture_page(
+        &crate::reader::tests::sample_pdf("b"),
+        0,
+        pdf::Region::between((45., 30.), (260., 150.)),
+    )?;
+    for responses in [true, false] {
+        for model in ["table-image", "status-415"] {
+            let mut turn = new_turn(dir.path(), &base, model, responses);
+            turn.permission_mode = PermissionMode::ReadOnly;
+            turn.allowed = vec!["request_user_input".into()];
+            let user = &mut turn.transcript.messages[0];
+            user.context.push(Attachment::image("Page 1".into(), &png)?);
+            user.text = TABLE_PROMPT.into();
+            let (_running, rx) = start(turn, None);
+            let mut answer = String::new();
+            loop {
+                match rx.recv_blocking()? {
+                    Event::Text(s) => answer.push_str(&s),
+                    Event::Usage(..) => (),
+                    Event::End(result) => {
+                        if model == "status-415" {
+                            let message = result.unwrap_err().to_string();
+                            assert!(
+                                message.contains("support image input")
+                                    && !message.contains("secret")
+                            );
+                        } else {
+                            result?;
+                            assert!(answer.contains(r"\begin{tabular}") && answer.contains("42"));
+                        }
+                        break;
+                    }
+                    _ => bail!("Unexpected side effect for image transcription"),
+                }
+            }
+            assert_eq!(fs::read_to_string(&file)?, "Original manuscript");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn latex_hook_reports_a_failed_edit_then_its_repair() -> Result<()> {
     let (_server, base) = fixture()?;
     for responses in [true, false] {

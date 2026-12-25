@@ -7,7 +7,7 @@ use stream::{Frames, Sample, Stream};
 const LIMIT: &str = "ChatGPT plan usage is unavailable or at its limit. Select Manage usage to review your allowance.";
 const NETWORK: &str = "Could not reach the model service. Check your connection and endpoint.";
 const INPUT_LIMIT: usize = 40 * 1024 * 1024;
-const VISION: &str = "This request contains images. Choose a model and endpoint that support image inputs, or read fewer pages.";
+const VISION: &str = "The provider could not process these images. Choose a model and endpoint that support image input, or attach a smaller crop or fewer pages.";
 
 pub(super) fn public_error(
     status: Option<u16>,

@@ -239,13 +239,15 @@ impl Workspace {
         );
         d.key("cmd-x").await?;
         ensure!(d.read(|s, _| s.preview.capture)?, "Capture mode");
-        d.drag((1060., 140.), (1250., 225.)).await?;
+        d.drag((1005., 363.), (1280., 540.)).await?;
         d.until("captured PDF image", |s, _| s.chat.pins.len() == 1)
             .await?;
+        d.until("Crop preview", |s, _| !s.chat.animating()).await?;
         d.shot("capture")?;
+        Self::exercise_table_image(d).await?;
         d.key("escape").await?;
-        d.change(|s, _, cx| {
-            s.chat.pins.clear();
+        d.change(|s, w, cx| {
+            s.chat.set(String::new(), w, cx);
             s.chat.mode = ChatMode::Minimal;
             cx.notify();
         })?;

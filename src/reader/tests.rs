@@ -97,6 +97,10 @@ pub(crate) fn sample_pdf(kinds: &str) -> Vec<u8> {
         if kind != 't' {
             stream.push_str("q 360 0 0 540 0 0 cm /Im1 Do Q\n");
         }
+        if kind == 'b' {
+            stream.clear();
+            stream.push_str("BT /F1 14 Tf 60 470 Td (Group) Tj 110 0 Td (N) Tj -110 -20 Td (A) Tj 110 0 Td (42) Tj ET\n");
+        }
         if kind == 'i' {
             stream.push_str("BT /F1 9 Tf 10 120 Td (1) Tj ET\n");
         }

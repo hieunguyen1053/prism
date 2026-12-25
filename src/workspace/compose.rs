@@ -2,6 +2,7 @@ mod activity;
 #[cfg(feature = "visual-tests")]
 mod exercise;
 mod form;
+mod transcribe;
 
 use super::*;
 use crate::{
@@ -111,6 +112,8 @@ pub(super) struct ChatLayout {
     #[cfg(feature = "visual-tests")]
     pub frame: Cell<Bounds<Pixels>>,
     #[cfg(feature = "visual-tests")]
+    pub table: Cell<Point<Pixels>>,
+    #[cfg(feature = "visual-tests")]
     pub answer: Cell<Point<Pixels>>,
     #[cfg(feature = "visual-tests")]
     pub decline: Cell<Point<Pixels>>,
@@ -126,6 +129,7 @@ pub(super) struct Chat {
     pub sessions: Vec<Summary>,
     pub current: Conversation,
     pub pins: Vec<Attachment>,
+    image: Option<transcribe::PreviewImage>,
     pub pending_pins: usize,
     pin_generation: u64,
     pub commands: Vec<Slash>,
@@ -182,6 +186,7 @@ impl Chat {
             current: Default::default(),
             sessions: Conversation::list(root, store).unwrap_or_default(),
             pins: vec![],
+            image: None,
             pending_pins: 0,
             pin_generation: 0,
             commands: conversation::commands(root, dirs::home_dir()),
@@ -241,7 +246,14 @@ impl Chat {
             .map(|c| c.title.clone())
             .unwrap_or_default()
     }
+    pub(super) fn take_pins(&mut self) -> Vec<Attachment> {
+        self.image = None;
+        std::mem::take(&mut self.pins)
+    }
     pub(super) fn request_permission(&self) -> conversation::PermissionMode {
+        if self.transcribing() {
+            return conversation::PermissionMode::ReadOnly;
+        }
         self.pins
             .iter()
             .find_map(|pin| pin.passage.as_ref())
@@ -269,6 +281,7 @@ impl Chat {
         self.applied_edit = None;
         self.edit_results.clear();
         self.pins.clear();
+        self.image = None;
         self.pending_pins = 0;
         self.pin_generation += 1;
         self.error.clear();
@@ -456,14 +469,22 @@ impl Workspace {
     }
     pub(super) fn prepare_chat(
         &mut self,
-        mut pin: Attachment,
+        pin: Attachment,
         prompt: &str,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.can_prepare(w, cx) {
+            let i = self.chat.pins.len();
+            self.chat.pins.push(pin);
+            self.prepare_pin(i, prompt, w, cx);
+        }
+    }
+
+    fn can_prepare(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.chat.busy() {
             self.msg("Finish the current reply first.", false, cx);
-            return;
+            return false;
         }
         if self.chat.pins.iter().any(|p| p.instruction.is_some()) {
             self.expand_chat(w, cx);
@@ -472,8 +493,12 @@ impl Workspace {
                 false,
                 cx,
             );
-            return;
+            return false;
         }
+        true
+    }
+
+    fn prepare_pin(&mut self, i: usize, prompt: &str, w: &mut Window, cx: &mut Context<Self>) {
         let draft = self.chat.draft(cx);
         let prefix = if draft.is_empty() {
             prompt.to_owned()
@@ -481,8 +506,7 @@ impl Workspace {
             format!("{prompt}\n\n")
         };
         let next = format!("{prefix}{draft}");
-        pin.instruction = Some(prefix);
-        self.chat.pins.push(pin);
+        self.chat.pins[i].instruction = Some(prefix);
         self.chat.set(next, w, cx);
         self.chat.error.clear();
         self.expand_chat(w, cx);
@@ -493,6 +517,7 @@ impl Workspace {
             return;
         }
         let removed = self.chat.pins.remove(i);
+        self.chat.removed_image(i);
         if let Some(prefix) = removed.instruction
             && let Some(rest) = self.chat.draft(cx).strip_prefix(&prefix)
         {
@@ -526,7 +551,12 @@ impl Workspace {
             pin.inline = Default::default();
             pin.text.push_str(" Request a page range.");
         }
+        let is_image = pin.image.is_some();
         self.chat.pins.push(pin);
+        if is_image {
+            self.chat.preview_image(self.chat.pins.len() - 1);
+            self.chat.show_conversation();
+        }
     }
     pub(super) fn pin_image(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
         match Attachment::image(name, &bytes) {
@@ -1083,7 +1113,20 @@ impl Workspace {
                             )
                             .text_color(p.muted),
                         )
-                        .child(label(pin.label.clone(), 12., 16.).truncate())
+                        .child(
+                            label(pin.label.clone(), 12., 16.)
+                                .truncate()
+                                .id(("pin-label", i))
+                                .when(pin.image.is_some(), |label| {
+                                    label
+                                        .cursor_pointer()
+                                        .tooltip(tip("Preview this image"))
+                                        .on_click(cx.listener(move |s, _, _, cx| {
+                                            s.chat.preview_image(i);
+                                            cx.notify();
+                                        }))
+                                }),
+                        )
                         .child(
                             icon_btn(("unpin", i), "x", p)
                                 .size(px(16.))
@@ -1094,7 +1137,13 @@ impl Workspace {
             if self.chat.pending_pins > 0 {
                 chips = chips.child(label("Reading attachments…", 12., 26.).text_color(p.muted));
             }
-            card = card.child(chips);
+            card = card.child(
+                col()
+                    .w_full()
+                    .flex_shrink_0()
+                    .child(chips)
+                    .children(self.image_card(p, cx)),
+            );
         }
         let effort = EFFORT
             .iter()

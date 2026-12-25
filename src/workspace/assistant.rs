@@ -152,6 +152,10 @@ impl Workspace {
             return;
         }
         let permission_mode = self.chat.request_permission();
+        if self.chat.transcribing() {
+            // The selected pixels and authored prompt are already attached.
+            allowed = vec!["request_user_input".into()];
+        }
         if let Some(scope) = self.chat.pins.iter().find_map(|p| p.passage.as_ref()) {
             let valid = match self.tabs.iter().find(|t| t.rel == scope.path) {
                 Some(t) if t.dirty && t.merge.is_none() => scope.current(&t.syntax.text),
@@ -185,7 +189,7 @@ impl Workspace {
             self.chat.current = Conversation::begin(&prompt, &self.settings);
         }
         self.chat.current.permission_mode = self.chat.permission_mode;
-        let context = std::mem::take(&mut self.chat.pins);
+        let context = self.chat.take_pins();
         self.chat.current.messages.push(Message {
             role: Role::User,
             text: prompt,
