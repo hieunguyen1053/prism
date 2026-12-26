@@ -22,6 +22,7 @@ const MAX_ASSET: u64 = 32 * 1024 * 1024;
 const MAX_PROJECT: u64 = 128 * 1024 * 1024;
 
 pub(super) struct Scope {
+    pub links: crate::zotero::Links,
     pub main: String,
     pub sources: BTreeMap<String, String>,
     assets: BTreeMap<String, Vec<u8>>,
@@ -208,6 +209,7 @@ impl Scope {
             "Project folder changed"
         );
         Ok(Self {
+            links: Default::default(),
             main: relative(&main),
             sources,
             assets,
@@ -225,6 +227,7 @@ impl Scope {
 
     pub fn proposal(&self, path: &str, version: &str, old: &str, new: &str) -> Result<Proposal> {
         let before = self.source(path)?;
+        self.links.writable(&self.root, path)?;
         ensure!(
             version == revision(before),
             "Read the current snapshot before proposing changes."

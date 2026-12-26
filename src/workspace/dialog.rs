@@ -1,9 +1,10 @@
 pub(super) mod citations;
 mod editor_menu;
+pub(super) mod linked;
 pub(super) mod rename;
 use super::*;
 use gpui_component::{
-    Sizable as _,
+    Disableable as _, Sizable as _,
     button::{Button, ButtonRounded, ButtonVariants as _},
 };
 
@@ -26,6 +27,11 @@ fn inside(file: &str, dir: &str) -> bool {
 impl Workspace {
     fn check_file_action(&self, rel: &str) -> Result<()> {
         ensure!(!self.chat.busy(), "{}", tr!("dialog.stop"));
+        ensure!(
+            !self.links.0.keys().any(|p| Path::new(p).starts_with(rel)),
+            "{}",
+            tr!("zotero.protected")
+        );
         ensure!(
             !self.chat.review.files.iter().any(|p| inside(&p.path, rel)),
             "{}",
@@ -141,6 +147,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         match d {
+            Dialog::New(dir, false) if self.linking.choices.is_some() => {
+                return self.create_link(&dir, name, w, cx);
+            }
             Dialog::New(dir, folder) => {
                 let name = if !folder && Path::new(name).extension().is_none() {
                     format!("{name}.tex")
@@ -148,6 +157,7 @@ impl Workspace {
                     name.to_owned()
                 };
                 let rel = joined(&dir, &name)?;
+                self.links.writable(&self.root, &rel)?;
                 let path = project::project_path(&self.root, &rel)?;
                 ensure!(!path.try_exists()?, "{}", tr!("dialog.exists"));
                 if folder {
@@ -224,6 +234,9 @@ impl Workspace {
         }
     }
     pub(super) fn submit_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.linking.creating() {
+            return;
+        }
         let Some(dialog) = self.dialog.clone() else {
             return;
         };
@@ -628,10 +641,24 @@ impl Workspace {
                         .child(label(heading, 16., 20.).font_weight(FontWeight::MEDIUM))
                         .child(label(desc, 14., 20.).text_color(p.muted)),
                 )
-                .when(editable, |s| s.child(field(&self.entry, p)))
+                .when(
+                    matches!(dialog, Dialog::New(_, false)) && self.settings.zotero_user.is_some(),
+                    |s| s.child(self.file_sources(p, cx)),
+                )
+                .when(editable && !self.linking.creating(), |s| {
+                    s.child(field(&self.entry, p))
+                })
+                .when(self.linking.creating(), |s| {
+                    s.child(
+                        label(value(&self.entry, cx), 14., 20.)
+                            .truncate()
+                            .text_color(p.secondary),
+                    )
+                })
                 .child(
                     actions.child(
                         button("submit-dialog")
+                            .disabled(self.linking.creating())
                             .bg(p.btn)
                             .text_color(p.btn_text)
                             .h(px(36.))

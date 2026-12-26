@@ -1,37 +1,51 @@
 mod doi;
+#[cfg(feature = "visual-tests")]
+mod exercise;
+mod inline;
+mod search;
 use super::*;
-use crate::bibliography::{self as bib, Files, Record};
+use crate::{
+    bibliography::{self as bib, Files, Record},
+    zotero,
+};
 use gpui_component::input::Rope;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 struct Target {
     editor: EntityId,
     source: Rope,
     slot: Range<usize>,
     inside: bool,
+    caret: usize,
 }
 
 pub(in crate::workspace) struct Picker {
     doi: doi::Import,
     field: Entity<InputState>,
     target: Option<Target>,
+    inline: bool,
     files: Files,
-    entries: Vec<Record>,
+    results: search::Results,
+    query: String,
+    simple: bool,
     selected: usize,
     scroll: ScrollHandle,
-    import: Option<Record>,
     message: String,
+    status: String,
     load: Option<Task<()>>,
+    search: Option<Task<()>>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl Picker {
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let field = input("input.citation", w, cx);
-        cx.subscribe_in(&field, w, |s, _, ev: &InputEvent, w, cx| {
+        cx.subscribe_in(&field, w, |s, field, ev: &InputEvent, w, cx| {
             if s.dialog != Some(Dialog::Citations) {
                 return;
             }
             match ev {
-                InputEvent::Change => s.citations.reset(),
+                InputEvent::Change => s.search_references(value(field, cx), cx),
                 InputEvent::PressEnter { .. } => s.pick_reference(s.citations.selected, w, cx),
                 _ => return,
             }
@@ -42,13 +56,18 @@ impl Picker {
             doi: doi::Import::new(w, cx),
             field,
             target: None,
+            inline: false,
             files: Default::default(),
-            entries: vec![],
+            results: Default::default(),
+            query: String::new(),
+            simple: false,
             selected: 0,
             scroll: ScrollHandle::new(),
-            import: None,
             message: String::new(),
+            status: String::new(),
             load: None,
+            search: None,
+            cancel: Default::default(),
         }
     }
     fn reset(&mut self) {
@@ -58,37 +77,37 @@ impl Picker {
     pub fn clear(&mut self) {
         self.doi.clear();
         self.load = None;
+        self.cancel.store(true, Ordering::Relaxed);
+        self.search = None;
         self.target = None;
-        self.entries.clear();
+        self.inline = false;
+        self.results = Default::default();
+        self.query.clear();
+        self.status.clear();
+        self.message.clear();
         self.files.clear();
-        self.import = None;
         self.reset();
     }
-    fn hits(&self, cx: &App) -> Vec<&Record> {
-        let query = value(&self.field, cx).to_lowercase();
-        self.entries
-            .iter()
-            .filter(|r| r.matches(query.trim()))
-            .take(100)
-            .collect()
-    }
-    fn destinations(&self) -> Vec<String> {
-        if self.files.is_empty() {
-            vec!["references.bib".to_owned()]
-        } else {
-            self.files.keys().cloned().collect()
+    pub fn close_inline(&mut self) {
+        if self.inline {
+            self.clear();
         }
     }
-    pub fn move_by(&mut self, by: isize, cx: &App) {
-        let count = if self.import.is_some() {
-            self.destinations().len()
-        } else {
-            self.hits(cx).len()
-        };
-        if count > 0 {
-            self.selected = (self.selected as isize + by).rem_euclid(count as isize) as usize;
-            self.scroll.scroll_to_item(self.selected);
+    fn move_by(&mut self, by: isize) {
+        let hits = self.hits();
+        let count = hits.len();
+        if count == 0 {
+            return;
         }
+        let next = (self.selected as isize + by).rem_euclid(count as isize) as usize;
+        let header_count = 1 + usize::from(hits[next].zotero && !hits[0].zotero);
+        self.selected = next;
+        self.scroll.scroll_to_item(next + header_count);
+    }
+}
+impl Drop for Picker {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
     }
 }
 
@@ -100,8 +119,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         match key {
-            "up" | "down" => self.citations.move_by(if key == "up" { -1 } else { 1 }, cx),
-            "enter" if self.citations.import.is_some() => {
+            "up" | "down" => self.citations.move_by(if key == "up" { -1 } else { 1 }),
+            "enter" | "tab" if !self.citations.hits().is_empty() => {
                 self.pick_reference(self.citations.selected, w, cx)
             }
             _ => return false,
@@ -109,6 +128,7 @@ impl Workspace {
         cx.notify();
         true
     }
+
     pub(in crate::workspace) fn bib_buffers(&self) -> Files {
         self.tabs
             .iter()
@@ -122,6 +142,9 @@ impl Workspace {
             return;
         };
         let visible = editor.read(cx);
+        if !visible.is_editable() {
+            return;
+        }
         let source = visible.text().clone();
         let text = &self.active_tab().unwrap().syntax.text;
         let slot = bib::cite_slot(text, visible.cursor());
@@ -135,49 +158,16 @@ impl Workspace {
             source,
             inside: slot.is_some(),
             slot: slot.unwrap_or_else(|| visible.selected_range()),
+            caret: visible.cursor(),
         };
-        let synced = self
-            .settings
-            .zotero_user
-            .as_ref()
-            .map(|(id, _)| bib::synced(&self.store, &self.root, id))
-            .transpose();
-        let root = self.root.clone();
-        let inventory = self.files.clone();
-        let buffers = self.bib_buffers();
         self.menu = None;
         self.dialog = Some(Dialog::Citations);
-        self.citations.clear();
-        self.citations.target = Some(target);
-        self.citations.message = tr!("citations.reading").into();
+        self.start_references(target, initial.clone(), false, cx);
         set_input(&self.citations.field, initial.clone(), w, cx);
         self.citations.field.update(cx, |f, cx| {
             f.set_selected_range(0..initial.len(), cx);
             f.focus(w, cx);
         });
-        self.citations.load = Some(cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let files = bib::files(&root, &inventory, buffers)?;
-                    let entries = bib::catalog(&files, &synced?.unwrap_or_default());
-                    Ok::<_, anyhow::Error>((files, entries))
-                })
-                .await;
-            let _ = view.update(cx, |s, cx| {
-                if s.dialog != Some(Dialog::Citations) {
-                    return;
-                }
-                match result {
-                    Ok((files, entries)) => {
-                        s.citations.entries = entries;
-                        s.citations.files = files;
-                        s.citations.message.clear();
-                    }
-                    Err(e) => s.citations.message = tr!("citations.load", e = e),
-                }
-                cx.notify()
-            });
-        }));
         cx.notify()
     }
 
@@ -189,6 +179,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.links.writable(&self.root, path)?;
         let current = bib::files(&self.root, &project::scan(&self.root)?, self.bib_buffers())?;
         bib::validate_import(&current, path, record, preview)?;
         let before = current.get(path);
@@ -227,19 +218,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Err(err) = self.choose_record(i, w, cx) {
-            self.citations.message = err.to_string();
-            cx.notify()
+            // A conflict must stay visible even if the result list is scrolled.
+            self.error(err, cx);
         }
     }
 
     fn choose_record(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let picking_file = self.citations.import.is_some();
-        let Some(entry) = self
-            .citations
-            .import
-            .clone()
-            .or_else(|| self.citations.hits(cx).get(i).cloned().cloned())
-        else {
+        let Some(entry) = self.citations.hits().get(i).cloned() else {
             return Ok(());
         };
         let target = self
@@ -248,33 +233,47 @@ impl Workspace {
             .as_ref()
             .context(tr!("citations.reopen"))?;
         ensure!(
-            self.active_editor().is_some_and(
-                |e| e.entity_id() == target.editor && e.read(cx).text() == &target.source
-            ),
+            self.active_editor().is_some_and(|e| {
+                let state = e.read(cx);
+                e.entity_id() == target.editor
+                    && state.is_editable()
+                    && state.text() == &target.source
+                    && (!self.citations.inline
+                        || (state.cursor() == target.caret && state.selected_range().is_empty()))
+            }),
             "{}",
             tr!("citations.changed")
         );
         let range = target.slot.clone();
-        let new_text = if target.inside {
-            entry.key.clone()
-        } else {
-            format!("\\cite{{{}}}", entry.key)
-        };
+        let inside = target.inside;
+        let mut key = entry.key.clone();
+        let mut imported = None;
         if entry.zotero {
-            if !picking_file {
-                self.citations.import = Some(entry);
-                self.citations.reset();
-                self.citations.message.clear();
-                self.focus.focus(w, cx);
-                cx.notify();
-                return Ok(());
+            ensure!(
+                self.reference_options
+                    .scope(&self.settings, false)
+                    .is_some(),
+                "{}",
+                tr!("settings.connect_zotero")
+            );
+            let current = bib::files(&self.root, &project::scan(&self.root)?, self.bib_buffers())?;
+            if let Some(found) = bib::existing(&bib::catalog(&current), &entry)? {
+                key = found.key.clone();
+            } else {
+                let declared = crate::references::health::declared(&self.reference_project());
+                let path = bib::destinations(
+                    &current,
+                    &self.links,
+                    self.reference_options.main.as_deref(),
+                    &declared,
+                )
+                .remove(0);
+                let files = std::mem::take(&mut self.citations.files);
+                let result = self.import_record(&entry, &path, &files, w, cx);
+                self.citations.files = files;
+                result?;
+                imported = Some(path);
             }
-            let destinations = self.citations.destinations();
-            let path = destinations.get(i).context(tr!("citations.choose"))?;
-            let files = std::mem::take(&mut self.citations.files);
-            let result = self.import_record(&entry, path, &files, w, cx);
-            self.citations.files = files;
-            result?;
         } else {
             let current = bib::files(&self.root, &self.files, self.bib_buffers())?;
             ensure!(
@@ -283,275 +282,69 @@ impl Workspace {
                 tr!("citations.refresh")
             );
         }
-        self.dismiss(w, cx);
+        let new_text =
+            bib::citation_text(&self.active_tab().unwrap().syntax.text, &range, key, inside);
+        if self.citations.inline {
+            self.citations.clear();
+        } else {
+            self.dismiss(w, cx);
+        }
         let end = range.start + new_text.len();
         self.replace(range, new_text, Some(end..end), w, cx);
+        if let Some(path) = imported {
+            self.bibliography_notice(&path, cx);
+        }
         Ok(())
+    }
+
+    pub(in crate::workspace) fn bibliography_notice(&mut self, path: &str, cx: &mut Context<Self>) {
+        let mut msg = if self.links.contains(path) {
+            tr!("zotero.created", path = path)
+        } else {
+            tr!("doi.added", path = path)
+        };
+        let project = self.reference_project();
+        if !crate::references::health::declared(&project).contains(path) {
+            let biblatex = project
+                .graph()
+                .texts
+                .values()
+                .any(|t| t.contains("biblatex") || t.contains("\\addbibresource"));
+            let path = path.replace(std::path::MAIN_SEPARATOR, "/");
+            let example = if biblatex {
+                format!("\\addbibresource{{{path}}}")
+            } else {
+                format!("\\bibliography{{{}}}", path.trim_end_matches(".bib"))
+            };
+            msg.push_str(&format!("  {}", tr!("zotero.declare", command = example)));
+        }
+        self.msg(msg, false, cx);
     }
 
     pub(super) fn citation_card(&self, card: Div, p: Palette, cx: &mut Context<Self>) -> Div {
         let picker = &self.citations;
-        let mut card = card.w(px(600.)).p(px(16.)).gap(px(10.)).child(
-            row()
-                .child(title(if picker.import.is_some() {
-                    tr!("citations.zotero")
-                } else {
-                    tr!("citations.title")
-                }))
-                .child(spacer())
-                .when(picker.import.is_none(), |s| {
-                    s.child(
-                        button("import-doi")
-                            .h(px(26.))
-                            .text_color(p.focus)
-                            .child(tr!("citations.doi"))
-                            .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
-                    )
-                })
-                .child(
-                    icon_btn("cancel-citation", "x", p)
-                        .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
-                ),
-        );
-        let mut list = col()
-            .id("reference-list")
-            .max_h(px(328.))
-            .overflow_y_scroll()
-            .track_scroll(&picker.scroll)
-            .gap(px(3.));
-        if let Some(entry) = &picker.import {
-            card = card
-                .child(
-                    title(if entry.title.is_empty() {
-                        entry.key.clone()
-                    } else {
-                        entry.title.clone()
-                    })
-                    .truncate(),
-                )
-                .child(
-                    label(
-                        [
-                            entry.author.as_str(),
-                            entry.year.as_str(),
-                            entry.origin.as_str(),
-                        ]
-                        .into_iter()
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join("  ·  "),
-                        13.,
-                        19.,
-                    )
-                    .text_color(p.secondary)
-                    .truncate(),
-                )
-                .child(label(tr!("citations.add_note", key = entry.key), 13., 19.));
-            for (i, path) in picker.destinations().into_iter().enumerate() {
-                let name = if picker.files.contains_key(&path) {
-                    path
-                } else {
-                    tr!("doi.new", path = path)
-                };
-                list = list.child(
-                    row()
-                        .id(("import-bib", i))
-                        .h(px(36.))
-                        .flex_shrink_0()
-                        .px(px(12.))
-                        .rounded(px(8.))
-                        .when(i == picker.selected, |s| s.bg(p.active))
-                        .gap(px(8.))
-                        .child(icon("file-text", 15.))
-                        .child(label(name, 14., 20.).truncate())
-                        .child(spacer())
-                        .child(label(tr!("citations.cite"), 13., 18.).text_color(p.focus))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover))
-                        .on_click(cx.listener(move |s, _, w, cx| s.pick_reference(i, w, cx))),
-                );
-            }
-        } else {
-            card = card.child(field(&picker.field, p));
-            let hits = picker.hits(cx);
-            if hits.is_empty() && picker.message.is_empty() {
-                list = list.child(
-                    center()
-                        .py(px(16.))
-                        .text_color(p.muted)
-                        .child(tr!("citations.empty")),
-                );
-            }
-            for (i, entry) in hits.into_iter().enumerate() {
-                list = list.child(
-                    col()
-                        .id(("reference", i))
-                        .rounded(px(9.))
-                        .px(px(12.))
-                        .py(px(7.))
-                        .gap(px(3.))
-                        .flex_shrink_0()
-                        .when(i == picker.selected, |s| s.bg(p.active))
-                        .hover(move |s| s.bg(p.hover))
-                        .cursor_pointer()
-                        .child(
-                            row()
-                                .gap(px(8.))
-                                .child(
-                                    title(if entry.title.is_empty() {
-                                        entry.key.clone()
-                                    } else {
-                                        entry.title.clone()
-                                    })
-                                    .truncate(),
-                                )
-                                .child(spacer())
-                                .child(label(entry.year.clone(), 13., 18.).text_color(p.secondary)),
-                        )
-                        .child(
-                            row()
-                                .gap(px(10.))
-                                .child(
-                                    label(entry.key.clone(), 12., 18.)
-                                        .font_family(MONO)
-                                        .text_color(p.focus),
-                                )
-                                .child(
-                                    label(entry.author.clone(), 12., 18.)
-                                        .text_color(p.secondary)
-                                        .truncate(),
-                                )
-                                .child(spacer())
-                                .child(
-                                    label(entry.origin.clone(), 12., 18.)
-                                        .max_w(px(185.))
-                                        .text_color(p.muted)
-                                        .truncate(),
-                                ),
-                        )
-                        .on_click(cx.listener(move |s, _, w, cx| s.pick_reference(i, w, cx))),
-                );
-            }
-        }
+        let header = row()
+            .child(title(tr!("citations.title")))
+            .child(spacer())
+            .child(
+                button("import-doi")
+                    .h(px(26.))
+                    .text_color(p.focus)
+                    .child(tr!("citations.doi"))
+                    .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
+            )
+            .child(
+                icon_btn("cancel-citation", "x", p)
+                    .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
+            );
         overlay().child(
-            card.child(list)
-                .when(!picker.message.is_empty(), |s| {
-                    s.child(label(picker.message.clone(), 13., 18.).text_color(p.secondary))
-                })
+            card.w(px(600.))
+                .p(px(16.))
+                .gap(px(10.))
+                .child(header)
+                .child(field(&picker.field, p))
+                .child(self.reference_results(px(328.), p, cx))
                 .child(label(tr!("citations.shortcuts"), 12., 18.).text_color(p.muted)),
         )
-    }
-}
-
-#[cfg(feature = "visual-tests")]
-impl Workspace {
-    pub(in crate::workspace) async fn exercise_citations(
-        d: &mut crate::exercise::Driver<'_, Self>,
-    ) -> Result<()> {
-        let root = crate::exercise::sandbox()?.join("projects/sample");
-        let path = root.join("test.bib");
-        let local = "@book{zzz, title={Analytical Engines}, author={Lovelace, Ada}, year=1843}\n";
-        let remote = "@article{cached, title={Cached Research}, year=2024}";
-        let multi = r"\cite{left, , right} after";
-        let at = multi.find(", right").unwrap();
-        fs::write(&path, local)?;
-        let (source, settings) = d.change(|s, w, cx| -> Result<_> {
-            let source = s.active_tab().unwrap().syntax.text.clone();
-            let settings = s.settings.clone();
-            s.settings.realtime = false;
-            s.settings.zotero_user = Some(("42".into(), "Test".into()));
-            s.store.set(
-                &format!("collection:{}:42:x", root.display()),
-                &crate::zotero::Synced {
-                    name: "Sample".to_owned(),
-                    entries: std::collections::BTreeMap::from([(
-                        "entry".to_owned(),
-                        remote.to_owned(),
-                    )]),
-                    ..Default::default()
-                },
-            )?;
-            s.load_files(cx);
-            s.replace(0..source.len(), multi.into(), Some(at..at), w, cx);
-            Ok((source, settings))
-        })??;
-        d.key("cmd-shift-c").await?;
-        d.type_text("engines").await?;
-        d.until("Search by title", |s, cx| {
-            s.citations
-                .hits(cx)
-                .first()
-                .is_some_and(|entry| entry.key == "zzz")
-        })
-        .await?;
-        d.shot("reference-search")?;
-        d.key("enter").await?;
-        let cited = r"\cite{left, zzz, right} after";
-        ensure!(
-            d.read(|s, _| s.active_tab().unwrap().syntax.text == cited)?,
-            "Preserve other cite keys"
-        );
-        for cancel in [true, false] {
-            d.change(|s, w, cx| {
-                s.active_editor()
-                    .unwrap()
-                    .update(cx, |e, cx| e.focus(w, cx))
-            })?;
-            d.key("cmd-shift-c").await?;
-            d.type_text("research").await?;
-            d.until("Zotero cache", |s, cx| {
-                s.citations
-                    .hits(cx)
-                    .first()
-                    .is_some_and(|entry| entry.key == "cached")
-            })
-            .await?;
-            d.key("enter").await?;
-            ensure!(
-                d.read(|s, _| s.citations.import.is_some())?,
-                "Preview import"
-            );
-            d.key("down").await?;
-            ensure!(d.read(|s, _| s.citations.destinations()[s.citations.selected] == "test.bib")?);
-            if cancel {
-                d.shot("reference-import")?;
-                d.key("escape").await?;
-                ensure!(
-                    fs::read_to_string(&path)? == local
-                        && d.read(|s, _| s.active_tab().unwrap().syntax.text == cited)?
-                );
-            } else {
-                d.key("enter").await?;
-                ensure!(d.read(|s, _| s.active_tab().unwrap().syntax.text
-                    == r"\cite{left, cached, right} after")?);
-                let imported = fs::read_to_string(&path)?;
-                ensure!(imported.matches(remote).count() == 1);
-                local_history::worker::flush()?;
-                let archive = local_history::Archive::new(&root);
-                let rows = archive.list("test.bib")?;
-                ensure!(
-                    rows.len() == 2
-                        && rows[0].source == local_history::Source::Bibliography
-                        && archive.content("test.bib", &rows[0].id)? == imported
-                        && archive.content("test.bib", &rows[1].id)? == local,
-                    "The closed bibliography must retain the original and the imported entry"
-                );
-            }
-        }
-        fs::remove_file(path)?;
-        d.change(|s, w, cx| {
-            s.load_files(cx);
-            s.replace(
-                0..s.active_tab().unwrap().syntax.text.len(),
-                source,
-                Some(0..0),
-                w,
-                cx,
-            );
-            s.settings = settings;
-        })?;
-        d.frame().await?;
-        eprintln!("✓ local multi-citation search, cancel and import from cached Zotero");
-        Ok(())
     }
 }

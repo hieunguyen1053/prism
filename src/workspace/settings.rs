@@ -6,6 +6,7 @@ mod git_account;
 mod integrations;
 mod local;
 mod navigation;
+mod references;
 mod sync;
 mod window;
 use super::*;
@@ -72,7 +73,7 @@ pub(super) struct Preferences {
     zotero_request: bool,
     pub confirm_login: bool,
     pub cancel: Arc<AtomicBool>,
-    collections: Vec<zotero::Collection>,
+    libraries: Vec<zotero::Library>,
 }
 impl Preferences {
     fn begin_status(&mut self, service: Service) {
@@ -206,7 +207,7 @@ impl Preferences {
             zotero_request: false,
             confirm_login: false,
             cancel: Default::default(),
-            collections: vec![],
+            libraries: vec![],
         }
     }
 }
@@ -266,7 +267,7 @@ impl SettingsWindow {
             self.prefs.confirm_login = false;
         }
         if zotero_changed {
-            self.prefs.collections.clear();
+            self.prefs.libraries.clear();
             set_input(&self.prefs.zotero_key, "", w, cx);
         }
         if endpoint_changed {
@@ -399,6 +400,7 @@ impl SettingsWindow {
                 .iter()
                 .map(|s| (s.clone(), s.clone()))
                 .collect(),
+            "main-bib" => self.bibliography_choices(cx),
             "plan-models" => self.settings.plan_models.clone(),
             "accounts" => self.settings.registrations.clone(),
             _ => ["Light", "Dark", "System"]
@@ -428,6 +430,12 @@ impl SettingsWindow {
                                 cx.notify();
                                 return;
                             }
+                            "main-bib" => {
+                                v.update_references(cx, |o| {
+                                    o.main = (!id.is_empty()).then(|| id.clone())
+                                });
+                                return;
+                            }
                             "plan-models" => v.settings.chatgpt_model = id.clone(),
                             "accounts" => {
                                 v.connection(Network::Login(Some(id.clone())), w, cx);
@@ -444,7 +452,7 @@ impl SettingsWindow {
         (
             menu,
             n.min(10),
-            if key.ends_with("models") || key == "accounts" {
+            if key.ends_with("models") || key == "accounts" || key == "main-bib" {
                 280.
             } else {
                 176.
@@ -458,7 +466,7 @@ impl SettingsWindow {
         }
         self.prefs.begin_status(match &op {
             Network::Models(_, _, None) => Service::Api,
-            Network::Zotero(_) | Network::Collections(_) | Network::Bib(..) => Service::Zotero,
+            Network::Zotero(_) | Network::Libraries(_) => Service::Zotero,
             _ => Service::ChatGpt,
         });
         let plan_refresh = matches!(&op, Network::Models(_, _, Some(_)));
@@ -479,10 +487,7 @@ impl SettingsWindow {
             self.menu = None;
         }
         self.prefs.busy = true;
-        self.prefs.zotero_request = matches!(
-            op,
-            Network::Zotero(_) | Network::Collections(_) | Network::Bib(..)
-        );
+        self.prefs.zotero_request = matches!(op, Network::Zotero(_) | Network::Libraries(_));
         self.prefs.status = op.progress().to_string();
         self.prefs.cancel = Default::default();
         let cancel = self.prefs.cancel.clone();
@@ -546,7 +551,7 @@ impl SettingsWindow {
         }
         self.prefs.begin_status(Service::Zotero);
         let result = zotero::disconnect(&mut self.settings);
-        self.prefs.collections.clear();
+        self.prefs.libraries.clear();
         set_input(&self.prefs.zotero_key, "", w, cx);
         self.save_settings(cx);
         match result {
@@ -614,7 +619,7 @@ impl SettingsWindow {
             }
             Outcome::Zotero(account) => {
                 account.save(&mut self.settings)?;
-                self.prefs.collections.clear();
+                self.prefs.libraries.clear();
                 set_input(&self.prefs.zotero_key, "", w, cx);
                 if self.settings.zotero_session_only {
                     tr!("settings.zotero_session").into()
@@ -622,19 +627,23 @@ impl SettingsWindow {
                     tr!("settings.zotero_connected").into()
                 }
             }
-            Outcome::Collections(items) => {
-                self.prefs.collections = items;
+            Outcome::Libraries(items) => {
+                self.prefs.libraries = items;
+                if let Some((id, _)) = self.settings.zotero_user.clone() {
+                    let available = self.prefs.libraries.clone();
+                    self.update_references(cx, |options| {
+                        if let Some(s) = options.accounts.get_mut(&id) {
+                            s.libraries = available
+                                .into_iter()
+                                .filter(|l| s.libraries.iter().any(|old| old.id == l.id))
+                                .collect();
+                            if s.libraries.is_empty() {
+                                s.agent = false;
+                            }
+                        }
+                    });
+                }
                 String::new()
-            }
-            Outcome::Bib(collection, new) => {
-                let project = self
-                    .project
-                    .as_ref()
-                    .context(tr!("settings.open_project"))?;
-                let view = project.view.upgrade().context(tr!("settings.closed"))?;
-                project.window.update(cx, |_, w, cx| {
-                    view.update(cx, |s, cx| s.sync_bibliography(collection, new, w, cx))
-                })??
             }
         })
     }
@@ -691,16 +700,14 @@ enum Network {
     Logout(String),
     Models(String, String, Option<String>),
     Zotero(Option<String>),
-    Collections(String),
-    Bib(String, zotero::Collection),
+    Libraries(String),
 }
 enum Outcome {
     Login(String, String, Result<Vec<(String, String)>>),
     Logout(String, auth::SignedOut),
     Catalog(Vec<(String, String)>, bool, String),
     Zotero(zotero::Connection),
-    Collections(Vec<zotero::Collection>),
-    Bib(zotero::Collection, zotero::Synced),
+    Libraries(Vec<zotero::Library>),
 }
 impl Network {
     fn progress(&self) -> &'static str {
@@ -709,8 +716,7 @@ impl Network {
             Self::Logout(_) => tr!("settings.signout_progress"),
             Self::Models(..) => tr!("settings.fetch_progress"),
             Self::Zotero(Some(_)) => tr!("settings.validate_progress"),
-            Self::Collections(_) => tr!("settings.collections_progress"),
-            Self::Bib(..) => tr!("settings.sync_progress"),
+            Self::Libraries(_) => tr!("settings.libraries_progress"),
         }
     }
     fn execute(self, host: String, cancel: Arc<AtomicBool>) -> Result<Outcome> {
@@ -731,15 +737,13 @@ impl Network {
             ),
             Self::Zotero(None) => Outcome::Zotero(zotero::oauth(cancel.clone())?),
             Self::Zotero(Some(k)) => Outcome::Zotero(zotero::connect(&k)?),
-            Self::Collections(id) => Outcome::Collections(zotero::collections(&id, &cancel)?),
-            Self::Bib(id, c) => {
-                let synced = zotero::download(&id, &c, &cancel)?;
-                Outcome::Bib(c, synced)
+            Self::Libraries(id) => {
+                Outcome::Libraries(zotero::Client::new(&id)?.libraries(&cancel)?)
             }
         };
         if matches!(
             result,
-            Outcome::Catalog(..) | Outcome::Zotero(_) | Outcome::Collections(_) | Outcome::Bib(..)
+            Outcome::Catalog(..) | Outcome::Zotero(_) | Outcome::Libraries(_)
         ) {
             ensure!(
                 !cancel.load(Ordering::Relaxed),

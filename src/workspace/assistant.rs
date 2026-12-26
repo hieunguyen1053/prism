@@ -248,6 +248,9 @@ impl Workspace {
             latex: self.build.report.clone(),
             permission_mode,
             extra_dirs: self.chat.extra_dirs.clone(),
+            zotero: self.reference_options.scope(&self.settings, true),
+            links: self.links.clone(),
+            main_bib: self.reference_options.main.clone(),
             allowed,
         };
         // The in-flight turn owns the rendered pages. Keep only the file
@@ -345,15 +348,30 @@ impl Workspace {
                 }
             }
             Event::Change(edit, preview, reply) => {
-                let conflict = self.tabs.iter().any(|t| t.rel == edit.path && t.dirty);
-                let result = if conflict {
-                    Err(anyhow::anyhow!(
+                let result = (|| {
+                    self.links.writable(&self.root, &edit.path)?;
+                    ensure!(
+                        !self
+                            .tabs
+                            .iter()
+                            .any(|t| t.rel == edit.path && (t.dirty || t.merge.is_some())),
                         "There are unsaved changes in {}. Wait until the author finishes.",
                         edit.path
-                    ))
-                } else {
+                    );
+                    if edit.tool == "ZoteroImport" {
+                        ensure!(
+                            self.reference_options.scope(&self.settings, true).is_some(),
+                            "Zotero access is off for this project."
+                        );
+                        let files = crate::bibliography::files(
+                            &self.root,
+                            &project::scan(&self.root)?,
+                            self.bib_buffers(),
+                        )?;
+                        crate::bibliography::verify_proposal(&files, &edit)?;
+                    }
                     self.chat.review.apply(&self.root, edit.clone())
-                };
+                })();
                 if result.is_ok() {
                     self.record_history(
                         &edit.path,

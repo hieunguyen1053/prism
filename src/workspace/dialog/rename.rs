@@ -182,6 +182,7 @@ impl Workspace {
         let open = self.symbol_buffers();
         let mut updates = vec![];
         for (path, change) in &plan.edits {
+            self.links.writable(&self.root, path)?;
             if let Some(t) = self.tabs.iter().find(|t| &t.rel == path) {
                 let editor = t.editor.clone().context(tr!("rename.unavailable"))?;
                 ensure!(

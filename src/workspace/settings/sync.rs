@@ -77,6 +77,20 @@ impl Workspace {
             self.settings_error = None;
             self.menu = None;
         }
+        if was.zotero_user != self.settings.zotero_user {
+            if self.linking.choosing() {
+                self.dismiss(w, cx);
+            }
+            self.linking.reset();
+            if self.reference_options.scope(&was, true).is_some() {
+                self.invalidate_reference_access(cx);
+            } else if self.dialog != Some(Dialog::Doi) {
+                self.citations.clear();
+                if self.dialog == Some(Dialog::Citations) {
+                    self.dismiss(w, cx);
+                }
+            }
+        }
         if was.keymap != self.settings.keymap {
             self.editing = Default::default();
         }
@@ -170,52 +184,16 @@ impl Workspace {
         .detach();
     }
 
-    // The settings window owns the network request, but saving a draft and
-    // refreshing an editor must happen on its actual project window.
-    pub(super) fn sync_bibliography(
-        &mut self,
-        collection: zotero::Collection,
-        mut new: zotero::Synced,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<String> {
-        self.save_all(cx)?;
-        let id = &self
-            .settings
-            .zotero_user
-            .as_ref()
-            .context(tr!("settings.connect_zotero"))?
-            .0;
-        let key = format!("collection:{}:{id}:{}", self.root.display(), collection.key);
-        let previous = self.store.get::<Option<zotero::Synced>>(&key);
-        if let Some(old) = &previous {
-            new.file = old.file.clone();
+    pub(super) fn invalidate_reference_access(&mut self, cx: &mut Context<Self>) {
+        if self.dialog != Some(Dialog::Doi) {
+            self.citations.clear();
+            if self.dialog == Some(Dialog::Citations) {
+                self.dialog = None;
+            }
         }
-        let file = project::project_path(&self.root, &new.file)?;
-        let existing = if file.exists() {
-            Some(project::read(&self.root, &new.file)?)
-        } else {
-            None
-        };
-        let merged = zotero::merge(
-            existing.as_deref().unwrap_or_default(),
-            previous.as_ref(),
-            &new,
-        )?;
-        project::atomic_write(&file, merged.as_bytes())?;
-        self.record_history(
-            &new.file,
-            existing.as_deref(),
-            Some(&merged),
-            local_history::Source::Bibliography,
-            cx,
-        );
-        self.store.set(&key, &new)?;
-        self.refresh_project(w, cx);
-        Ok(tr!(
-            "settings.synced",
-            entries = crate::i18n::count("noun.entries", new.entries.len()),
-            file = new.file
-        ))
+        if self.chat.busy() {
+            self.stop_agent(cx);
+        }
+        cx.notify();
     }
 }

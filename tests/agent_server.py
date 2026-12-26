@@ -4,6 +4,7 @@ import base64
 import json
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
 from model_fixtures import responses, chat_completions
@@ -77,8 +78,50 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/v1/models":
             self.respond(b'{"data":[{"id":"fixture"},{"id":"cancel"}]}')
+        elif self.path.startswith("/zotero/"):
+            self.zotero()
         else:
             self.send_error(404)
+
+    def zotero(self):
+        assert self.headers["zotero-api-key"] == "zotero-fixture-only"
+        assert self.headers["zotero-api-version"] == "3"
+        url = urlsplit(self.path)
+        args = parse_qs(url.query)
+        if url.path == "/zotero/users/42/groups":
+            self.respond(b'[{"id":7,"data":{"name":"Research Lab"}}]')
+            return
+        assert args["include"] == ["data,bibtex"]
+        if url.path.startswith("/zotero/groups/7/items/"):
+            key, cite, title = "GROUP007", "hopper1952", "The Education of a Computer"
+        else:
+            assert url.path.startswith("/zotero/users/42/items/")
+            key, cite, title = "USER0042", "hopper1959", "Automatic Programming"
+        paper = {
+            "key": key,
+            "data": {"itemType": "journalArticle", "title": title, "date": cite[-4:],
+                     "abstractNote": "Fixture abstract for " + cite, "extra": "private-field",
+                     "creators": [{"creatorType": "author", "firstName": "Grace", "lastName": "Hopper"}]},
+            "bibtex": f"@article{{{cite}, title={{{title}}}, author={{Hopper, Grace}}, year={cite[-4:]}}}",
+        }
+        if url.path.endswith("/top"):
+            term = args.get("q", [""])[0].lower()
+            if args.get("sort") == ["dateAdded"]:
+                downloads = getattr(self.server, "library_downloads", 0) + 1
+                self.server.library_downloads = downloads
+                if downloads == 2:
+                    paper["bibtex"] = paper["bibtex"].replace(title, title + " (revised)")
+                if downloads == 3:
+                    self.send_error(503)
+                    return
+            if term == "offline":
+                self.send_error(503)
+                return
+            body = [paper] if term in (title + " Hopper " + cite[-4:]).lower() else []
+        else:
+            assert url.path.endswith("/" + key)
+            body = paper
+        self.respond(json.dumps(body).encode())
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -293,6 +336,20 @@ class Handler(BaseHTTPRequestHandler):
                 call = None
             else:
                 call = ("Read", {"file_path": "document.pdf", "pages": "3-5"})
+        elif model == "zotero":
+            assert "zotero-fixture-only" not in str(data) and "private-field" not in str(data)
+            item = {"library_id": "user:42", "item_key": "USER0042"}
+            if count == 0:
+                call = ("ZoteroSearch", {"query": "Programming"})
+            elif count == 1:
+                assert "USER0042" in results[0] and "GROUP007" not in results[0]
+                call = ("ZoteroGetItem", item)
+            elif count == 2:
+                assert "Fixture abstract for hopper1959" in results[1]
+                call = ("ZoteroImport", item)
+            else:
+                assert "hopper1959" in results[2]
+                call = None
         elif model == "project-map":
             # Derive the target solely from the request and verify it with Read.
             prompt = next(m["content"] for m in items if m.get("role") == "user")

@@ -93,7 +93,7 @@ impl Workspace {
             let result = cx
                 .background_spawn(async move {
                     let files = bib::files(&root, &project::scan(&root)?, buffers)?;
-                    let existing = doi::Existing::new(bib::catalog(&files, &[]));
+                    let existing = doi::Existing::new(bib::catalog(&files));
                     let metadata = doi::fetch(&id)?;
                     Ok::<_, anyhow::Error>((
                         Proposal::from_metadata(&id, &metadata)?,
@@ -169,7 +169,7 @@ impl Workspace {
             }
             Ok(()) => {
                 self.dismiss(w, cx);
-                self.msg(tr!("doi.added", path = path), false, cx);
+                self.bibliography_notice(path, cx);
             }
         }
         cx.notify()
@@ -240,7 +240,15 @@ impl Workspace {
                             .gap(px(3.))
                             .max_h(px(110.))
                             .overflow_y_scroll();
-                        for (i, path) in picker.destinations().into_iter().enumerate() {
+                        for (i, path) in bib::destinations(
+                            &picker.files,
+                            &self.links,
+                            self.reference_options.main.as_deref(),
+                            &Default::default(),
+                        )
+                        .into_iter()
+                        .enumerate()
+                        {
                             let name = if picker.files.contains_key(&path) {
                                 path.clone()
                             } else {
@@ -317,7 +325,7 @@ impl Workspace {
             ensure!(fs::read_to_string(&path)? == original);
             d.change(|s, w, cx| -> Result<()> {
                 let files = bib::files(&root, &s.files, s.bib_buffers())?;
-                let existing = doi::Existing::new(bib::catalog(&files, &[]));
+                let existing = doi::Existing::new(bib::catalog(&files));
                 s.loaded_doi(
                     Ok((Proposal::from_metadata(id, &metadata)?, files, existing)),
                     w,

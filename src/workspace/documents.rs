@@ -188,9 +188,10 @@ impl Workspace {
                     raw = project::read(&self.root, &rel)?;
                     crlf = raw.contains("\r\n");
                     let mut text = raw.replace("\r\n", "\n");
-                    if let Some((prior, draft)) = self
-                        .store
-                        .get::<Option<(String, String)>>(&self.recovery_key(&rel))
+                    if !self.links.contains(&rel)
+                        && let Some((prior, draft)) = self
+                            .store
+                            .get::<Option<(String, String)>>(&self.recovery_key(&rel))
                         && draft != text
                     {
                         // Keep the original disk base. When an external edit caused
@@ -204,6 +205,7 @@ impl Workspace {
                     let decorations = syntax.decorations(self.p(w).dark);
                     let wrap = !self.settings.nowrap;
                     let view = cx.weak_entity();
+                    let linked = self.links.contains(&rel);
                     let e = cx.new(|cx| {
                         let mut editor = EditorState::new(w, cx)
                             .line_number(true)
@@ -211,6 +213,7 @@ impl Workspace {
                             .scroll_beyond_last_line(Some(10))
                             .searchable(false)
                             .default_value(text);
+                        editor.set_readonly(linked, cx);
                         if matches!(kind, Kind::Tex | Kind::Style) {
                             editor.lsp_mut().completion_provider =
                                 Some(std::rc::Rc::new(completion::Provider(view)));
@@ -227,8 +230,23 @@ impl Workspace {
                         });
                     }
                     cx.subscribe_in(&e, w, |s, editor, ev: &InputEvent, w, cx| match ev {
-                        InputEvent::Change => s.changed(editor, w, cx),
-                        InputEvent::Blur if s.dialog.is_none() => s.delayed_save(cx),
+                        InputEvent::Change => {
+                            // Programmatic replacements have already updated the
+                            // syntax tree and must not reopen a citation popup.
+                            if s.changed(editor, w, cx)
+                                && s.active_tab().is_some_and(|t| {
+                                    t.kind == Kind::Tex && t.editor.as_ref() == Some(editor)
+                                })
+                            {
+                                s.inline_citations(w, cx);
+                            }
+                        }
+                        InputEvent::Blur if s.dialog.is_none() => {
+                            if s.active_editor().as_ref() == Some(editor) {
+                                s.citations.close_inline();
+                            }
+                            s.delayed_save(cx);
+                        }
                         _ => {}
                     })
                     .detach();
@@ -246,7 +264,8 @@ impl Workspace {
                         };
                         let refresh = tab.merge.is_some() || changed;
                         let moved = tab.kind == Kind::Tex && s.sync_outline_cursor(cx);
-                        if refresh || moved {
+                        let closed = s.dismiss_moved_citation(&editor, cx);
+                        if refresh || moved || closed {
                             cx.notify();
                         }
                     })
@@ -300,6 +319,7 @@ impl Workspace {
         self.update_outline(cx);
         self.reset_find(cx);
         self.stops = None;
+        self.citations.close_inline();
         self.active = Some(i);
         self.timeline_file_changed(cx);
         self.sync_outline_cursor(cx);
@@ -400,7 +420,7 @@ impl Workspace {
         editor: &Entity<EditorState>,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let dark = self.p(w).dark;
         let active = self.active_editor().as_ref() == Some(editor);
         let Some(t) = self
@@ -408,11 +428,11 @@ impl Workspace {
             .iter_mut()
             .find(|t| t.editor.as_ref() == Some(editor))
         else {
-            return;
+            return false;
         };
         let text = editor.read(cx).value().to_string();
         if t.syntax.text == text {
-            return;
+            return false;
         }
         t.dirty = if t.crlf {
             t.saved.replace("\r\n", "\n") != text
@@ -469,7 +489,8 @@ impl Workspace {
                 });
             }));
         }
-        cx.notify()
+        cx.notify();
+        true
     }
     fn delayed_save(&mut self, cx: &mut Context<Self>) {
         self.save_seq += 1;
@@ -495,6 +516,7 @@ impl Workspace {
         if !self.tabs[i].dirty || !self.tabs[i].kind.is_text() {
             return Ok(());
         }
+        self.links.writable(&self.root, &self.tabs[i].rel)?;
         let previous = self.tabs[i].write(&self.root, force)?;
         let source = std::mem::take(&mut self.tabs[i].save_source);
         let tab = &self.tabs[i];

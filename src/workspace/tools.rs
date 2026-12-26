@@ -119,6 +119,9 @@ impl Workspace {
             .filter(|page| page.diff.id == id)
             .and_then(|page| page.diff.restore.as_ref())
             .context(tr!("history.preview_restore"))?;
+        for path in plan.files.iter() {
+            self.links.writable(&self.root, path)?;
+        }
         let removed = plan.apply(&self.root)?;
         self.tools.compare = None;
         self.after_checkout(&removed, w, cx);
