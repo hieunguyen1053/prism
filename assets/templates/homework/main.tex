@@ -1,0 +1,121 @@
+\documentclass[11pt,letterpaper]{article}
+\ifdefined\XeTeXinputnormalization\XeTeXinputnormalization=1\fi
+\usepackage[lmargin=1in,rmargin=1in,tmargin=1in,bmargin=1in]{geometry}
+
+% -------------------
+% Packages
+% -------------------
+\usepackage{
+	amsmath,			% Math Environments
+	amssymb,			% Extended Symbols
+	enumerate,		    % Enumerate Environments
+	graphicx,			% Include Images
+	lastpage,			% Reference Lastpage
+	multicol,			% Use Multi-columns
+	multirow			% Use Multi-rows
+}
+
+
+% -------------------
+% Font
+% -------------------
+
+
+% -------------------
+% Commands
+% -------------------
+\newcommand{\homework}[1]{\noindent\textbf{Name: }\makebox[3in]{\hrulefill} \\ \textbf{MAT 999} \\ \textbf{HW #1}\par}
+
+\newcommand{\prob}{\noindent\textbf{Problem. }}
+\newcounter{problem}
+\newcommand{\problem}{
+	\stepcounter{problem}%
+	\noindent \textbf{Problem \theproblem. }%
+}
+\newcommand{\pointproblem}[1]{
+	\stepcounter{problem}%
+	\noindent \textbf{Problem \theproblem.} (#1 points)\,%
+}
+\newcommand{\pspace}{\par\vspace{\baselineskip}}
+\newcommand{\ds}{\displaystyle}
+
+
+% -------------------
+% Header & Footer
+% -------------------
+\usepackage{fancyhdr}
+
+\fancypagestyle{pages}{
+	%Headers
+	\fancyhead[L]{}
+	\fancyhead[C]{}
+	\fancyhead[R]{}
+	\renewcommand{\headrulewidth}{0pt}
+	%Footers
+	\fancyfoot[L]{}
+	\fancyfoot[C]{}
+	\fancyfoot[R]{\thepage \,of \pageref{LastPage}}
+	\renewcommand{\footrulewidth}{0.0pt}
+}
+\headheight=14pt
+\footskip=14pt
+
+\pagestyle{pages}
+
+
+% -------------------
+% Content
+% -------------------
+\begin{document}
+\homework{\#}
+
+
+% Question
+\prob This is an unnumbered problem. \pspace
+
+
+% Question 1
+\problem This is a numbered problem. \vspace{1.5cm}
+
+
+% Question 2
+\pointproblem{5} This is the second numbered problem. \vfill
+
+
+% Question 3
+\problem This problem has several parts:
+	\begin{enumerate}[(a)]
+	\item The first part.
+	\item The second part.
+	\item The third part.
+	\end{enumerate} \vspace{6cm}
+
+
+\newpage
+
+
+% Question 4
+\problem Compute the following integral
+	\[
+	\int e^{-x^2} \;dx
+	\] \vspace{3cm}
+
+
+% Question 5
+\problem Explain why everyone loves Mathematics. \pspace
+
+
+% Question 6
+\problem Compute the integral $\ds \int \sin x^2 \;dx$. \vspace{2cm}
+
+
+% Question 7
+\problem In the space provided, prove the Riemann Hypothesis.
+
+
+\end{document}
+
+% Adapted from Homework Template by Caleb McWhorter.
+% https://www.overleaf.com/latex/templates/homework-template/nrnhgqcfrvjz
+% CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+% Updated for Unicode input and Tectonic. Used Unicode fonts instead of 8-bit Charter.

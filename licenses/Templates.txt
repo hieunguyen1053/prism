@@ -1,0 +1,88 @@
+Prism document templates
+========================
+
+The LaTeX templates, accompanying examples and their rendered previews
+are distributed separately under Creative Commons Attribution 4.0
+International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Downloaded from the Overleaf gallery on 2026-12-26. The following credits,
+source links and changes apply to the individual templates. All were
+adapted to normalize Unicode input in XeTeX and compiled with Tectonic.
+No endorsement by the authors or institutions is implied.
+
+beamer — Beamer Presentation
+Example by Overleaf
+https://www.overleaf.com/latex/templates/beamer-presentation/zxrfltwmbcrt
+Selected the suggested Madrid theme and removed pdfTeX encodings.
+
+poster — Academic Research Poster Template (3-Column tikzposter)
+Nazmul Hasan
+https://www.overleaf.com/latex/templates/academic-research-poster-template-3-column-tikzposter/mycbwkhktgcp
+Enabled Unicode fonts, corrected title scaling and removed web editor instructions.
+
+two-column — Paper template (2 col)
+Jenna Iori
+https://www.overleaf.com/latex/templates/paper-template-2-col/grcdjtpfxmzj
+Used the original sample figure from the published PDF. Updated class and font options.
+
+thesis — University Thesis Template
+Deep Bhuinya
+https://www.overleaf.com/latex/templates/university-thesis-template/szrzvdtnkdxz
+Restored sample artwork and adapted chapter text and placeholder references from the published PDF.
+
+minimal-cv — Minimal CV Template
+Matheus Hostert
+https://www.overleaf.com/latex/templates/minimal-cv-template/hnvkvrchysmg
+Used the suggested TeX Gyre Termes font with explicit bundled font files.
+
+vietnamese-report — Template báo cáo ĐHCNTT - ĐHQGTPHCM
+Ho Sy Tuyen
+https://www.overleaf.com/latex/templates/template-bao-cao-dhcntt-dhqgtphcm/hxcjxvvhvcbb
+Replaced institutional artwork and example photo with editable placeholders. Enabled Unicode Vietnamese.
+
+research-article — Example latex paper
+Eduardo Balbinot
+https://www.overleaf.com/latex/templates/example-latex-paper/ykwtcmwwdwcq
+Reconstructed references.bib from the published reference and removed unused astronomy macros.
+
+research-proposal — Research Proposal
+ALON MUHAME
+https://www.overleaf.com/latex/templates/research-proposal/vckyfbqkxmwr
+Removed the legacy input encoding declaration.
+
+technical-report — LaTeX Template for Technical Report
+Robin Turner
+https://www.overleaf.com/latex/templates/latex-template-for-technical-report/qtznkrpkjybm
+Replaced the sample photograph with an editable figure placeholder.
+
+lab-report — Lab Report Template
+Andrew Patterson
+https://www.overleaf.com/latex/templates/lab-report-template/yvsdmgpdzqvz
+Removed the unused pmgraph package.
+
+resume — Resume
+Gabriel G. Carvalho
+https://www.overleaf.com/latex/templates/resume/ffrnqyxzqrbs
+Removed pdfTeX-specific commands and replaced placeholder hyperlinks.
+
+cover-letter — Cover Letter Simple
+Aswath Subramanian
+https://www.overleaf.com/latex/templates/cover-letter-simple/xccnpvnxqbcp
+Adjusted header spacing and the email link for XeTeX.
+
+homework — Homework Template
+Caleb McWhorter
+https://www.overleaf.com/latex/templates/homework-template/nrnhgqcfrvjz
+Used Unicode fonts instead of 8-bit Charter.
+
+lecture-notes — Lecture Outline Template
+Joseph Stern
+https://www.overleaf.com/latex/templates/lecture-outline-template/zprvgkrcwhmv
+Removed unused symbol packages.
+
+vietnamese-cv — Lý lịch khoa học
+Duc A. Hoang
+https://www.overleaf.com/latex/templates/ly-lich-khoa-hoc/tgxzgkzdsbpk
+Restored sample publications from the published PDF as editable lists instead of requiring Biber.
