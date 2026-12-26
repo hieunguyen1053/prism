@@ -34,7 +34,7 @@ The macOS build is ad hoc signed and is not notarized. Linux needs a Wayland or 
 
 ## Getting started
 
-1. [Choose a project](docs/getting-started/project-picker.md) on Home. Start with **Blank Document**, browse the 15 offline templates in **New**, or select **Open** to return to a local project.
+1. Create a project from a template or open a folder containing a LaTeX project.
 2. Open **Settings → Integrations** to connect an assistant or configure an API endpoint.
 3. Edit your document and choose **Tools → Recompile** to build it. Open **Tools → Problems and Compilation Log** for diagnostics. Use **F8** and **Shift+F8** to move between problems.
 4. Use `@` in the assistant composer to attach project files. Review proposed edits before applying them.
@@ -118,7 +118,7 @@ Click **Git** in the sidebar to open **Tools → Version**. Both entry points sh
 
 Open **Settings → Integrations → GitHub** and select **Connect GitHub**. Enter the displayed code on GitHub in your browser, approve access and keep Settings open until your account appears. Prism saves the token in the system credential store. **Disconnect** removes the local credential and leaves your checkouts and remotes in place.
 
-- Choose **GitHub** in the project picker sidebar, search your personal and organization repositories, select one, choose a parent folder and click **Clone and open**. Prism creates a new folder and refuses to overwrite an existing checkout.
+- Choose **New Project → Import from GitHub**, search your personal and organization repositories, select one, choose a parent folder and click **Clone and open**. Prism creates a new folder and refuses to overwrite an existing checkout.
 - In an uninitialized project or **Version → Sync** with no remote, choose **Create on GitHub…**. Select an owner, name and visibility. The default is private. Prism creates an empty repository and adds `origin`. Stage, commit and push separately.
 - For an existing checkout, Prism reads the configured remote. HTTPS connections to GitHub.com can use the connected account. Other destinations use your Git credentials. Install Git on your PATH for cloning and remote operations.
 
@@ -249,6 +249,6 @@ Prism is maintained as an open-source project. Sponsorship helps fund cross-plat
 
 ## License and acknowledgements
 
-Prism is licensed under [AGPL-3.0-only](LICENSE). Third-party dependency notices and bundled resource licenses are included in `resources/licenses` in release packages and listed in [`licenses/`](licenses/). See the [template credits](licenses/Templates.txt) for authors, sources and adaptations.
+Prism is licensed under [AGPL-3.0-only](LICENSE). Third-party dependency notices and bundled resource licenses are included in `resources/licenses` in release packages and listed in [`licenses/`](licenses/).
 
 Prism uses GPUI, MuPDF, Tectonic, tex-fmt, and other open-source software. See the bundled notices for the full dependency list.

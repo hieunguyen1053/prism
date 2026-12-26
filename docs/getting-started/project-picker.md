@@ -19,6 +19,10 @@ From an open project, choose **File → New Project…** to open the full galler
 4. Enter a project name. Use **Change** to choose the parent folder. You can attach reference files and add optional instructions for the assistant.
 5. Choose **Create Project**. Prism copies the template's editable source and supporting files. For the thesis example, open `main.tex`, `chapters/Introduction.tex` and `Bibliography.bib` in **Files**.
 
+You can search Vietnamese names without accents. For example, type `bao cao` to find **Báo cáo học phần**.
+
+The comments at the end of each template's `main.tex` list the author, original source, license and changes made for Prism.
+
 If the destination folder already contains files, use another name or open the existing folder. If an attachment is unavailable, remove it or select it again before retrying.
 
 ## Return to a project
