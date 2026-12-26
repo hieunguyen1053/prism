@@ -118,6 +118,8 @@ impl Workspace {
         if files {
             let mut list = col()
                 .id("files-list")
+                .role(Role::Tree)
+                .aria_label(file_tab)
                 .flex_1()
                 .w_full()
                 .gap(px(2.))
@@ -172,6 +174,7 @@ impl Workspace {
                 let selected = self.active_tab().is_some_and(|t| t.rel == f.rel);
                 let is_open = self.open_dirs.contains(&f.rel);
                 let dirty = self.tabs.iter().any(|t| t.rel == f.rel && t.dirty);
+                let description = file_description(&f.rel, dirty);
                 let (rel, right, add) = (f.rel.clone(), f.rel.clone(), f.rel.clone());
                 let dest = f.rel.clone();
                 let import_dir = dest.clone();
@@ -185,17 +188,25 @@ impl Workspace {
                     row()
                         .id(("file", i))
                         .group("file")
+                        .role(Role::TreeItem)
+                        .aria_label(description.clone())
+                        .aria_selected(selected)
+                        .when(folder, |r| r.aria_expanded(is_open))
+                        .tooltip(tip(description))
                         .w_full()
-                        .h(px(36.))
+                        .h(px(CONTROL_HEIGHT))
                         .flex_shrink_0()
                         .pl(px((if folder { 8. } else { 20. }) + depth as f32 * 14.))
                         .pr(px(8.))
                         .gap(px(6.))
-                        .rounded(px(11.))
+                        .rounded(px(CONTROL_RADIUS))
                         .cursor_pointer()
-                        .font_weight(FontWeight::LIGHT)
                         .text_color(p.nav)
-                        .when(selected, |s| s.bg(p.active).text_color(p.text))
+                        .when(selected, |s| {
+                            s.bg(p.selected)
+                                .text_color(p.accent)
+                                .font_weight(FontWeight::MEDIUM)
+                        })
                         .when(!selected, |s| {
                             s.hover(move |s| s.bg(p.hover).text_color(p.text))
                         })
@@ -209,6 +220,7 @@ impl Workspace {
                         .when(folder, |s| {
                             s.child(
                                 icon_btn(("add-in", i), "plus", p)
+                                    .tooltip(tr!("sidebar.add"))
                                     .size(px(24.))
                                     .opacity(0.)
                                     .group_hover("file", |s| s.opacity(1.))
@@ -226,9 +238,7 @@ impl Workspace {
                                 14.,
                             ))
                         })
-                        .when(dirty, |s| {
-                            s.child(div().size(px(8.)).rounded_full().bg(rgb(0x3b82f6)))
-                        })
+                        .when(dirty, |s| s.child(unsaved_dot(p)))
                         .on_drag(dragged, |info, _, _, cx| cx.new(|_| info.clone()))
                         .when(folder, |s| {
                             s.drag_over::<FileDrag>(move |s, _, _, _| s.bg(p.active))
@@ -284,7 +294,7 @@ impl Workspace {
                     .px(px(12.))
                     .rounded(px(9.))
                     .open(settings_open)
-                    .when(settings_open, |b| b.bg(p.active).text_color(p.text))
+                    .when(settings_open, |b| b.bg(p.selected).text_color(p.accent))
                     .accessibility_label(settings)
                     .child(
                         row()

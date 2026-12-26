@@ -1,5 +1,7 @@
 pub(super) mod citations;
+mod debug;
 mod editor_menu;
+pub(super) mod files;
 pub(super) mod linked;
 pub(super) mod rename;
 use super::*;
@@ -14,17 +16,85 @@ fn joined(parent: &str, name: &str) -> Result<String> {
         "{}",
         tr!("dialog.valid_name")
     );
-    Ok(if parent.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{parent}/{name}")
-    })
+    Ok(Path::new(parent).join(name).to_string_lossy().into_owned())
+}
+fn parent_dir(rel: &str) -> &str {
+    Path::new(rel).parent().and_then(Path::to_str).unwrap_or("")
 }
 fn inside(file: &str, dir: &str) -> bool {
-    file == dir || file.strip_prefix(dir).is_some_and(|s| s.starts_with('/'))
+    !dir.is_empty() && Path::new(file).starts_with(dir)
+}
+fn relocated_name(name: &str, old: &str, new: &str) -> String {
+    match Path::new(name).strip_prefix(old) {
+        Ok(suffix) if suffix.as_os_str().is_empty() => new.to_owned(),
+        Ok(suffix) => Path::new(new).join(suffix).to_string_lossy().into_owned(),
+        Err(_) => name.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Path, basename, inside, joined, parent_dir, relocated_name};
+
+    #[test]
+    fn nested_file_actions_keep_native_paths_and_siblings_separate() {
+        let path = Path::new("chapters").join("intro.tex");
+        let file = path.to_str().unwrap();
+        assert_eq!(basename(file), "intro.tex");
+        assert_eq!(joined("chapters", "intro.tex").unwrap(), file);
+        assert_eq!(
+            Path::new(&joined(parent_dir(file), "new.tex").unwrap()),
+            Path::new("chapters/new.tex")
+        );
+        assert!(inside(file, "chapters"));
+        assert!(inside(file, file));
+        assert!(!inside(file, "chapter"));
+        assert_eq!(
+            Path::new(&relocated_name(file, "chapters", "annex")),
+            Path::new("annex/intro.tex")
+        );
+        assert_eq!(
+            relocated_name(file, "chapters/intro.tex", "main.tex"),
+            "main.tex"
+        );
+        assert_eq!(relocated_name(file, "chapter", "annex"), file);
+        assert!(joined("chapters", "../intro.tex").is_err());
+    }
+}
+
+impl Dialog {
+    fn requires_name(&self) -> bool {
+        matches!(
+            self,
+            Self::New(..)
+                | Self::Rename(_)
+                | Self::RenameChat(_)
+                | Self::HistoryCreate(_)
+                | Self::HistoryRename(_)
+                | Self::GitTag(_)
+        )
+    }
+
+    fn destructive(&self) -> bool {
+        matches!(
+            self,
+            Self::Delete(_)
+                | Self::DeleteChat(_)
+                | Self::HistoryDelete(_)
+                | Self::HistoryClear
+                | Self::HistoryRestore(_)
+                | Self::Conflict(_)
+                | Self::Restore(_)
+        )
+    }
 }
 
 impl Workspace {
+    fn can_submit_dialog(&self, dialog: &Dialog, cx: &App) -> bool {
+        !self.linking.creating()
+            && (!dialog.requires_name() || !self.entry.read(cx).value().trim().is_empty())
+    }
+
     fn check_file_action(&self, rel: &str) -> Result<()> {
         ensure!(!self.chat.busy(), "{}", tr!("dialog.stop"));
         ensure!(
@@ -46,7 +116,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if inside(dir, old) || old.rsplit_once('/').map(|v| v.0).unwrap_or("") == dir {
+        if inside(dir, old) || Path::new(parent_dir(old)) == Path::new(dir) {
             return Ok(());
         }
         let new = joined(dir, basename(old))?;
@@ -70,13 +140,7 @@ impl Workspace {
         let folder = self.root.join(old).is_dir();
         project::relocate(&self.root, old, new)?;
         self.move_history(old, new, folder, cx);
-        let rename = |name: &str| {
-            if inside(name, old) {
-                name.replacen(old, new, 1)
-            } else {
-                name.to_owned()
-            }
-        };
+        let rename = |name: &str| relocated_name(name, old, new);
         self.open_dirs = self.open_dirs.drain().map(|d| rename(&d)).collect();
         for i in (0..self.tabs.len()).rev() {
             if !inside(&self.tabs[i].rel, old) {
@@ -126,19 +190,6 @@ impl Workspace {
             cx.notify();
         }
     }
-    fn search_results(&self, cx: &App) -> Vec<String> {
-        let query = value(&self.search, cx).to_lowercase();
-        self.files
-            .iter()
-            .filter(|f| f.kind != Kind::Folder && f.name().to_lowercase().contains(query.trim()))
-            .take(if query.trim().is_empty() {
-                10
-            } else {
-                usize::MAX
-            })
-            .map(|f| f.rel.clone())
-            .collect()
-    }
     fn change_file(
         &mut self,
         d: Dialog,
@@ -173,8 +224,7 @@ impl Workspace {
                 }
             }
             Dialog::Rename(old) => {
-                let dir = old.rsplit_once('/').map(|v| v.0).unwrap_or("");
-                let new = joined(dir, name)?;
+                let new = joined(parent_dir(&old), name)?;
                 self.relocate_item(&old, &new, w, cx)?;
                 self.dismiss(w, cx);
             }
@@ -234,29 +284,18 @@ impl Workspace {
         }
     }
     pub(super) fn submit_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.linking.creating() {
-            return;
-        }
         let Some(dialog) = self.dialog.clone() else {
             return;
         };
+        if !self.can_submit_dialog(&dialog, cx) {
+            return;
+        }
         if dialog == Dialog::HistorySearch {
             self.choose_history_search(w, cx);
         } else if dialog == Dialog::Search {
-            if let Some(rel) = self.search_results(cx).get(self.search_index) {
-                self.dismiss(w, cx);
-                self.open_tab(rel.clone(), w, cx);
-            }
+            self.choose_file(w, cx);
         } else if let Err(e) = self.change_file(dialog, value(&self.entry, cx).trim(), w, cx) {
             self.error(e, cx)
-        }
-    }
-    pub(super) fn move_search(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let max = self.search_results(cx).len();
-        if max > 0 {
-            self.search_index =
-                (self.search_index as isize + delta).rem_euclid(max as isize) as usize;
-            cx.notify()
         }
     }
     pub(super) fn render_dialog(&self, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -264,8 +303,8 @@ impl Workspace {
         let card = col()
             .w(px(448.))
             .max_w(relative(0.95))
-            .bg(if p.dark { p.code } else { p.card })
-            .rounded(px(24.))
+            .bg(p.card)
+            .rounded(px(DIALOG_RADIUS))
             .shadow(panel_shadows().to_vec())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
         if dialog == &Dialog::McpSetup {
@@ -281,89 +320,7 @@ impl Workspace {
             return self.history_search_dialog(card, p, cx);
         }
         if dialog == &Dialog::Search {
-            let files = self.search_results(cx);
-            let mut list = col()
-                .id("results")
-                .max_h(px(320.))
-                .p(px(8.))
-                .overflow_y_scroll()
-                .gap(px(4.));
-            if files.is_empty() {
-                list = list.child(
-                    center()
-                        .py(px(24.))
-                        .text_color(p.muted)
-                        .child(tr!("dialog.empty")),
-                );
-            }
-            for (i, rel) in files.into_iter().enumerate() {
-                list = list.child(
-                    row()
-                        .id(("match", i))
-                        .w_full()
-                        .h(px(36.))
-                        .flex_shrink_0()
-                        .rounded(px(8.))
-                        .px(px(12.))
-                        .gap(px(8.))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover))
-                        .when(
-                            self.search_index == i && !value(&self.search, cx).is_empty(),
-                            |s| s.bg(p.active),
-                        )
-                        .child(icon("file-text", 16.).text_color(p.muted))
-                        .child(label(basename(&rel).to_string(), 14., 20.).truncate())
-                        .on_click(cx.listener(move |v, _, w, cx| {
-                            v.dismiss(w, cx);
-                            v.open_tab(rel.clone(), w, cx)
-                        })),
-                );
-            }
-            return overlay().child(
-                card.child(
-                    row()
-                        .mx(px(16.))
-                        .mt(px(16.))
-                        .mb(px(8.))
-                        .h(px(36.))
-                        .gap(px(8.))
-                        .px(px(12.))
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded(px(18.))
-                        .bg(p.hover)
-                        .child(icon("search", 16.).text_color(p.muted))
-                        .child(
-                            spacer().child(
-                                Input::new(&self.search)
-                                    .appearance(false)
-                                    .p_0()
-                                    .text_size(px(14.)),
-                            ),
-                        ),
-                )
-                .child(list)
-                .child(
-                    row().px(px(12.)).pb(px(10.)).child(
-                        button("search-project-text")
-                            .label(tr!(
-                                "dialog.project_search",
-                                shortcut = crate::runtime::shortcut_static("⇧⌘F", "Ctrl+Shift+F")
-                            ))
-                            .on_click(
-                                cx.listener(|s, _, w, cx| s.modal(Dialog::ProjectSearch, w, cx)),
-                            ),
-                    ),
-                )
-                .child(
-                    icon_btn("close-search", "x", p)
-                        .absolute()
-                        .top(px(17.))
-                        .right(px(18.))
-                        .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
-                ),
-            );
+            return self.file_card(card, p, cx);
         }
         if dialog == &Dialog::Doi {
             return self.doi_card(card, p, cx);
@@ -375,46 +332,17 @@ impl Workspace {
             return self.rename_card(card, p, cx);
         }
         if dialog == &Dialog::Debug {
-            let info = format!(
-                "Prism v{}   ·   {}\n{}\n{}   ·   {}\n\n{}",
-                env!("CARGO_PKG_VERSION"),
-                crate::runtime::platform_label(),
-                self.root.display(),
-                crate::i18n::count("noun.files", self.files.len()),
-                crate::i18n::count("noun.tabs", self.tabs.len()),
-                self.build.logs.join("\n")
-            );
-            return overlay().child(
-                card.w(px(760.))
-                    .p(px(20.))
-                    .gap(px(12.))
-                    .child(title(tr!("dialog.debug")))
-                    .child(
-                        col()
-                            .id("debug-log")
-                            .h(px(410.))
-                            .overflow_y_scroll()
-                            .font_family(MONO)
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .child(info.clone()),
-                    )
-                    .child(
-                        button("copy-logs")
-                            .bg(p.btn)
-                            .text_color(p.btn_text)
-                            .h(px(34.))
-                            .child(tr!("dialog.copy"))
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(info.clone()))
-                            }),
-                    ),
-            );
+            return self.debug_card(card, p, cx);
         }
         if dialog == &Dialog::Symbols {
             return self.symbols_card(p, cx);
         }
         if dialog == &Dialog::FullAccess {
+            let warning = if crate::agent::SHELL_SUPPORTED {
+                tr!("dialog.warning")
+            } else {
+                tr!("chat.allow_edits")
+            };
             let permission = |symbol: &str, name: &str, detail: &str| {
                 row()
                     .gap(px(10.))
@@ -429,18 +357,22 @@ impl Workspace {
                     )
             };
             return overlay().child(
-                card.p(px(24.))
+                card.id("full-access-dialog")
+                    .role(Role::Dialog)
+                    .aria_label(tr!("dialog.full"))
+                    .p(px(24.))
                     .gap(px(18.))
                     .child(
                         row()
                             .gap(px(12.))
                             .items_start()
                             .child(
-                                div()
-                                    .size(px(36.))
+                                center()
+                                    .size(px(CONTROL_HEIGHT))
+                                    .flex_shrink_0()
                                     .rounded_full()
-                                    .bg(rgb(0xdc2626).opacity(0.12))
-                                    .child(icon("shield-alert", 18.).text_color(rgb(0xdc2626))),
+                                    .bg(p.danger_bg)
+                                    .child(icon("shield-alert", 18.).text_color(p.danger)),
                             )
                             .child(
                                 col()
@@ -451,50 +383,47 @@ impl Workspace {
                                             .font_weight(FontWeight::MEDIUM),
                                     )
                                     .child(
-                                        label(tr!("dialog.warning"), 13., 19.).text_color(p.muted),
+                                        label(warning, 13., 19.)
+                                            .text_color(p.secondary)
+                                            .whitespace_normal(),
                                     ),
                             ),
                     )
-                    .child(
-                        col()
-                            .gap(px(12.))
-                            .child(permission(
-                                "file-text",
-                                tr!("dialog.files"),
-                                tr!("dialog.files_note"),
-                            ))
-                            .child(permission(
-                                "globe",
-                                tr!("dialog.internet"),
-                                tr!("dialog.internet_note"),
-                            ))
-                            .child(permission(
-                                "terminal",
-                                tr!("dialog.terminal"),
-                                tr!("dialog.terminal_note"),
-                            )),
-                    )
+                    .when(crate::agent::SHELL_SUPPORTED, |card| {
+                        card.child(
+                            col()
+                                .gap(px(12.))
+                                .child(permission(
+                                    "file-text",
+                                    tr!("dialog.files"),
+                                    tr!("dialog.files_note"),
+                                ))
+                                .child(permission(
+                                    "globe",
+                                    tr!("dialog.internet"),
+                                    tr!("dialog.internet_note"),
+                                ))
+                                .child(permission(
+                                    "terminal",
+                                    tr!("dialog.terminal"),
+                                    tr!("dialog.terminal_note"),
+                                )),
+                        )
+                    })
                     .child(
                         row()
                             .w_full()
+                            .flex_wrap()
                             .justify_end()
                             .gap(px(8.))
                             .child(
-                                button("cancel-full-access")
-                                    .border_1()
-                                    .border_color(p.border)
-                                    .h(px(36.))
-                                    .px(px(16.))
-                                    .child(tr!("common.cancel"))
+                                secondary_button("cancel-full-access", p)
+                                    .label(tr!("common.cancel"))
                                     .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                             )
                             .child(
-                                button("confirm-full-access")
-                                    .bg(rgb(0xdc2626))
-                                    .text_color(rgb(0xffffff))
-                                    .h(px(36.))
-                                    .px(px(16.))
-                                    .child(tr!("dialog.enable"))
+                                danger_button("confirm-full-access")
+                                    .label(tr!("dialog.enable"))
                                     .on_click(
                                         cx.listener(|s, _, w, cx| s.confirm_full_access(w, cx)),
                                     ),
@@ -502,7 +431,7 @@ impl Workspace {
                     ),
             );
         }
-        let (heading, desc, submit, editable) = match dialog {
+        let (heading, desc, submit) = match dialog {
             Dialog::Insert => return self.insert_card(p, cx),
             Dialog::New(parent, folder) => (
                 match (*folder, parent.is_empty()) {
@@ -517,101 +446,85 @@ impl Workspace {
                     tr!("dialog.file_name")
                 },
                 tr!("common.create"),
-                true,
             ),
             Dialog::Rename(_) => (
                 tr!("common.rename").into(),
                 tr!("dialog.new_name"),
                 tr!("common.rename"),
-                true,
             ),
             Dialog::HistoryCreate(path) => (
                 tr!("dialog.new_entry", file = basename(path)),
                 tr!("dialog.name_entry"),
                 tr!("common.create"),
-                true,
             ),
             Dialog::HistoryRename(_) => (
                 tr!("dialog.rename_entry").into(),
                 tr!("dialog.rename_entry_note"),
                 tr!("common.rename"),
-                true,
             ),
             Dialog::HistoryDelete(item) => (
                 tr!("dialog.delete_entry", entry = item.title),
                 tr!("dialog.delete_entry_note"),
                 tr!("common.remove"),
-                false,
             ),
             Dialog::HistoryClear => (
                 tr!("dialog.clear_history").into(),
                 tr!("dialog.clear_history_note"),
                 tr!("dialog.delete_all"),
-                false,
             ),
             Dialog::HistoryRestore(path) => (
                 tr!("dialog.restore_file", file = path),
                 tr!("dialog.restore_file_note"),
                 tr!("dialog.restore"),
-                false,
             ),
             Dialog::DeleteChat(_) => (
                 tr!("dialog.delete_session").into(),
                 tr!("dialog.delete_session_note"),
                 tr!("common.remove"),
-                false,
             ),
             Dialog::RenameChat(_) => (
                 tr!("dialog.rename_session").into(),
                 tr!("dialog.new_name"),
                 tr!("common.rename"),
-                true,
             ),
             Dialog::Delete(name) => (
-                tr!("dialog.delete", item = basename(name)),
+                tr!("dialog.delete", item = name),
                 tr!("dialog.delete_note"),
                 tr!("common.remove"),
-                false,
             ),
             Dialog::GitTag(_) => (
                 tr!("dialog.tag").into(),
                 tr!("dialog.tag_note"),
                 tr!("common.add"),
-                true,
             ),
             Dialog::Restore(id) => (
                 tr!("dialog.restore_revision", commit = &id[..8]),
                 tr!("dialog.restore_revision_note"),
                 tr!("dialog.restore"),
-                false,
             ),
             Dialog::Conflict(rel) => (
-                tr!("dialog.conflict", file = basename(rel)),
+                tr!("dialog.conflict", file = rel),
                 tr!("dialog.conflict_note"),
                 tr!("dialog.overwrite"),
-                false,
             ),
             Dialog::FullAccess => unreachable!(),
             _ => unreachable!(),
         };
-        let mut actions = row().w_full().justify_end().gap(px(8.)).child(
-            button("cancel-dialog")
-                .border_1()
-                .border_color(p.border)
-                .h(px(36.))
-                .px(px(16.))
-                .child(tr!("common.cancel"))
+        let confirm = if dialog.destructive() {
+            danger_button("submit-dialog")
+        } else {
+            primary_button("submit-dialog")
+        };
+        let mut actions = row().w_full().flex_wrap().justify_end().gap(px(8.)).child(
+            secondary_button("cancel-dialog", p)
+                .label(tr!("common.cancel"))
                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
         );
         if let Dialog::Conflict(rel) = dialog {
             let rel = rel.clone();
             actions = actions.child(
-                button("reload")
-                    .border_1()
-                    .border_color(p.border)
-                    .h(px(36.))
-                    .px(px(16.))
-                    .child(tr!("dialog.reload"))
+                secondary_button("reload", p)
+                    .label(tr!("dialog.reload"))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         if let Some(i) = s.tabs.iter().position(|t| t.rel == rel) {
                             let restore = (|| {
@@ -633,19 +546,38 @@ impl Workspace {
             );
         }
         overlay().child(
-            card.p(px(24.))
+            card.id("confirm-dialog")
+                .role(Role::Dialog)
+                .aria_label(heading.clone())
+                .p(px(24.))
                 .gap(px(18.))
                 .child(
                     col()
                         .gap(px(6.))
-                        .child(label(heading, 16., 20.).font_weight(FontWeight::MEDIUM))
-                        .child(label(desc, 14., 20.).text_color(p.muted)),
+                        .child(
+                            row()
+                                .gap(px(8.))
+                                .when(dialog.destructive(), |r| {
+                                    r.child(icon("triangle-alert", 18.).text_color(p.danger))
+                                })
+                                .child(
+                                    label(heading, 16., 22.)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .flex_1()
+                                        .whitespace_normal(),
+                                ),
+                        )
+                        .child(
+                            label(desc, UI_FONT_SIZE, UI_LINE_HEIGHT)
+                                .text_color(p.secondary)
+                                .whitespace_normal(),
+                        ),
                 )
                 .when(
                     matches!(dialog, Dialog::New(_, false)) && self.settings.zotero_user.is_some(),
                     |s| s.child(self.file_sources(p, cx)),
                 )
-                .when(editable && !self.linking.creating(), |s| {
+                .when(dialog.requires_name() && !self.linking.creating(), |s| {
                     s.child(field(&self.entry, p))
                 })
                 .when(self.linking.creating(), |s| {
@@ -657,16 +589,9 @@ impl Workspace {
                 })
                 .child(
                     actions.child(
-                        button("submit-dialog")
-                            .disabled(self.linking.creating())
-                            .bg(p.btn)
-                            .text_color(p.btn_text)
-                            .h(px(36.))
-                            .px(px(16.))
-                            .child(submit)
-                            .when(editable && value(&self.entry, cx).trim().is_empty(), |s| {
-                                s.opacity(0.4)
-                            })
+                        confirm
+                            .disabled(!self.can_submit_dialog(dialog, cx))
+                            .label(submit)
                             .on_click(cx.listener(|s, _, w, cx| s.submit_dialog(w, cx))),
                     ),
                 ),

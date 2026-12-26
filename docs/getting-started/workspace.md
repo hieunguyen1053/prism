@@ -20,6 +20,16 @@ Use the clock above the PDF for [Project History](/docs/collaboration/project-hi
 
 ![Project Info alongside the active LaTeX source](/tools.webp)
 
+## Recognize the active document
+
+**Unreleased · Prism 1.0.1**
+
+The highlighted row in **Files** follows the active tab. If two tabs share a name, their labels include the project paths. Switching files scrolls the selected tab into view. A blue dot beside a filename in the tree and tab marks an unsaved edit. Hover over the name to check the path. Save the file and the dot disappears.
+
+When you create or rename a file, enter a name with at least one visible character to enable confirmation. Before deleting a file or restoring an older version, check the name in the confirmation dialog. Press **Esc** to cancel.
+
+Choose **Open Full Chat** to expand the current conversation. Selecting the active chat again keeps the unsent draft and its attachments.
+
 ## Find a command
 
 On macOS, Prism uses the system menu bar. On Windows and Linux, the menu bar appears at the top of each Prism window. Press **F10** on Windows or Linux to open it. Use **←** and **→** to switch menus, **↑** and **↓** to choose a command, **Enter** to run it and **Esc** to return to your work.

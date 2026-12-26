@@ -173,15 +173,19 @@ impl Workspace {
         }
     }
 
+    fn allows_command(&self, cmd: Command) -> bool {
+        self.dialog.is_none()
+            || cmd == Command::ShowSettings
+            || (self.dialog == Some(Dialog::Search) && cmd == Command::ProjectSearch)
+    }
+
     pub(super) fn command_actions(&self, mut root: Div, target: Target, cx: &Context<Self>) -> Div {
         for &cmd in Command::ALL {
-            if (self.dialog.is_none() || cmd == Command::ShowSettings)
-                && cmd.target(self, cx) == Some(target)
-            {
+            if self.allows_command(cmd) && cmd.target(self, cx) == Some(target) {
                 root = root.on_boxed_action(
                     cmd.action(),
                     cx.listener(move |s, _, w, cx| {
-                        if s.dialog.is_none() || cmd == Command::ShowSettings {
+                        if s.allows_command(cmd) {
                             s.run_command(cmd, w, cx);
                         }
                     }),
@@ -328,8 +332,7 @@ impl Workspace {
     }
 
     pub(super) fn command_card(&self, card: Div, p: Palette, cx: &mut Context<Self>) -> Div {
-        let mut list = col()
-            .id("command-list")
+        let mut list = result_list("command-list", tr!("palette.title"))
             .max_h(px(320.))
             .overflow_y_scroll()
             .track_scroll(&self.commands.scroll)
@@ -347,16 +350,12 @@ impl Workspace {
             let name = cmd.label();
             let keys = cmd.shortcut_label(cx);
             list = list.child(
-                row()
-                    .id(("command", i))
-                    .h(px(36.))
+                result_row(("command", i), i == self.commands.selected, p)
+                    .aria_label(name)
+                    .h(px(CONTROL_HEIGHT))
                     .flex_shrink_0()
                     .px(px(12.))
                     .gap(px(12.))
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.hover))
-                    .when(i == self.commands.selected, |s| s.bg(p.active))
                     .child(label(name, 14., 20.).truncate())
                     .child(spacer())
                     .child(label(keys, 12., 18.).text_color(p.muted))
@@ -364,7 +363,10 @@ impl Workspace {
             );
         }
         overlay().child(
-            card.w(px(510.))
+            card.id("commands-dialog")
+                .role(Role::Dialog)
+                .aria_label(tr!("palette.title"))
+                .w(px(510.))
                 .p(px(12.))
                 .gap(px(10.))
                 .child(
@@ -375,10 +377,11 @@ impl Workspace {
                         .child(spacer())
                         .child(
                             icon_btn("close-commands", "x", p)
+                                .tooltip(tr!("common.close"))
                                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                         ),
                 )
-                .child(field(&self.commands.field, p))
+                .child(search_field(&self.commands.field, p))
                 .child(list)
                 .child(
                     label(tr!("palette.shortcuts"), 12., 18.)

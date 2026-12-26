@@ -5,6 +5,7 @@ use gpui_component::scroll::Scrollbar;
 pub(super) struct Search {
     versions: Vec<Version>,
     pub(super) filtered: Vec<usize>,
+    selected: usize,
     scroll: UniformListScrollHandle,
     loading: bool,
     request: u64,
@@ -16,7 +17,6 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.search_index = 0;
         set_input(&self.search, "", w, cx);
         focus_input(&self.search, w, cx);
         let request = self.timeline.search.request + 1;
@@ -68,7 +68,7 @@ impl Workspace {
             })
             .map(|(i, _)| i)
             .collect();
-        self.search_index = 0;
+        search.selected = 0;
         search.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
     }
@@ -78,15 +78,15 @@ impl Workspace {
         delta: isize,
         cx: &mut Context<Self>,
     ) {
-        let search = &self.timeline.search;
+        let search = &mut self.timeline.search;
         if search.filtered.is_empty() {
             return;
         }
-        self.search_index = (self.search_index as isize + delta)
-            .rem_euclid(search.filtered.len() as isize) as usize;
+        search.selected =
+            (search.selected as isize + delta).rem_euclid(search.filtered.len() as isize) as usize;
         search
             .scroll
-            .scroll_to_item(self.search_index, ScrollStrategy::Nearest);
+            .scroll_to_item(search.selected, ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -96,7 +96,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let search = &self.timeline.search;
-        if let Some(index) = search.filtered.get(self.search_index) {
+        if let Some(index) = search.filtered.get(search.selected) {
             let mut version = search.versions[*index].clone();
             // Keep the tab's native path spelling for draft keys on Windows.
             if let Some(path) = self
@@ -128,7 +128,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let search = &self.timeline.search;
-        let mut body = col().w_full().h(px(320.)).min_h_0().relative();
+        let mut body = result_list("history-matches", tr!("history.find"))
+            .w_full()
+            .h(px(320.))
+            .min_h_0()
+            .relative();
         if search.filtered.is_empty() {
             body = body.child(center().size_full().text_color(p.secondary).child(
                 if search.loading {
@@ -150,16 +154,17 @@ impl Workspace {
                                 .files
                                 .iter()
                                 .any(|f| Path::new(&f.rel) == Path::new(&item.rel));
-                            row()
-                                .id(("history-match", i))
+                            result_row(("history-match", i), search.selected == i, p)
+                                .aria_label(format!(
+                                    "{} · {} · {}",
+                                    item.rel,
+                                    item.title,
+                                    item.date()
+                                ))
                                 .h(px(52.))
                                 .w_full()
                                 .gap(px(10.))
                                 .px(px(12.))
-                                .rounded(px(8.))
-                                .cursor_pointer()
-                                .when(s.search_index == i, |r| r.bg(p.active))
-                                .hover(move |r| r.bg(p.hover))
                                 .child(
                                     icon(if missing { "trash" } else { "file-text" }, 15.)
                                         .text_color(p.secondary),
@@ -190,7 +195,7 @@ impl Workspace {
                                     )
                                 })
                                 .on_click(cx.listener(move |s, _, w, cx| {
-                                    s.search_index = i;
+                                    s.timeline.search.selected = i;
                                     s.choose_history_search(w, cx);
                                 }))
                         })
@@ -202,7 +207,10 @@ impl Workspace {
             body = body.child(list).child(Scrollbar::vertical(&search.scroll));
         }
         overlay().child(
-            card.w(px(580.))
+            card.id("history-search-dialog")
+                .role(Role::Dialog)
+                .aria_label(tr!("history.find"))
+                .w(px(580.))
                 .p(px(18.))
                 .gap(px(12.))
                 .child(
@@ -211,10 +219,11 @@ impl Workspace {
                         .child(title(tr!("history.find")))
                         .child(
                             icon_btn("close-history-search", "x", p)
+                                .tooltip(tr!("common.close"))
                                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                         ),
                 )
-                .child(field(&self.search, p))
+                .child(search_field(&self.search, p))
                 .child(body)
                 .child(label(tr!("history.preview_note"), 12., 18.).text_color(p.secondary)),
         )

@@ -1,5 +1,4 @@
 use super::*;
-use gpui_component::button::ButtonVariants as _;
 
 fn action_name(action: &'static str) -> &'static str {
     match action {
@@ -124,7 +123,10 @@ impl Workspace {
         else {
             return;
         };
-        self.change_version_label(*i, old.clone(), Some(value(&self.entry, cx)), w, cx);
+        let name = value(&self.entry, cx);
+        if !name.trim().is_empty() {
+            self.change_version_label(*i, old.clone(), Some(name), w, cx);
+        }
     }
 
     fn change_version_label(
@@ -377,16 +379,14 @@ impl Workspace {
         let mut card = col()
             .w(px(480.))
             .max_w(relative(0.95))
-            .rounded(px(16.))
+            .rounded(px(DIALOG_RADIUS))
             .bg(p.card)
             .shadow(panel_shadows().to_vec())
             .p(px(22.))
             .gap(px(14.));
         let mut footer = row().gap(px(8.)).justify_end().child(
-            button("version-cancel")
-                .h(px(32.))
-                .px(px(14.))
-                .child(tr!("common.cancel"))
+            secondary_button("version-cancel", p)
+                .label(tr!("common.cancel"))
                 .on_click(cx.listener(|s, _, w, cx| {
                     if let Some(v) = &mut s.versions {
                         v.sheet = None;
@@ -395,12 +395,6 @@ impl Workspace {
                     cx.notify()
                 })),
         );
-        let primary = button("version-confirm")
-            .primary()
-            .px(px(16.))
-            .h(px(34.))
-            .bg(p.btn)
-            .text_color(p.btn_text);
         match sheet {
             Sheet::Working(text) => return Some(overlay().child(card.child(title(*text)))),
             Sheet::Label(i, old) => {
@@ -416,8 +410,9 @@ impl Workspace {
                     .child(label(stamp(v.items.get(*i)?), 13., 18.).text_color(p.secondary))
                     .child(field(&self.entry, p));
                 footer = footer.child(
-                    primary
-                        .child(if old.is_some() {
+                    primary_button("version-confirm")
+                        .disabled(self.entry.read(cx).value().trim().is_empty())
+                        .label(if old.is_some() {
                             tr!("version.save_label")
                         } else {
                             tr!("version.add_label")
@@ -443,7 +438,7 @@ impl Workspace {
                             )
                             .child(label(action_name(change.action()), 12., 18.).text_color(
                                 if change.action() == "Remove" {
-                                    rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into()
+                                    p.danger
                                 } else {
                                     p.secondary
                                 },
@@ -464,15 +459,17 @@ impl Workspace {
                             .text_color(p.secondary)
                             .whitespace_normal(),
                     );
-                footer = footer.child(primary.child(tr!("dialog.restore")).on_click(cx.listener(
-                    |s, _, w, cx| {
-                        if let Some(Sheet::Confirm(plan, _)) =
-                            s.versions.as_mut().and_then(|v| v.sheet.take())
-                        {
-                            s.apply_project_restore(plan, false, w, cx)
-                        }
-                    },
-                )));
+                footer = footer.child(
+                    danger_button("version-confirm")
+                        .label(tr!("dialog.restore"))
+                        .on_click(cx.listener(|s, _, w, cx| {
+                            if let Some(Sheet::Confirm(plan, _)) =
+                                s.versions.as_mut().and_then(|v| v.sheet.take())
+                            {
+                                s.apply_project_restore(plan, false, w, cx)
+                            }
+                        })),
+                );
             }
         }
         Some(overlay().child(card.child(footer)))
