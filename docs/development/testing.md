@@ -23,7 +23,7 @@ scripts/prism test --locked
 
 On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
 
-Run `scripts/test-gui.sh target/debug/prism git` to exercise the sidebar shortcut, **Tools → Version**, staging, commits, tags, restore, comments and sync with a temporary local remote. The GitHub setup tests use sample account data.
+Run `scripts/test-gui.sh target/debug/prism git` to exercise the Settings sidebar button, search, integration details, **Tools → Version**, staging, commits, tags, restore, comments and sync with a temporary local remote. The GitHub setup tests use sample account data.
 
 Run `scripts/test-gui.sh target/debug/prism outline` to check Outline navigation, folding, filters, both themes and scrolling through 10,000 entries.
 

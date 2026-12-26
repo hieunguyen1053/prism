@@ -7,7 +7,7 @@ status: unreleased
 
 ## Change the interface language
 
-Prism starts in English on a new installation, regardless of the language of your operating system. Open **Settings → Editor → Appearance → Interface language**. Choose a language by name or search for it. For example, type `tieng viet` to find **Tiếng Việt**. Menus and open windows update immediately. Your choice is saved on this computer and survives a restart.
+Prism starts in English on a new installation, regardless of the language of your operating system. Open **Settings → General → Language → Interface language**. Choose a language by name or search for it. For example, type `tieng viet` to find **Tiếng Việt**. Menus and open windows update immediately. Your choice is saved on this computer and survives a restart.
 
 The available languages are English, Czech, Danish, German, Spanish, French, Italian, Dutch, Norwegian, Polish, Portuguese, Finnish, Swedish, Vietnamese, Turkish, Russian, Simplified Chinese, Japanese and Korean. You can search for commands by their English names in any interface language.
 
@@ -15,7 +15,7 @@ The interface language leaves your project files, document language, spell-check
 
 ## Check Vietnamese spelling
 
-Turn on **Settings → Editor → Check spelling**. Right-click an underlined word for suggestions. Choose a replacement to correct just that occurrence, or use Undo to restore it. Spell checking is off by default.
+Turn on **Settings → Editor → Spell Check → Check spelling**. Right-click an underlined word for suggestions. Choose a replacement to correct just that occurrence, or use Undo to restore it. Spell checking is off by default.
 
 Prism uses the system spelling service on macOS and Windows, and the installed Enchant 2 service on Linux. If the service or its Vietnamese dictionary is missing, Prism skips Vietnamese checks. Prism does not download dictionaries.
 

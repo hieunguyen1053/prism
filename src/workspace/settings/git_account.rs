@@ -4,9 +4,9 @@ use crate::github;
 pub(super) struct Login {
     client: Entity<InputState>,
     attempt: u64,
-    busy: bool,
+    pub(super) busy: bool,
     code: Option<String>,
-    message: String,
+    pub(super) message: String,
 }
 
 impl Login {
@@ -18,6 +18,9 @@ impl Login {
             code: None,
             message: String::new(),
         }
+    }
+    pub(super) fn failed(&self) -> bool {
+        !self.busy && !self.message.is_empty()
     }
     fn finish(&mut self, message: String) {
         self.attempt += 1;
@@ -73,7 +76,9 @@ impl SettingsWindow {
                     }
                     login.code = Some(device.code.clone());
                     login.message = tr!("github.code").into();
-                    s.prefs.integrations_scroll.scroll_to_bottom();
+                    if s.nav.detail == Some(Service::GitHub) {
+                        s.detail_scroll.scroll_to_bottom();
+                    }
                     let _ = auth::open_browser(github::VERIFY);
                     cx.notify();
                     true
@@ -136,29 +141,25 @@ impl SettingsWindow {
         }
     }
 
-    pub(super) fn github_card(&self, mut card: Div, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn github_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let login = &self.prefs.github;
         let user = self.settings.github_user.as_ref();
-        let action = |key: &'static str, label: &'static str| {
-            button(key)
-                .h(px(36.))
-                .px(px(14.))
-                .bg(p.card)
-                .border_1()
-                .border_color(p.border)
-                .child(label)
-        };
+        let mut card = col()
+            .w_full()
+            .flex_shrink_0()
+            .pt(px(14.))
+            .child(section_label(tr!("settings.account_title"), p));
         let summary = user
             .map(|a| tr!("github.connected", user = a.login))
             .unwrap_or_else(|| tr!("github.note").into());
         let mut header = option_row("GitHub", summary, p);
         if user.is_some() {
             header = header.child(
-                action("github-disconnect", tr!("github.disconnect"))
+                action("github-disconnect", tr!("github.disconnect"), p)
                     .on_click(cx.listener(|s, _, _, cx| s.disconnect_github(cx))),
             );
         } else if login.busy {
-            header = header.child(action("github-cancel", tr!("common.cancel")).on_click(
+            header = header.child(action("github-cancel", tr!("common.cancel"), p).on_click(
                 cx.listener(|s, _, _, cx| {
                     s.prefs.github.finish(String::new());
                     cx.notify();
@@ -166,49 +167,60 @@ impl SettingsWindow {
             ));
         } else {
             header = header.child(
-                action("github-signin", tr!("import.github"))
+                action("github-signin", tr!("import.github"), p)
+                    .primary()
+                    .bg(p.btn)
+                    .text_color(p.btn_text)
                     .on_click(cx.listener(|s, _, _, cx| s.connect_github(cx))),
             );
         }
         card = card.child(header);
         if user.is_none() && !login.busy && github::configured_client().is_none() {
             card = card.child(
-                col().gap(px(6.)).child(field(&login.client, p)).child(
-                    label(tr!("github.client"), 12., 17.)
-                        .text_color(p.secondary)
-                        .whitespace_normal(),
-                ),
+                col()
+                    .gap(px(6.))
+                    .child(small_input(&login.client, tr!("input.github_client")))
+                    .child(
+                        label(tr!("github.client"), 12., 17.)
+                            .text_color(p.secondary)
+                            .whitespace_normal(),
+                    ),
             );
         }
         if let Some(code) = login.code.clone() {
-            card = card.child(
-                row()
-                    .gap(px(10.))
-                    .child(label(code.clone(), 18., 26.).font_weight(FontWeight::MEDIUM))
-                    .child(
-                        action("github-copy", tr!("github.copy")).on_click(cx.listener(
-                            move |_, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
-                            },
-                        )),
-                    )
-                    .child(
-                        action("github-browser", tr!("github.open")).on_click(cx.listener(
-                            |s, _, _, cx| {
+            card =
+                card.child(
+                    row()
+                        .flex_wrap()
+                        .gap(px(10.))
+                        .child(label(code.clone(), 18., 26.).font_weight(FontWeight::MEDIUM))
+                        .child(
+                            action("github-copy", tr!("github.copy"), p).on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                                },
+                            )),
+                        )
+                        .child(action("github-browser", tr!("github.open"), p).on_click(
+                            cx.listener(|s, _, _, cx| {
                                 if let Err(e) = auth::open_browser(github::VERIFY) {
                                     s.prefs.github.message =
                                         tr!("github.error", e = e, url = github::VERIFY);
                                     cx.notify();
                                 }
-                            },
+                            }),
                         )),
-                    ),
-            );
+                );
         }
         card.when(!login.message.is_empty(), |card| {
             card.child(
                 label(login.message.clone(), 13., 18.)
-                    .text_color(p.secondary)
+                    .mt(px(8.))
+                    .text_color(if login.failed() {
+                        controls::error_color(p)
+                    } else {
+                        p.secondary
+                    })
                     .whitespace_normal(),
             )
         })

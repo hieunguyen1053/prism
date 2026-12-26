@@ -19,6 +19,6 @@ For a long chapter, use [folding](/docs/editor/outline#folding-source) to hide s
 
 ## Check prose
 
-**Unreleased** · Turn on **Settings → Editor → Check spelling**. Right-click an underlined word and choose a suggestion. To restore the original word, use Undo.
+**Unreleased** · Turn on **Settings → Editor → Spell Check → Check spelling**. Right-click an underlined word and choose a suggestion. To restore the original word, use Undo.
 
 Prism checks prose using the system spelling service and skips commands, citation keys and mathematics. It leaves Vietnamese text unchecked if the service or dictionary is missing. See [Vietnamese spelling](/docs/reference/languages#check-vietnamese-spelling) for the role of Babel and chapter files.

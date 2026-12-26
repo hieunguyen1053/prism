@@ -272,50 +272,30 @@ impl Workspace {
         if files {
             main = main.child(self.timeline_panel(p, w, cx));
         }
-        let footer_button = |id, symbol: &str, name, open| {
-            button(id)
-                .h(px(40.))
-                .px(px(8.))
-                .rounded(px(11.))
-                .open(open)
-                .when(open, |b| b.bg(p.active).text_color(p.text))
-                .icon(icon(symbol, 16.))
-                .label(name)
-        };
+        let settings = tr!("sidebar.settings");
         main.child(
-            row()
-                .flex_shrink_0()
-                .h(px(65.))
-                .w_full()
-                .px(px(12.))
-                .gap(px(4.))
-                .child(
-                    footer_button(
-                        "settings",
-                        "settings",
-                        tr!("sidebar.settings"),
-                        settings_open,
+            row().flex_shrink_0().h(px(65.)).w_full().px(px(12.)).child(
+                button("settings")
+                    .w_full()
+                    .h(px(40.))
+                    .px(px(12.))
+                    .rounded(px(9.))
+                    .open(settings_open)
+                    .when(settings_open, |b| b.bg(p.active).text_color(p.text))
+                    .accessibility_label(settings)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(px(4.))
+                            .child(icon("settings", 16.))
+                            .child(settings),
                     )
-                    .flex_1()
                     .tooltip(tr!(
                         "sidebar.settings_shortcut",
                         shortcut = crate::runtime::shortcut_label(",")
                     ))
                     .on_click(cx.listener(|s, _, w, cx| s.open_settings(None, w, cx))),
-                )
-                .child(div().w(hairline(w)).h(px(18.)).bg(p.border_heavy))
-                .child(
-                    footer_button(
-                        "project-git",
-                        "git-branch",
-                        "Git",
-                        self.panel == Panel::Version,
-                    )
-                    .flex_none()
-                    .w(px(64.))
-                    .tooltip(format!("{} → {}", tr!("menu.tools"), tr!("tools.version")))
-                    .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(false, w, cx))),
-                ),
+            ),
         )
     }
 }

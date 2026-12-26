@@ -1,31 +1,31 @@
+mod catalog;
+mod controls;
+#[cfg(feature = "visual-tests")]
+mod exercise;
 mod git_account;
+mod integrations;
 mod local;
+mod navigation;
 mod sync;
 mod window;
 use super::*;
 use crate::i18n::Language;
 use crate::storage::Provider;
 use crate::{auth, zotero};
+use catalog::{Destination, Field, Group, Page, Service};
+use controls::{action, option_row, section_label, small_input};
 use dialog::menu_item;
 use gpui_component::{
-    IndexPath, Selectable as _, Sizable as _,
-    button::{ButtonRounded, ButtonVariants as _},
+    IndexPath, Sizable as _,
+    button::ButtonVariants as _,
     select::{SearchableVec, Select, SelectEvent, SelectState},
     switch::Switch,
 };
+use navigation::Navigation;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "visual-tests")]
 pub(crate) use window::settings_scene;
 pub(crate) use window::{SettingsWindow, current, is_open_for, open_from_picker, open_github};
-fn tabs() -> [(&'static str, &'static str); 4] {
-    [
-        (tr!("settings.editor"), "pencil"),
-        (tr!("settings.pdf"), "file-spreadsheet"),
-        (tr!("settings.files"), "folder"),
-        (tr!("settings.integrations"), "settings"),
-    ]
-}
-
 pub(crate) struct SettingsUpdate {
     source: EntityId,
     pub(crate) values: Settings,
@@ -51,7 +51,6 @@ impl gpui_component::select::SelectItem for ThemeChoice {
 }
 
 pub(super) struct Preferences {
-    pub tab: usize,
     pub theme_select: Entity<SelectState<SearchableVec<ThemeChoice>>>,
     language_select: Entity<SelectState<SearchableVec<Language>>>,
     language_focus: FocusHandle,
@@ -64,7 +63,9 @@ pub(super) struct Preferences {
     pub api_key: Entity<InputState>,
     pub zotero_key: Entity<InputState>,
     github: git_account::Login,
-    integrations_scroll: ScrollHandle,
+    save_error: Option<String>,
+    status_for: Option<Service>,
+    failed: bool,
     pub status: String,
     pub catalog: Option<(String, Vec<String>)>,
     pub busy: bool,
@@ -74,6 +75,17 @@ pub(super) struct Preferences {
     collections: Vec<zotero::Collection>,
 }
 impl Preferences {
+    fn begin_status(&mut self, service: Service) {
+        self.status_for = Some(service);
+        self.failed = false;
+        self.status.clear();
+    }
+
+    fn fail(&mut self, message: impl Into<String>) {
+        self.failed = true;
+        self.status = message.into();
+    }
+
     pub fn new(settings: &Settings, w: &mut Window, cx: &mut Context<SettingsWindow>) -> Self {
         let themes = vec!["Light".to_owned(), "Dark".to_owned(), "System".to_owned()];
         let selected_theme = themes.iter().position(|theme| theme == &settings.theme);
@@ -180,13 +192,14 @@ impl Preferences {
             font,
             patterns,
             history: local::Fields::new(&settings.local_history, w, cx),
-            tab: 0,
             base,
             model,
             api_key,
             zotero_key,
             github: git_account::Login::new(w, cx),
-            integrations_scroll: ScrollHandle::new(),
+            save_error: None,
+            status_for: None,
+            failed: false,
             catalog: None,
             status: String::new(),
             busy: false,
@@ -197,27 +210,6 @@ impl Preferences {
         }
     }
 }
-fn heading(name: impl Into<SharedString>, desc: impl Into<SharedString>, p: Palette) -> Div {
-    col()
-        .gap(px(4.))
-        .flex_1()
-        .child(title(name))
-        .child(label(desc, 14., 20.).w_full().text_color(p.muted))
-}
-fn option_row(name: impl Into<SharedString>, desc: impl Into<SharedString>, p: Palette) -> Div {
-    row()
-        .gap(px(12.))
-        .items_start()
-        .w_full()
-        .flex_shrink_0()
-        .child(heading(name, desc, p))
-}
-fn section_label(name: &'static str, p: Palette) -> Div {
-    label(name, 12., 16.)
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.secondary)
-        .mb(px(2.))
-}
 fn menu_choice(
     key: &'static str,
     text: impl Into<SharedString>,
@@ -227,7 +219,9 @@ fn menu_choice(
     button(key)
         .outline()
         .small()
-        .w(px(176.))
+        .rounded(px(5.))
+        .w(px(192.))
+        .h(px(30.))
         .border_color(p.border)
         .child(
             row()
@@ -245,9 +239,9 @@ impl Drop for Preferences {
 }
 impl SettingsWindow {
     fn save_settings(&mut self, cx: &mut Context<Self>) {
-        if let Err(error) = SettingsUpdate::publish(&self.store, &self.settings, cx) {
-            self.prefs.status = tr!("settings.save_error", error = format!("{error:#}"));
-        }
+        self.prefs.save_error = SettingsUpdate::publish(&self.store, &self.settings, cx)
+            .err()
+            .map(|error| tr!("settings.save_error", error = format!("{error:#}")));
     }
 
     fn sync_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -264,6 +258,8 @@ impl SettingsWindow {
             self.prefs.busy = false;
             self.prefs.cancel = Default::default();
             self.prefs.status.clear();
+            self.prefs.status_for = None;
+            self.prefs.failed = false;
             self.menu = None;
         }
         if self.settings.chatgpt_seen || self.settings.chatgpt_account.is_none() {
@@ -309,235 +305,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    fn toggle(
-        &self,
-        id: &'static str,
-        name: &'static str,
-        desc: impl Into<SharedString>,
-        key: fn(&mut Settings) -> &mut bool,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let checked = *key(&mut self.settings.clone());
-        option_row(name, desc, p).child(
-            Switch::new(id)
-                .checked(checked)
-                .accessibility_label(name)
-                .on_change(cx.listener(move |s, checked, _, cx| {
-                    let value = key(&mut s.settings);
-                    *value = *checked;
-                    s.save_settings(cx);
-                    cx.notify()
-                })),
-        )
-    }
-    fn editor_settings(&self, p: Palette, width: f32, cx: &mut Context<Self>) -> Div {
-        col()
-            .gap(px(20.))
-            .w(px(width))
-            .child(
-                col()
-                    .w(px(width))
-                    .gap(px(14.))
-                    .child(section_label(tr!("settings.appearance"), p))
-                    .child(
-                        option_row(tr!("settings.theme"), tr!("settings.theme_note"), p)
-                            .w(px(width))
-                            .child(
-                                div().w(px(176.)).h(px(36.)).flex_shrink_0().child(
-                                    Select::new(&self.prefs.theme_select)
-                                        .accessibility_label(tr!("settings.theme")),
-                                ),
-                            ),
-                    )
-                    .child(
-                        option_row(
-                            tr!("settings.ui_language"),
-                            tr!("settings.language_note"),
-                            p,
-                        )
-                        .w(px(width))
-                        .child(
-                            div().w(px(176.)).h(px(36.)).flex_shrink_0().child(
-                                Select::new(&self.prefs.language_select)
-                                    .accessibility_label(tr!("settings.ui_language"))
-                                    .search_placeholder(tr!("settings.find_language")),
-                            ),
-                        ),
-                    )
-                    .child(
-                        option_row(tr!("settings.font"), tr!("settings.font_note"), p)
-                            .w(px(width))
-                            .child(
-                                row()
-                                    .w(px(96.))
-                                    .h(px(36.))
-                                    .rounded_full()
-                                    .bg(p.hover)
-                                    .px(px(13.))
-                                    .child(
-                                        Input::new(&self.prefs.font)
-                                            .appearance(false)
-                                            .bordered(false)
-                                            .text_size(px(14.))
-                                            .p_0(),
-                                    ),
-                            ),
-                    ),
-            )
-            .child(
-                col()
-                    .w(px(width))
-                    .gap(px(14.))
-                    .child(section_label(tr!("settings.editing"), p))
-                    .child({
-                        use crate::storage::Keymap;
-                        let mut choices = row().gap(px(3.)).p(px(3.)).bg(p.hover).rounded_full();
-                        for (name, map) in [
-                            (tr!("chat.default"), Keymap::Default),
-                            ("Vim", Keymap::Vim),
-                            ("Emacs", Keymap::Emacs),
-                        ] {
-                            choices = choices.child(
-                                button(("keymap", map as usize))
-                                    .label(name)
-                                    .small()
-                                    .when(self.settings.keymap == map, |b| b.bg(p.card))
-                                    .on_click(cx.listener(move |s, _, _, cx| {
-                                        s.settings.keymap = map;
-                                        s.save_settings(cx);
-                                        cx.notify();
-                                    })),
-                            );
-                        }
-                        option_row(tr!("settings.keys"), tr!("settings.keys_note"), p)
-                            .child(choices)
-                    })
-                    .child(self.toggle(
-                        "autofmt",
-                        tr!("settings.format"),
-                        tr!("settings.format_note"),
-                        |s| &mut s.auto_format,
-                        p,
-                        cx,
-                    ))
-                    .child(self.toggle(
-                        "autocompile",
-                        tr!("settings.compile"),
-                        tr!("settings.compile_note"),
-                        |s| &mut s.realtime,
-                        p,
-                        cx,
-                    ))
-                    .child(self.toggle(
-                        "hover",
-                        tr!("settings.equations"),
-                        tr!("settings.equations_note"),
-                        |s| &mut s.hover,
-                        p,
-                        cx,
-                    ))
-                    .child(self.toggle(
-                        "spelling",
-                        tr!("settings.spelling"),
-                        tr!("settings.spelling_note"),
-                        |s| &mut s.spelling,
-                        p,
-                        cx,
-                    ))
-                    .child(self.toggle(
-                        "wrap",
-                        tr!("settings.nowrap"),
-                        tr!("settings.nowrap_note"),
-                        |s| &mut s.nowrap,
-                        p,
-                        cx,
-                    )),
-            )
-            .child(self.local_history_settings(p, cx))
-    }
-    fn file_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        col()
-            .w_full()
-            .gap(px(24.))
-            .flex_shrink_0()
-            .child(self.toggle(
-                "filter",
-                tr!("settings.hide"),
-                tr!("settings.hide_note"),
-                |s| &mut s.hide_files,
-                p,
-                cx,
-            ))
-            .child(
-                col()
-                    .w_full()
-                    .gap(px(4.))
-                    .child(title(tr!("settings.patterns")))
-                    .child(label(tr!("settings.patterns_note"), 14., 20.).text_color(p.muted))
-                    .child(
-                        col()
-                            .w_full()
-                            .h(px(846.))
-                            .rounded(px(12.))
-                            .mt(px(2.))
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(if p.dark { p.code } else { rgb(0xececea).into() })
-                            .child(
-                                Textarea::new(&self.prefs.patterns)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .font_family(MONO)
-                                    .text_size(px(14.))
-                                    .line_height(px(21.))
-                                    .h(px(846.)),
-                            ),
-                    )
-                    .child(
-                        button("reset-patterns")
-                            .h(px(32.))
-                            .w(px(132.))
-                            .border_1()
-                            .border_color(p.border)
-                            .child(tr!("settings.reset"))
-                            .on_click(cx.listener(|s, _, w, cx| {
-                                s.settings.patterns = Settings::default().patterns;
-                                s.save_settings(cx);
-                                s.prefs.patterns.update(cx, |f, cx| {
-                                    f.set_value(s.settings.patterns.clone(), w, cx)
-                                });
-                                cx.notify()
-                            })),
-                    ),
-            )
-    }
-    fn pdf_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        col()
-            .gap(px(24.))
-            .w_full()
-            .child(self.toggle(
-                "invert",
-                tr!("settings.dark_pdf"),
-                tr!("settings.dark_pdf_note"),
-                |s| &mut s.invert_pdf,
-                p,
-                cx,
-            ))
-            .child(self.toggle(
-                "pdf-zoom",
-                tr!("settings.zoom"),
-                tr!(
-                    "settings.zoom_note",
-                    plus = crate::runtime::shortcut_label(","),
-                    minus = crate::runtime::shortcut_label("−"),
-                    reset = crate::runtime::shortcut_label("0")
-                ),
-                |s| &mut s.pdf_zoom_shortcuts,
-                p,
-                cx,
-            ))
-    }
     pub(super) fn finish_welcome(&mut self, cx: &mut Context<Self>) {
         self.prefs.confirm_login = false;
         self.settings.chatgpt_seen = true;
@@ -551,7 +318,7 @@ impl SettingsWindow {
                 .w(px(432.))
                 .p(px(24.))
                 .gap(px(14.))
-                .rounded(px(22.))
+                .rounded(px(10.))
                 .bg(p.card)
                 .shadow(panel_shadows().to_vec())
                 .child(label(tr!("settings.welcome"), 20., 28.).font_weight(FontWeight::SEMIBOLD))
@@ -563,16 +330,18 @@ impl SettingsWindow {
                         .justify_end()
                         .child(
                             button("welcome-usage")
+                                .rounded(px(5.))
                                 .px(px(6.))
-                                .h(px(36.))
+                                .h(px(32.))
                                 .text_color(rgb(BLUE))
                                 .child(tr!("chat.usage"))
                                 .on_click(|_, _, cx| cx.open_url(auth::USAGE)),
                         )
                         .child(
                             button("welcome-done")
-                                .px(px(20.))
-                                .h(px(36.))
+                                .rounded(px(5.))
+                                .px(px(16.))
+                                .h(px(32.))
                                 .bg(p.btn)
                                 .text_color(p.btn_text)
                                 .child(tr!("settings.continue"))
@@ -583,7 +352,7 @@ impl SettingsWindow {
     }
     fn plan_error(&mut self, e: &anyhow::Error, cx: &mut Context<Self>) {
         if self.settings.plan_failure(e) {
-            self.prefs.status = format!("{e:#}");
+            self.prefs.fail(format!("{e:#}"));
             self.prefs.confirm_login = false;
             self.save_settings(cx);
         }
@@ -598,77 +367,6 @@ impl SettingsWindow {
             );
         }
     }
-    pub(super) fn render_settings(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let selected = self.prefs.tab;
-        let sidebar_width = if f32::from(w.viewport_size().width) > 970. {
-            212.
-        } else {
-            186.
-        };
-        let content_width = (f32::from(w.viewport_size().width) - sidebar_width - 48.)
-            .min(720.)
-            .max(0.);
-        let mut side = col()
-            .w(px(sidebar_width))
-            .flex_shrink_0()
-            .gap(px(2.))
-            .p(px(8.))
-            .bg(p.side)
-            .border_r_1()
-            .border_color(p.border);
-        for (i, (text, sym)) in tabs().iter().copied().enumerate() {
-            side = side.child(
-                button(("settings-tab", i))
-                    .ghost()
-                    .small()
-                    .w_full()
-                    .h(px(36.))
-                    .px(px(10.))
-                    .rounded(ButtonRounded::Medium)
-                    .selected(selected == i)
-                    .child(row().w_full().gap(px(8.)).child(icon(sym, 16.)).child(text))
-                    .on_click(cx.listener(move |v, _, _, cx| v.select_tab(i, cx))),
-            );
-        }
-        let body = match selected {
-            0 => self.editor_settings(p, content_width, cx),
-            1 => self.pdf_settings(p, cx),
-            2 => self.file_settings(p, cx),
-            _ => self.integrations(p, cx),
-        };
-        let content = col()
-            .id(("settings-content", selected))
-            .when(selected == 0, |c| {
-                c.track_scroll(&self.prefs.history.scroll)
-            })
-            .when(selected == 3, |c| {
-                c.track_scroll(&self.prefs.integrations_scroll)
-            })
-            .flex_1()
-            .w_full()
-            .items_stretch()
-            .p(px(24.))
-            .overflow_y_scroll()
-            .child(
-                col()
-                    .w(px(content_width))
-                    .flex_shrink_0()
-                    .child(
-                        label(tabs()[selected].0, 18., 28.)
-                            .font_weight(FontWeight::MEDIUM)
-                            .mb(px(if selected == 3 { 0. } else { 24. })),
-                    )
-                    .child(body),
-            );
-        row()
-            .size_full()
-            .items_stretch()
-            .overflow_hidden()
-            .bg(p.app)
-            .child(side)
-            .child(content)
-    }
-
     pub(super) fn api_choices(&self, cx: &App) -> &[String] {
         let Ok(base) = crate::net::canonical_base(&value(&self.prefs.base, cx)) else {
             return &[];
@@ -755,13 +453,21 @@ impl SettingsWindow {
     }
     fn connection(&mut self, op: Network, w: &mut Window, cx: &mut Context<Self>) {
         let signing_out = matches!(op, Network::Logout(_));
+        if !signing_out && self.prefs.busy {
+            return;
+        }
+        self.prefs.begin_status(match &op {
+            Network::Models(_, _, None) => Service::Api,
+            Network::Zotero(_) | Network::Collections(_) | Network::Bib(..) => Service::Zotero,
+            _ => Service::ChatGpt,
+        });
         let plan_refresh = matches!(&op, Network::Models(_, _, Some(_)));
         if let Network::Models(base, key, None) = &op
             && key.trim().is_empty()
             && let Ok(base) = crate::net::canonical_base(base)
             && let Err(e) = auth::check_api_session(&self.settings, &base)
         {
-            self.prefs.status = e.to_string();
+            self.prefs.fail(e.to_string());
             cx.notify();
             return;
         }
@@ -771,8 +477,6 @@ impl SettingsWindow {
             self.settings.disconnect_plan();
             self.save_settings(cx);
             self.menu = None;
-        } else if self.prefs.busy {
-            return;
         }
         self.prefs.busy = true;
         self.prefs.zotero_request = matches!(
@@ -791,7 +495,7 @@ impl SettingsWindow {
             Ok(id) => id,
             Err(e) => {
                 self.prefs.busy = false;
-                self.prefs.status = format!("{e:#}");
+                self.prefs.fail(format!("{e:#}"));
                 cx.notify();
                 return;
             }
@@ -813,8 +517,9 @@ impl SettingsWindow {
                 }
                 match result {
                     Ok(done) => match v.applied(done, w, cx) {
-                        Ok(msg) => v.prefs.status = msg,
-                        Err(e) => v.prefs.status = format!("{e:#}"),
+                        Ok(msg) if !v.prefs.failed => v.prefs.status = msg,
+                        Ok(_) => {}
+                        Err(e) => v.prefs.fail(format!("{e:#}")),
                     },
                     Err(e)
                         if plan_refresh
@@ -822,10 +527,10 @@ impl SettingsWindow {
                     {
                         v.plan_error(&e, cx)
                     }
-                    Err(e) if signing_out => {
-                        v.prefs.status = tr!("settings.sign_out_error", error = format!("{e:#}"))
-                    }
-                    Err(e) => v.prefs.status = format!("{e:#}"),
+                    Err(e) if signing_out => v
+                        .prefs
+                        .fail(tr!("settings.sign_out_error", error = format!("{e:#}"))),
+                    Err(e) => v.prefs.fail(format!("{e:#}")),
                 }
                 v.save_settings(cx);
                 cx.notify();
@@ -839,14 +544,15 @@ impl SettingsWindow {
             self.prefs.cancel = Default::default();
             self.prefs.busy = false;
         }
+        self.prefs.begin_status(Service::Zotero);
         let result = zotero::disconnect(&mut self.settings);
         self.prefs.collections.clear();
         set_input(&self.prefs.zotero_key, "", w, cx);
         self.save_settings(cx);
-        self.prefs.status = match result {
-            Ok(()) => tr!("settings.disconnected").into(),
-            Err(e) => tr!("settings.disconnect_error", e = e),
-        };
+        match result {
+            Ok(()) => self.prefs.status = tr!("settings.disconnected").into(),
+            Err(e) => self.prefs.fail(tr!("settings.disconnect_error", e = e)),
+        }
         cx.notify();
     }
     fn applied(&mut self, op: Outcome, w: &mut Window, cx: &mut Context<Self>) -> Result<String> {
@@ -937,20 +643,19 @@ impl SettingsWindow {
         let key = value(&self.prefs.api_key, cx);
         let base = value(&self.prefs.base, cx);
         if self.prefs.busy {
-            self.prefs.status = tr!("settings.busy").into();
-            cx.notify();
             return;
         }
+        self.prefs.begin_status(Service::Api);
         if key.trim().is_empty()
             && let Ok(base) = crate::net::canonical_base(&base)
             && let Err(e) = auth::check_api_session(&self.settings, &base)
         {
-            self.prefs.status = e.to_string();
+            self.prefs.fail(e.to_string());
             cx.notify();
             return;
         }
         if model.is_empty() {
-            self.prefs.status = tr!("settings.enter_model").into();
+            self.prefs.fail(tr!("settings.enter_model"));
             cx.notify();
             return;
         }
@@ -976,434 +681,9 @@ impl SettingsWindow {
                     tr!("settings.saved").into()
                 };
             }
-            Err(e) => self.prefs.status = format!("{e:#}"),
+            Err(e) => self.prefs.fail(format!("{e:#}")),
         }
         cx.notify();
-    }
-    pub(super) fn integrations(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let api = self.settings.provider == Provider::Compatible;
-        let busy = self.prefs.busy;
-        let top = label(tr!("settings.intro"), 14., 20.).text_color(p.muted);
-        let card = || {
-            col()
-                .w_full()
-                .rounded(px(16.))
-                .p(px(16.))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.card.opacity(0.30))
-                .gap(px(16.))
-                .flex_shrink_0()
-        };
-        let regular = |key: &'static str, name: &'static str| {
-            button(key)
-                .px(px(14.))
-                .h(px(36.))
-                .bg(p.card)
-                .border_1()
-                .border_color(p.border)
-                .child(name)
-        };
-        let primary = |key: &'static str, name: &'static str| {
-            button(key)
-                .px(px(16.))
-                .h(px(36.))
-                .bg(p.btn)
-                .text_color(p.btn_text)
-                .child(name)
-        };
-        let z = self.settings.zotero_user.clone();
-        let mut zot = card().child(
-            row()
-                .gap(px(12.))
-                .child(
-                    col().flex_1().child(title("Zotero")).child(
-                        label(
-                            z.as_ref()
-                                .map(|(_, n)| tr!("settings.user", n = n))
-                                .unwrap_or(tr!("settings.disconnected_status").into()),
-                            14.,
-                            20.,
-                        )
-                        .text_color(p.muted),
-                    ),
-                )
-                .child(div().size(px(8.)).rounded_full().bg(if z.is_some() {
-                    rgb(0x10b981).into()
-                } else {
-                    p.muted.opacity(0.3)
-                })),
-        );
-        if let Some((id, _)) = z {
-            let user = id.clone();
-            zot = zot.child(
-                row()
-                    .gap(px(8.))
-                    .child(
-                        regular("zotero-collections", tr!("settings.collections")).on_click(
-                            cx.listener(move |v, _, w, cx| {
-                                v.connection(Network::Collections(user.clone()), w, cx)
-                            }),
-                        ),
-                    )
-                    .child(spacer())
-                    .child(
-                        regular("zotero-off", tr!("github.disconnect"))
-                            .on_click(cx.listener(|v, _, w, cx| v.disconnect_zotero(w, cx))),
-                    ),
-            );
-            let target = self.project.as_ref().filter(|p| p.view.upgrade().is_some());
-            if !self.prefs.collections.is_empty() {
-                let label_text = target
-                    .map(|p| tr!("settings.sync", path = p.root.display()))
-                    .unwrap_or_else(|| tr!("settings.open_sync").into());
-                zot = zot.child(label(label_text, 12., 16.).text_color(p.muted).truncate());
-            }
-            if let Some(target) = target {
-                for (i, c) in self.prefs.collections.iter().enumerate() {
-                    let c = c.clone();
-                    let user = id.clone();
-                    let synced = self
-                        .store
-                        .get::<Option<zotero::Synced>>(&format!(
-                            "collection:{}:{id}:{}",
-                            target.root.display(),
-                            c.key
-                        ))
-                        .is_some();
-                    zot = zot.child(
-                        row()
-                            .gap(px(12.))
-                            .child(title(c.name.clone()).flex_1())
-                            .child(label(c.count.to_string(), 12., 16.).text_color(p.muted))
-                            .child(
-                                button(("bib", i))
-                                    .px(px(12.))
-                                    .h(px(28.))
-                                    .bg(p.btn)
-                                    .text_color(p.btn_text)
-                                    .child(if synced {
-                                        tr!("git.sync")
-                                    } else {
-                                        tr!("settings.import")
-                                    })
-                                    .on_click(cx.listener(move |v, _, w, cx| {
-                                        v.connection(Network::Bib(user.clone(), c.clone()), w, cx)
-                                    })),
-                            ),
-                    );
-                }
-            }
-        } else {
-            zot =
-                zot.child(
-                    row()
-                        .gap(px(8.))
-                        .child(regular("zotero-auth", tr!("settings.oauth")).on_click(
-                            cx.listener(|s, _, w, cx| s.connection(Network::Zotero(None), w, cx)),
-                        ))
-                        .child(spacer().child(field(&self.prefs.zotero_key, p)))
-                        .child(primary("zotero-key", tr!("settings.validate")).on_click(
-                            cx.listener(|s, _, w, cx| {
-                                s.connection(
-                                    Network::Zotero(Some(value(&s.prefs.zotero_key, cx))),
-                                    w,
-                                    cx,
-                                )
-                            }),
-                        )),
-                );
-        }
-
-        let selected = self
-            .settings
-            .chatgpt_account
-            .clone()
-            .filter(|id| auth::is_registration(id));
-        let mut plan = card().child(
-            row()
-                .gap(px(12.))
-                .flex_wrap()
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w(px(160.))
-                        .child(title("ChatGPT"))
-                        .child(
-                            label(
-                                selected
-                                    .as_ref()
-                                    .and_then(|_| self.settings.registration_label())
-                                    .map(|s| {
-                                        if self.settings.chatgpt_session_only {
-                                            tr!("settings.session_account", s = s)
-                                        } else {
-                                            tr!("settings.account", s = s)
-                                        }
-                                    })
-                                    .unwrap_or_else(|| tr!("settings.plan_note").into()),
-                                13.,
-                                18.,
-                            )
-                            .text_color(p.muted),
-                        ),
-                )
-                .when(selected.is_none(), |s| {
-                    s.child(
-                        primary("login", tr!("settings.sign_in")).on_click(cx.listener(
-                            |v, e: &ClickEvent, w, cx| match v.settings.registrations.as_slice() {
-                                [] => v.connection(Network::Login(None), w, cx),
-                                [(id, _)] => v.connection(Network::Login(Some(id.clone())), w, cx),
-                                _ => v.menu("accounts", e.position(), cx),
-                            },
-                        )),
-                    )
-                })
-                .when_some(self.settings.chatgpt_account.clone(), |s, account| {
-                    s.child(
-                        regular("logout", tr!("settings.sign_out")).on_click(cx.listener(
-                            move |v, _, w, cx| {
-                                v.connection(Network::Logout(account.clone()), w, cx)
-                            },
-                        )),
-                    )
-                }),
-        );
-        if !self.settings.registrations.is_empty() {
-            plan = plan.child(
-                row()
-                    .gap(px(12.))
-                    .flex_wrap()
-                    .child(menu_choice(
-                        "accounts",
-                        self.settings
-                            .registration_label()
-                            .unwrap_or(tr!("settings.account_select"))
-                            .to_string(),
-                        p,
-                        cx,
-                    ))
-                    .child(
-                        regular("more-accounts", tr!("settings.account_add")).on_click(
-                            cx.listener(|v, _, w, cx| v.connection(Network::Login(None), w, cx)),
-                        ),
-                    ),
-            );
-        }
-        if let Some(id) = selected
-            && self.settings.plan_disabled
-        {
-            plan = plan.child(
-                row()
-                    .gap(px(8.))
-                    .child(
-                        label(tr!("settings.disabled"), 13., 18.)
-                            .flex_1()
-                            .text_color(p.muted),
-                    )
-                    .child(
-                        regular("enable-plan", tr!("settings.enable_plan")).on_click(cx.listener(
-                            move |s, _, w, cx| {
-                                s.connection(Network::Login(Some(id.clone())), w, cx)
-                            },
-                        )),
-                    ),
-            );
-        } else if let Some(id) = self
-            .settings
-            .chatgpt_account
-            .clone()
-            .filter(|id| auth::is_registration(id))
-        {
-            let name = self
-                .settings
-                .plan_models
-                .iter()
-                .find(|(id, _)| id == &self.settings.chatgpt_model)
-                .map(|m| m.1.clone())
-                .unwrap_or(tr!("chat.select").into());
-            plan = plan.child(
-                row()
-                    .gap(px(10.))
-                    .flex_wrap()
-                    .child(menu_choice("plan-models", name, p, cx))
-                    .child(
-                        icon_btn("refresh-plan", "refresh-cw", p)
-                            .tooltip(tr!("settings.refresh"))
-                            .on_click(cx.listener(move |v, _, w, cx| {
-                                v.connection(
-                                    Network::Models(
-                                        auth::OPENAI.into(),
-                                        String::new(),
-                                        Some(id.clone()),
-                                    ),
-                                    w,
-                                    cx,
-                                )
-                            })),
-                    )
-                    .child(spacer())
-                    .child(
-                        button("manage")
-                            .text_color(rgb(BLUE))
-                            .text_size(px(12.))
-                            .child(tr!("chat.usage"))
-                            .on_click(|_, _, cx| cx.open_url(auth::USAGE)),
-                    )
-                    .child(
-                        regular(
-                            "use-plan",
-                            if api {
-                                tr!("settings.plan")
-                            } else {
-                                tr!("chat.plan")
-                            },
-                        )
-                        .on_click(cx.listener(|v, _, w, cx| {
-                            v.settings.provider = Provider::ChatGPT;
-                            v.save_settings(cx);
-                            v.refresh_plan(w, cx);
-                            cx.notify()
-                        })),
-                    ),
-            );
-        }
-        let endpoint = card()
-            .child(
-                row()
-                    .gap(px(8.))
-                    .child(
-                        col()
-                            .flex_1()
-                            .child(title(tr!("settings.compatible")))
-                            .child(
-                                label(
-                                    if api {
-                                        tr!("settings.api_status")
-                                    } else {
-                                        tr!("settings.api_note")
-                                    },
-                                    13.,
-                                    18.,
-                                )
-                                .text_color(p.muted),
-                            ),
-                    )
-                    .child(menu_choice(
-                        "api",
-                        if self.settings.use_responses {
-                            "Responses"
-                        } else {
-                            "Chat Completions"
-                        },
-                        p,
-                        cx,
-                    )),
-            )
-            .child(
-                row()
-                    .gap(px(12.))
-                    .child(label(tr!("settings.base"), 13., 18.).w(px(74.)))
-                    .child(spacer().child(field(&self.prefs.base, p))),
-            )
-            .child(
-                row()
-                    .gap(px(12.))
-                    .child(label(tr!("input.api_key"), 13., 18.).w(px(74.)))
-                    .child(spacer().child(field(&self.prefs.api_key, p)))
-                    .child(
-                        regular("reset-key", tr!("settings.forget")).on_click(cx.listener(
-                            |v, _, w, cx| {
-                                match auth::forget_api(&v.settings.base_url) {
-                                    Ok(()) => {
-                                        v.settings.api_session_only = false;
-                                        v.save_settings(cx);
-                                        v.prefs.status = tr!("settings.removed").into();
-                                        set_input(&v.prefs.api_key, "", w, cx);
-                                    }
-                                    Err(e) => v.prefs.status = format!("{e:#}"),
-                                }
-                                cx.notify()
-                            },
-                        )),
-                    ),
-            )
-            .child(
-                row()
-                    .gap(px(12.))
-                    .child(label(tr!("chat.model"), 13., 18.).w(px(74.)))
-                    .child(spacer().child(field(&self.prefs.model, p)))
-                    .when(!self.api_choices(cx).is_empty(), |s| {
-                        s.child(
-                            icon_btn("model-choices", "chevron-down", p).on_click(cx.listener(
-                                |s, e: &ClickEvent, _, cx| s.menu("models", e.position(), cx),
-                            )),
-                        )
-                    })
-                    .child(
-                        regular("fetch", tr!("settings.fetch")).on_click(cx.listener(
-                            |v, _, w, cx| {
-                                v.connection(
-                                    Network::Models(
-                                        value(&v.prefs.base, cx),
-                                        value(&v.prefs.api_key, cx),
-                                        None,
-                                    ),
-                                    w,
-                                    cx,
-                                )
-                            },
-                        )),
-                    ),
-            )
-            .child(
-                row()
-                    .gap(px(12.))
-                    .child(
-                        label(
-                            if self.settings.api_session_only {
-                                tr!("settings.key_memory")
-                            } else {
-                                tr!("settings.key_note")
-                            },
-                            12.,
-                            16.,
-                        )
-                        .flex_1()
-                        .text_color(p.muted),
-                    )
-                    .child(
-                        primary("use-api", tr!("settings.use_api"))
-                            .on_click(cx.listener(|v, _, w, cx| v.save_connection(w, cx))),
-                    ),
-            );
-        col()
-            .w_full()
-            .gap(px(24.))
-            .flex_shrink_0()
-            .child(top)
-            .child(zot)
-            .when(!self.prefs.status.is_empty(), |s| {
-                s.child(
-                    row()
-                        .child(
-                            label(self.prefs.status.clone(), 13., 18.)
-                                .flex_1()
-                                .text_color(p.nav),
-                        )
-                        .when(busy, |s| {
-                            s.child(regular("cancel-network", tr!("common.cancel")).on_click(
-                                cx.listener(|v, _, _, cx| {
-                                    v.prefs.cancel.store(true, Ordering::Relaxed);
-                                    cx.notify()
-                                }),
-                            ))
-                        }),
-                )
-            })
-            .child(plan)
-            .child(endpoint)
-            .child(self.github_card(card(), p, cx))
     }
 }
 enum Network {

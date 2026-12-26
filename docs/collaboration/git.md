@@ -7,7 +7,7 @@ status: unreleased
 
 ## Open a repository
 
-Click **Git** in the sidebar to open **Tools → Version**. Both entry points share the same view. Open the root folder of an existing checkout or choose **Initialize Git** to create a local repository on `main`. Opening, saving, compiling and reviewing assistant edits leave Git history alone. Prism uses your project's Git repository and ignores older private history folders.
+Open **Tools → Version** or choose [Settings → Integrations → Advanced Git](/docs/reference/find-settings#manage-integrations). Open the root folder of an existing checkout or choose **Initialize Git** to create a local repository on `main`. Opening, saving, compiling and reviewing assistant edits leave Git history alone. Prism uses your project's Git repository and ignores older private history folders.
 
 ![The Version panel listing changes on the main branch](/version.webp)
 

@@ -1,0 +1,257 @@
+//! Hit the rendered controls without hard-coding their screen coordinates.
+use super::*;
+use crate::exercise::Driver;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
+pub(super) type Targets = Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>;
+
+impl SettingsWindow {
+    pub(super) fn track_control(&self, id: &'static str, item: Div) -> Div {
+        let targets = self.targets.clone();
+        item.on_children_prepainted(move |bounds, _, _| {
+            if let Some(last) = bounds.last() {
+                targets.borrow_mut().insert(id, *last);
+            }
+        })
+    }
+
+    pub(crate) fn has_control(&self, name: &str) -> bool {
+        self.targets.borrow().contains_key(name)
+    }
+
+    pub(crate) fn on_settings_page(&self, id: &str) -> bool {
+        self.nav.detail.map_or_else(
+            || crate::i18n::text_in("en", self.nav.page.key()),
+            |service| service.name("en"),
+        ) == id
+    }
+}
+
+impl Driver<'_, SettingsWindow> {
+    pub(crate) async fn setting(&mut self, name: &str) -> Result<()> {
+        let target = self
+            .read(|s, _| s.targets.borrow().get(name).copied())?
+            .with_context(|| format!("Missing Settings control {name}"))?;
+        let point = target.center();
+        ensure!(
+            self.cx
+                .update(|w, _| w.viewport_size().height > point.y && point.y > px(0.))?,
+            "Settings control {name} outside the viewport: {target:?}"
+        );
+        self.click(point.x.into(), point.y.into()).await
+    }
+
+    async fn check_integrations(&mut self) -> Result<()> {
+        self.shot("integrations")?;
+        // Show the connected states without writing accounts or accessing a keychain.
+        let github = serde_json::from_str(r#"{"id":53,"login":"researcher"}"#)?;
+        let original = self.change(|s, _, cx| {
+            let original = s.settings.clone();
+            s.settings
+                .remember_registration("a".repeat(64), "Research team".into());
+            s.settings.provider = Provider::ChatGPT;
+            s.settings.zotero_user = Some(("7".into(), "Research library".into()));
+            s.settings.github_user = Some(github);
+            cx.notify();
+            original
+        })?;
+        self.frame().await?;
+        self.shot("integrations-connected")?;
+        self.change(|s, _, cx| {
+            s.settings = original;
+            cx.notify();
+        })?;
+        self.frame().await?;
+        for (account, shot) in [
+            ("ChatGPT", "settings-chatgpt"),
+            ("OpenAI compatible", "settings-api"),
+            ("Zotero", "settings-zotero"),
+            ("GitHub", "settings-github"),
+        ] {
+            self.setting(account).await?;
+            ensure!(
+                self.read(|s, _| s.on_settings_page(account))?,
+                "Open {account} detail"
+            );
+            self.shot(shot)?;
+            if account == "OpenAI compatible" {
+                self.change(|s, w, cx| {
+                    set_input(&s.prefs.model, "unsaved-test-model", w, cx);
+                    set_input(&s.prefs.api_key, "private-draft", w, cx);
+                })?;
+            }
+            self.key("escape").await?;
+            ensure!(self.read(|s, _| s.on_settings_page("Integrations"))?);
+        }
+        self.key("cmd-f").await?;
+        self.type_text("private-draft").await?;
+        ensure!(
+            self.read(|s, cx| value(&s.search, cx) == "private-draft"
+                && !s.has_control("OpenAI compatible"))?,
+            "Search must not index input values"
+        );
+        self.shot("settings-no-results")?;
+        self.key("cmd-f").await?;
+        self.type_text("api key").await?;
+        self.shot("settings-search")?;
+        self.setting("OpenAI compatible").await?;
+        ensure!(
+            self.read(|s, cx| s.on_settings_page("OpenAI compatible")
+                && value(&s.prefs.model, cx) == "unsaved-test-model"
+                && value(&s.prefs.api_key, cx) == "private-draft"
+                && s.search.read(cx).value().is_empty())?,
+            "Retain unsaved configuration between pages"
+        );
+        self.setting("base").await?;
+        self.key("cmd-f").await?;
+        self.type_text("theme").await?;
+        ensure!(
+            self.read(|s, _| s.has_control("Interface theme"))?,
+            "Find from a focused input"
+        );
+        self.key("escape").await?;
+        ensure!(self.read(|s, _| s.on_settings_page("OpenAI compatible"))?);
+        self.change(|s, w, cx| set_input(&s.prefs.model, "", w, cx))?;
+        self.setting("use-api").await?;
+        ensure!(
+            self.read(|s, _| s.prefs.failed
+                && s.prefs.status_for == Some(Service::Api)
+                && s.prefs.status == "Enter a model ID or fetch available models.")?,
+            "Show the missing model error"
+        );
+        self.shot("settings-api-error")?;
+        self.key("escape").await?;
+        self.shot("integrations-error")?;
+        self.change(|s, w, cx| {
+            s.prefs.begin_status(Service::Api);
+            set_input(&s.prefs.model, "unsaved-test-model", w, cx);
+        })?;
+        self.setting("Files & History").await?;
+        self.shot("settings-files")?;
+        self.setting("Local History").await?;
+        let history_position = self.read(|s, _| s.targets.borrow()["Exclude"].origin.y)?;
+        ensure!(
+            self.cx
+                .update(|w, _| history_position < w.viewport_size().height)?,
+            "Jump to the Local History group"
+        );
+        self.shot("settings-history")?;
+        self.key("cmd-f").await?;
+        self.type_text("compile as you type").await?;
+        self.shot("settings-edit-search")?;
+        let initial = self.read(|s, _| s.settings.realtime)?;
+        self.setting("Compile as you type").await?;
+        ensure!(
+            self.read(|s, _| s.settings.realtime != initial)?,
+            "Edit from search results"
+        );
+        self.setting("Compile as you type").await?;
+        self.key("escape").await?;
+        ensure!(self.read(|s, _| s.on_settings_page("Files & History")
+            && s.has_control("Patterns")
+            && s.targets.borrow()["Exclude"].origin.y == history_position)?);
+        for (scroll, group) in [(900., Group::Explorer), (-900., Group::History)] {
+            self.cx.update(|w, cx| {
+                w.dispatch_event(
+                    PlatformInput::Scroll(ScrollEvent {
+                        position: point(px(230.), px(380.)),
+                        delta: ScrollDelta::Pixels(point(px(0.), px(scroll))),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })?;
+            self.frame().await?;
+            self.frame().await?;
+            ensure!(
+                self.read(|s, _| s.nav.selected() == Some(group))?,
+                "Follow the visible group {group:?}"
+            );
+        }
+        self.setting("Integrations").await?;
+        self.change(|s, w, cx| {
+            s.settings.theme = "Dark".into();
+            s.p(w).apply(w, cx);
+            cx.notify();
+        })?;
+        self.cx.update(|w, _| w.resize(size(px(792.), px(520.))))?;
+        self.frame().await?;
+        self.frame().await?;
+        self.shot("integrations-narrow-dark")?;
+        self.setting("Zotero").await?;
+        self.shot("settings-zotero-dark")?;
+        self.key("escape").await?;
+        self.key("cmd-f").await?;
+        self.type_text("editor font size").await?;
+        ensure!(self.read(|s, _| s.has_control("Editor font size"))?);
+        self.shot("settings-search-dark")?;
+        self.key("escape").await?;
+        self.setting("OpenAI compatible").await?;
+        self.shot("settings-api-dark")?;
+        self.key("escape").await?;
+        self.change(|s, w, cx| {
+            s.settings.theme = "Light".into();
+            s.p(w).apply(w, cx);
+            cx.notify();
+        })?;
+        self.cx.update(|w, _| w.resize(size(px(1000.), px(696.))))?;
+        self.frame().await?;
+        self.frame().await?;
+        Ok(())
+    }
+}
+
+impl Workspace {
+    pub(in crate::workspace) async fn exercise_settings_tool(
+        d: &mut Driver<'_, Self>,
+        name: &str,
+    ) -> Result<()> {
+        if name == "Advanced Git" {
+            let ratio = d.read(|s, _| s.settings.sidebar)?;
+            for width in [200., 280., 432.] {
+                d.change(|s, w, cx| {
+                    s.settings.sidebar = width / f32::from(w.viewport_size().width);
+                    cx.notify();
+                })?;
+                d.frame().await?;
+                ensure!(
+                    d.read(|s, _| s.sidebar_width == width)?,
+                    "Sidebar width {width}"
+                );
+                d.shot(&format!("sidebar-{width}"))?;
+            }
+            d.change(|s, _, cx| {
+                s.settings.sidebar = ratio;
+                cx.notify();
+            })?;
+            d.frame().await?;
+        }
+        let sidebar = d.read(|s, _| s.sidebar_width)?;
+        let y =
+            d.cx.update(|w, _| f32::from(w.viewport_size().height) - 33.)?;
+        d.click(sidebar - 44., y).await?;
+        d.until("Settings from the whole sidebar footer", |_, cx| {
+            current(cx).is_some()
+        })
+        .await?;
+        let (handle, view) = d.read(|_, cx| current(cx))?.unwrap();
+        let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
+        let mut prefs = Driver::new(view, &mut settings_cx);
+        prefs.frame().await?;
+        if name == "Advanced Git" {
+            prefs.shot("settings-general")?;
+            d.shot("settings-footer")?;
+        }
+        prefs.setting("Integrations").await?;
+        if name == "Advanced Git" {
+            prefs.check_integrations().await?;
+        }
+        prefs.setting(name).await?;
+        prefs.dispatch_key("cmd-w")?;
+        d.until("Return to project from Settings", |_, cx| {
+            current(cx).is_none()
+        })
+        .await?;
+        Ok(())
+    }
+}

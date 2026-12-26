@@ -63,6 +63,9 @@ impl Callback {
         Ok(Self { listener, uri })
     }
     fn read(&self, stream: &TcpStream) -> Result<Params> {
+        // On macOS accepted sockets inherit the listener's nonblocking mode.
+        // Wait for the browser's headers using the existing read timeout.
+        stream.set_nonblocking(false)?;
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         let mut request = String::new();
         let mut r = BufReader::new(stream.take(24 * 1024));
@@ -166,6 +169,25 @@ mod tests {
         ] {
             assert!(canonical_base(u).is_err())
         }
+    }
+    #[test]
+    fn callback_waits_for_the_rest_of_the_browser_request() -> Result<()> {
+        let callback = Callback::bind("/auth/callback")?;
+        let addr = callback.listener.local_addr()?;
+        let mut browser = TcpStream::connect(addr)?;
+        callback.listener.set_nonblocking(false)?;
+        let (stream, _) = callback.listener.accept()?;
+        // Reproduce the mode inherited from a nonblocking listener on macOS.
+        stream.set_nonblocking(true)?;
+        browser.write_all(b"GET /auth/callback?state=right HTTP/1.1\r\n")?;
+        let headers = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            write!(browser, "Host: {addr}\r\n\r\n")
+        });
+        let result = callback.read(&stream);
+        headers.join().unwrap()?;
+        assert_eq!(result?["state"], "right");
+        Ok(())
     }
     #[test]
     fn callback_rejects_wrong_state_and_duplicates() -> Result<()> {

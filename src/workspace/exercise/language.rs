@@ -115,7 +115,7 @@ impl Workspace {
         let mut prefs = Driver::new(view, &mut settings_cx);
         prefs.frame().await?;
         prefs.shot("language-en")?;
-        prefs.click(903., 168.).await?;
+        prefs.setting("Interface language").await?;
         prefs.frame().await?;
         prefs.shot("language-list")?;
         prefs.type_text("tieng viet").await?;

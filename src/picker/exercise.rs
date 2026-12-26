@@ -237,14 +237,15 @@ impl Picker {
                 "No build commands in Settings"
             );
         }
-        prefs.click(925., 124. + top).await?;
+        prefs.setting("Interface theme").await?;
         prefs.key("escape").await?;
         ensure!(
             d.read(|_, cx| settings::current(cx).is_some())?,
             "Escape should close the theme menu before closing the window"
         );
-        prefs.click(925., 124. + top).await?;
-        prefs.click(875., 188. + top).await?;
+        prefs.setting("Interface theme").await?;
+        prefs.key("down").await?;
+        prefs.key("enter").await?;
         d.until("Apply Dark theme to the project chooser", |s, _| {
             s.settings.theme == "Dark"
         })
@@ -253,8 +254,9 @@ impl Picker {
         Self::check_brand(d, true)?;
         d.shot("picker-dark")?;
         prefs.shot("settings-dark")?;
-        prefs.click(925., 124. + top).await?;
-        prefs.click(875., 156. + top).await?;
+        prefs.setting("Interface theme").await?;
+        prefs.key("up").await?;
+        prefs.key("enter").await?;
         d.until("Apply Light theme to the project chooser", |s, _| {
             s.settings.theme == "Light"
         })

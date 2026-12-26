@@ -368,8 +368,17 @@ impl Picker {
         let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
         let mut prefs = crate::exercise::Driver::new(view, &mut settings_cx);
         prefs.frame().await?;
+        ensure!(prefs.read(|s, _| s.on_settings_page("GitHub"))?);
         prefs.shot("github-settings")?;
-        prefs.click(84., 26. + top).await?;
+        prefs.key("escape").await?;
+        ensure!(
+            prefs.read(|s, _| s.on_settings_page("Integrations")
+                && s.has_control("GitHub")
+                && !s.has_control("Advanced Git")
+                && !s.has_control("Git Sync"))?,
+            "The picker offers account settings without project actions"
+        );
+        prefs.setting("General").await?;
         prefs.dispatch_key(crate::runtime::shortcut_static("cmd-w", "ctrl-w"))?;
         d.until("Return to import", |_, cx| settings::current(cx).is_none())
             .await?;

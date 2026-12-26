@@ -371,7 +371,7 @@ impl Workspace {
             && this.settings.chatgpt_account.is_some()
             && !this.settings.chatgpt_seen
         {
-            this.open_settings(Some(3), w, cx);
+            this.open_provider_settings(w, cx);
         }
         let entity = cx.weak_entity();
         w.on_window_should_close(cx, move |w, cx| {
