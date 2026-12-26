@@ -442,6 +442,8 @@
   "chat.readonly_note": "Proje dosyalarını okuyup derler. Dosyalarda değişiklik yapmaz.",
   "chat.ask_note": "Dosya düzenlemelerini ve komutları tek tek onaylayın.",
   "chat.full_note": "Dosyalara ve internete erişerek komut çalıştırır.",
+  "chat.ask_edits": "Proje dosyalarındaki her değişikliği onaylayın.",
+  "chat.allow_edits": "Proje dosyalarının her seferinde sormadan düzenlenmesine izin verin.",
   "chat.permission_busy": "İzinleri değiştirmeden önce geçerli yanıtı durdurun.",
   "common.rename": "Yeniden adlandır",
   "common.remove": "Sil",

@@ -442,6 +442,8 @@
   "chat.readonly_note": "プロジェクトの読み取りとビルドのみ。ファイルは変更しません。",
   "chat.ask_note": "ファイルの編集とコマンドを一つずつ承認します。",
   "chat.full_note": "ファイルやインターネットにアクセスできるコマンドを実行します。",
+  "chat.ask_edits": "プロジェクトファイルの編集を毎回承認します。",
+  "chat.allow_edits": "毎回確認せずにプロジェクトファイルの編集を許可します。",
   "chat.permission_busy": "権限を変更する前に現在の応答を停止してください。",
   "common.rename": "名前を変更",
   "common.remove": "削除",

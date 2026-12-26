@@ -442,6 +442,8 @@
   "chat.readonly_note": "Čtení souborů projektu a překlad beze změn souborů.",
   "chat.ask_note": "Schvalovat úpravy souborů a příkazy jednotlivě.",
   "chat.full_note": "Spouštět příkazy s přístupem k souborům a internetu.",
+  "chat.ask_edits": "Schvalovat každou úpravu souborů projektu zvlášť.",
+  "chat.allow_edits": "Povolit úpravy souborů projektu bez dalšího schvalování.",
   "chat.permission_busy": "Před změnou oprávnění zastavte aktuální odpověď.",
   "common.rename": "Přejmenovat",
   "common.remove": "Smazat",

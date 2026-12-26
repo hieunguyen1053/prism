@@ -151,13 +151,21 @@ fn instructions(turn: &Turn) -> String {
     } else {
         String::new()
     };
-    let extras = (1..=turn.extra_dirs.len())
-        .map(|i| format!("external_{i}/"))
+    let extras = turn
+        .extra_dirs
+        .iter()
+        .map(|(i, _)| format!("external_{}/", i + 1))
         .collect::<Vec<_>>()
         .join(", ");
     let permission_instruction = match turn.permission_mode {
         PermissionMode::ReadOnly => {
             "Permission mode: Read only. Do not attempt file changes or shell commands."
+        }
+        PermissionMode::AskForApproval if !SHELL_SUPPORTED => {
+            "Permission mode: Ask for approval. Wait for the author's approval before each file edit. Shell commands are unavailable."
+        }
+        PermissionMode::FullAccess if !SHELL_SUPPORTED => {
+            "Permission mode: Full access. Ordinary project edits can proceed without another approval. Shell commands are unavailable."
         }
         PermissionMode::AskForApproval => {
             "Permission mode: Ask for approval. Wait for the author's approval before each file edit or shell command."

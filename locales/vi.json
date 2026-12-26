@@ -442,6 +442,8 @@
   "chat.readonly_note": "Đọc tệp dự án và biên dịch. Giữ nguyên nội dung tệp.",
   "chat.ask_note": "Phê duyệt từng lần sửa tệp và từng lệnh.",
   "chat.full_note": "Chạy lệnh có quyền truy cập tệp và Internet.",
+  "chat.ask_edits": "Phê duyệt từng lần sửa tệp trong dự án.",
+  "chat.allow_edits": "Cho phép sửa tệp trong dự án mà không cần hỏi lại mỗi lần.",
   "chat.permission_busy": "Dừng câu trả lời hiện tại trước khi thay đổi quyền.",
   "common.rename": "Đổi tên",
   "common.remove": "Xóa",

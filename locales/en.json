@@ -442,6 +442,8 @@
   "chat.readonly_note": "Read project files and build. No file changes.",
   "chat.ask_note": "Approve file edits and commands one at a time.",
   "chat.full_note": "Run commands with access to files and the internet.",
+  "chat.ask_edits": "Approve each edit to project files.",
+  "chat.allow_edits": "Allow edits to project files without asking each time.",
   "chat.permission_busy": "Stop the current reply before changing permissions.",
   "common.rename": "Rename",
   "common.remove": "Delete",

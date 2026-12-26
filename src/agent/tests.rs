@@ -53,7 +53,7 @@ pub(super) fn new_turn(root: &std::path::Path, base: &str, model: &str, response
         latex: None,
         transcript,
         permission_mode: PermissionMode::AskForApproval,
-        extra_dirs: vec![],
+        extra_dirs: Default::default(),
         allowed: vec![],
         zotero: None,
         main_bib: None,
@@ -1097,6 +1097,44 @@ fn cached_latex_error_identifies_the_unopened_chapter() -> Result<()> {
 }
 
 #[test]
+fn revoking_one_shared_folder_updates_reads_and_searches_for_the_next_turn() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("project");
+    fs::create_dir(&root)?;
+    let mut turn = new_turn(&root, "http://localhost:1/v1", "local", true);
+    for name in ["Poems", "Essays", "Sources"] {
+        let folder = tmp.path().join(name);
+        fs::create_dir(&folder)?;
+        fs::write(folder.join("notes.txt"), format!("Reading list for {name}"))?;
+        turn.extra_dirs.add(folder);
+    }
+    turn.extra_dirs.remove(1);
+    let (sender, _rx) = async_channel::unbounded();
+    let worker = Worker {
+        turn,
+        job: Arc::default(),
+        sender,
+    };
+    let run =
+        |name, args: serde_json::Value| worker.invoke(&Tool::parse(name, &args.to_string(), &[])?);
+    assert!(run("Read", json!({"file_path":"external_2/notes.txt"})).is_err());
+    assert!(
+        run("Read", json!({"file_path":"external_3/notes.txt"}))?
+            .summary()
+            .contains("Sources")
+    );
+    for result in [
+        run("Glob", json!({"pattern":"**/*.txt"}))?,
+        run("Grep", json!({"pattern":"Reading list"}))?,
+    ] {
+        let text = result.summary();
+        assert!(text.contains("external_1/notes.txt") && text.contains("external_3/notes.txt"));
+        assert!(!text.contains("external_2/") && !text.contains("Essays"));
+    }
+    Ok(())
+}
+
+#[test]
 fn ordered_parallel_reads_observe_the_edit_before_one_latex_check() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("project");
@@ -1106,7 +1144,7 @@ fn ordered_parallel_reads_observe_the_edit_before_one_latex_check() -> Result<()
     fs::write(root.join("main.tex"), "one one\n")?;
     fs::write(outside.join("note.txt"), "Reference")?;
     let mut turn = new_turn(&root, "http://localhost:1/v1", "local", true);
-    turn.extra_dirs.push(outside);
+    turn.extra_dirs.add(outside);
     let (sender, rx) = async_channel::unbounded();
     let worker = Worker {
         turn,

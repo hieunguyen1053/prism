@@ -442,6 +442,8 @@
   "chat.readonly_note": "Projektdateien lesen und kompilieren. Dateien bleiben unverändert.",
   "chat.ask_note": "Bearbeitungen und Befehle einzeln genehmigen.",
   "chat.full_note": "Befehle mit Zugriff auf Dateien und das Internet ausführen.",
+  "chat.ask_edits": "Jede Änderung an Projektdateien einzeln bestätigen.",
+  "chat.allow_edits": "Änderungen an Projektdateien ohne erneute Nachfrage erlauben.",
   "chat.permission_busy": "Stoppen Sie die aktuelle Antwort, bevor Sie Berechtigungen ändern.",
   "common.rename": "Umbenennen",
   "common.remove": "Löschen",

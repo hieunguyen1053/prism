@@ -442,6 +442,8 @@
   "chat.readonly_note": "Projectbestanden lezen en compileren. Bestanden blijven ongewijzigd.",
   "chat.ask_note": "Bestandsbewerkingen en opdrachten één voor één goedkeuren.",
   "chat.full_note": "Opdrachten uitvoeren met toegang tot bestanden en internet.",
+  "chat.ask_edits": "Keur elke wijziging aan projectbestanden goed.",
+  "chat.allow_edits": "Sta wijzigingen aan projectbestanden toe zonder telkens om toestemming te vragen.",
   "chat.permission_busy": "Stop het huidige antwoord voordat je machtigingen wijzigt.",
   "common.rename": "Hernoemen",
   "common.remove": "Verwijderen",

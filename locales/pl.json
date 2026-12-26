@@ -442,6 +442,8 @@
   "chat.readonly_note": "Czytanie plików projektu i kompilacja bez zmian w plikach.",
   "chat.ask_note": "Osobno zatwierdzaj każdą edycję pliku i każde polecenie.",
   "chat.full_note": "Wykonywanie poleceń z dostępem do plików i internetu.",
+  "chat.ask_edits": "Zatwierdzaj każdą zmianę w plikach projektu.",
+  "chat.allow_edits": "Zezwól na zmiany w plikach projektu bez każdorazowego pytania o zgodę.",
   "chat.permission_busy": "Zatrzymaj bieżącą odpowiedź przed zmianą uprawnień.",
   "common.rename": "Zmień nazwę",
   "common.remove": "Usuń",

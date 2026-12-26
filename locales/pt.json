@@ -442,6 +442,8 @@
   "chat.readonly_note": "Ler arquivos do projeto e compilar. Nenhum arquivo será alterado.",
   "chat.ask_note": "Aprovar edições de arquivos e comandos individualmente.",
   "chat.full_note": "Executar comandos com acesso aos arquivos e à internet.",
+  "chat.ask_edits": "Aprove cada alteração nos arquivos do projeto.",
+  "chat.allow_edits": "Permita alterações nos arquivos do projeto sem pedir confirmação a cada vez.",
   "chat.permission_busy": "Pare a resposta atual antes de mudar as permissões.",
   "common.rename": "Renomear",
   "common.remove": "Excluir",

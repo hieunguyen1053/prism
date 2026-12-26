@@ -442,6 +442,8 @@
   "chat.readonly_note": "Lue projektin tiedostoja ja käännä projekti. Tiedostoja ei muuteta.",
   "chat.ask_note": "Hyväksy tiedostojen muokkaukset ja komennot yksi kerrallaan.",
   "chat.full_note": "Suorita komentoja, joilla on pääsy tiedostoihin ja internetiin.",
+  "chat.ask_edits": "Hyväksy jokainen projektitiedostojen muutos erikseen.",
+  "chat.allow_edits": "Salli projektitiedostojen muokkaaminen ilman erillistä vahvistusta.",
   "chat.permission_busy": "Pysäytä nykyinen vastaus ennen käyttöoikeuksien muuttamista.",
   "common.rename": "Nimeä uudelleen",
   "common.remove": "Poista",

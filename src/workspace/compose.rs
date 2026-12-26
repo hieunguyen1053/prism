@@ -13,6 +13,7 @@ use crate::{
 use dialog::menu_item;
 use gpui_component::text::TextView;
 use gpui_component::{
+    Disableable as _,
     bubble::{Bubble, BubbleContent, BubbleVariant},
     button::ButtonVariants as _,
     message::{Message as UiMessage, MessageAlignment, MessageContent, MessageFooter},
@@ -136,6 +137,8 @@ pub(super) struct ChatLayout {
     #[cfg(feature = "visual-tests")]
     pub controls: Cell<[Bounds<Pixels>; 3]>,
     #[cfg(feature = "visual-tests")]
+    pub remove_folder: Cell<Point<Pixels>>,
+    #[cfg(feature = "visual-tests")]
     pub frame: Cell<Bounds<Pixels>>,
     #[cfg(feature = "visual-tests")]
     pub prose_controls: Cell<[Point<Pixels>; 3]>,
@@ -161,11 +164,11 @@ pub(super) struct Chat {
     pub pins: Vec<Attachment>,
     image: Option<transcribe::PreviewImage>,
     pub pending_pins: usize,
-    pin_generation: u64,
+    pub(super) pin_generation: u64,
     resolution_id: u64,
     pub commands: Vec<Slash>,
     pub skills: Vec<conversation::Skill>,
-    pub extra_dirs: Vec<PathBuf>,
+    pub extra_dirs: conversation::SharedFolders,
     pub scroll: ScrollHandle,
     pub open_tool: HashSet<usize>,
     pub open_groups: HashSet<usize>,
@@ -235,7 +238,7 @@ impl Chat {
             resolution_id: 0,
             commands,
             skills,
-            extra_dirs: vec![],
+            extra_dirs: Default::default(),
             scroll: Default::default(),
             open_tool: Default::default(),
             open_groups: Default::default(),
@@ -329,7 +332,7 @@ impl Chat {
     pub fn clear(&mut self, w: &mut Window, cx: &mut App) {
         self.current = Conversation::default();
         self.permission_mode = conversation::PermissionMode::AskForApproval;
-        self.extra_dirs.clear();
+        self.extra_dirs = Default::default();
         self.open_tool.clear();
         self.open_groups.clear();
         self.pending_tools.clear();
@@ -431,6 +434,10 @@ impl Workspace {
         let Some(session) = self.chat.sessions.get(i) else {
             return;
         };
+        if session.id == self.chat.current.id {
+            self.expand_chat(w, cx);
+            return;
+        }
         if self.chat.busy() {
             self.msg(tr!("chat.stop_first"), false, cx);
             return;
@@ -503,8 +510,11 @@ impl Workspace {
                     .cursor_pointer()
                     .rounded(px(8.))
                     .text_color(p.muted)
-                    .when(active, |s| s.bg(p.active))
-                    .hover(move |s| s.bg(p.hover))
+                    .role(gpui::Role::ListItem)
+                    .aria_label(session.title.clone())
+                    .aria_selected(active)
+                    .when(active, |s| s.bg(p.selected).text_color(p.accent))
+                    .when(!active, |s| s.hover(move |s| s.bg(p.hover)))
                     .child(icon("message-circle", 14.))
                     .child(
                         col()
@@ -932,19 +942,21 @@ fn permission_label(mode: conversation::PermissionMode) -> &'static str {
 fn permission_description(mode: conversation::PermissionMode) -> &'static str {
     match mode {
         conversation::PermissionMode::ReadOnly => tr!("chat.readonly_note"),
-        conversation::PermissionMode::AskForApproval => {
-            tr!("chat.ask_note")
+        conversation::PermissionMode::AskForApproval if !crate::agent::SHELL_SUPPORTED => {
+            tr!("chat.ask_edits")
         }
-        conversation::PermissionMode::FullAccess => {
-            tr!("chat.full_note")
+        conversation::PermissionMode::FullAccess if !crate::agent::SHELL_SUPPORTED => {
+            tr!("chat.allow_edits")
         }
+        conversation::PermissionMode::AskForApproval => tr!("chat.ask_note"),
+        conversation::PermissionMode::FullAccess => tr!("chat.full_note"),
     }
 }
 fn permission_icon(mode: conversation::PermissionMode) -> &'static str {
     match mode {
         conversation::PermissionMode::ReadOnly => "eye",
         conversation::PermissionMode::AskForApproval => "shield-check",
-        conversation::PermissionMode::FullAccess => "globe",
+        conversation::PermissionMode::FullAccess => "shield-alert",
     }
 }
 impl Workspace {
@@ -1003,7 +1015,7 @@ impl Workspace {
                 )
                 .child(
                     menu_item("delete-chat", "trash", tr!("common.remove"), p)
-                        .text_color(rgb(0xdc2626))
+                        .text_color(p.danger)
                         .on_click(
                             cx.listener(move |s, _, w, cx| s.modal(Dialog::DeleteChat(i), w, cx)),
                         ),
@@ -1038,11 +1050,13 @@ impl Workspace {
                     let star = id.clone();
                     list = list.child(
                         menu_item(("choose-model", i), "", name.clone(), p)
+                            .role(gpui::Role::MenuItemRadio)
+                            .toggled(selected)
                             .flex_shrink_0()
                             .child(
                                 icon_btn(("favorite", i), "star", p)
                                     .size(px(22.))
-                                    .when(starred, |s| s.text_color(rgb(0xeab308)))
+                                    .when(starred, |s| s.text_color(p.warning))
                                     .tooltip(if starred {
                                         tr!("chat.remove_favorite")
                                     } else {
@@ -1061,7 +1075,7 @@ impl Workspace {
                             )
                             .when(selected, |s| s.child(icon("check", 14.).text_color(p.text)))
                             .when(!selected, |s| s.child(div().size(px(14.))))
-                            .when(selected, |s| s.bg(p.active))
+                            .when(selected, |s| s.bg(p.selected).text_color(p.accent))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 match s.settings.provider {
                                     Provider::ChatGPT => s.settings.chatgpt_model = id.clone(),
@@ -1109,8 +1123,12 @@ impl Workspace {
                     let active = self.settings.effort == id;
                     menu = menu.child(
                         menu_item(id, "", name, p)
+                            .role(gpui::Role::MenuItemRadio)
+                            .toggled(active)
                             .when(active, |s| {
-                                s.bg(p.active).child(icon("check", 14.).text_color(p.text))
+                                s.bg(p.selected)
+                                    .text_color(p.accent)
+                                    .child(icon("check", 14.))
                             })
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.settings.effort = id.into();
@@ -1129,31 +1147,32 @@ impl Workspace {
                         .px(px(10.))
                         .pt(px(4.)),
                 );
-                for (index, (mode, title, symbol)) in [
-                    (
-                        conversation::PermissionMode::ReadOnly,
-                        tr!("chat.readonly"),
-                        "eye",
-                    ),
-                    (
-                        conversation::PermissionMode::AskForApproval,
-                        tr!("chat.ask"),
-                        "shield-check",
-                    ),
-                    (
-                        conversation::PermissionMode::FullAccess,
-                        tr!("chat.full"),
-                        "globe",
-                    ),
+                for (index, mode) in [
+                    conversation::PermissionMode::ReadOnly,
+                    conversation::PermissionMode::AskForApproval,
+                    conversation::PermissionMode::FullAccess,
                 ]
                 .into_iter()
                 .enumerate()
                 {
                     let selected = self.chat.permission_mode == mode;
+                    let title = permission_label(mode);
                     let description = permission_description(mode);
+                    let color = if mode == conversation::PermissionMode::FullAccess {
+                        p.danger
+                    } else if selected {
+                        p.accent
+                    } else {
+                        p.secondary
+                    };
                     menu = menu.child(
                         row()
                             .id(("permission-mode", index))
+                            .role(gpui::Role::MenuItemRadio)
+                            .aria_label(format!("{title} · {description}"))
+                            .aria_toggled(gpui::Toggled::from(selected))
+                            .tab_index(0)
+                            .focus_visible(move |r| r.border_1().border_color(p.focus))
                             .w_full()
                             .min_h(px(56.))
                             .px(px(10.))
@@ -1161,9 +1180,9 @@ impl Workspace {
                             .gap(px(9.))
                             .rounded(px(8.))
                             .cursor_pointer()
-                            .when(selected, |s| s.bg(p.active))
+                            .when(selected, |s| s.bg(p.selected))
                             .when(!selected, |s| s.hover(|s| s.bg(p.hover)))
-                            .child(icon(symbol, 16.).text_color(p.secondary))
+                            .child(icon(permission_icon(mode), 16.).text_color(color))
                             .child(
                                 col()
                                     .flex_1()
@@ -1190,7 +1209,10 @@ impl Workspace {
         let busy = self.chat.busy();
         let empty = self.chat.pending_pins > 0 || self.chat.draft(cx).trim().is_empty();
         let mut card = col().relative().w_full().flex_shrink_0();
-        if self.chat.pending_pins > 0 || !self.chat.pins.is_empty() {
+        let show_attachments = self.chat.pending_pins > 0
+            || !self.chat.pins.is_empty()
+            || self.chat.extra_dirs.iter().next().is_some();
+        if show_attachments {
             let mut chips = row()
                 .id("chat-pins")
                 .overflow_x_scroll()
@@ -1199,6 +1221,50 @@ impl Workspace {
                 .gap(px(5.))
                 .w_full()
                 .flex_shrink_0();
+            for (i, dir) in self.chat.extra_dirs.iter() {
+                let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
+                let details = format!("{} · {}", tr!("chat.folder"), dir.display());
+                let remove = format!("{} · {name}", tr!("common.remove_item"));
+                let folder = row()
+                    .gap(px(5.))
+                    .rounded(px(CONTROL_RADIUS))
+                    .bg(p.selected)
+                    .text_color(p.accent)
+                    .pl(px(8.))
+                    .pr(px(2.))
+                    .h(px(26.))
+                    .max_w(px(226.))
+                    .flex_shrink_0()
+                    .child(icon("folder-open", 14.))
+                    .child(label(name.into_owned(), 12., 16.).truncate())
+                    .child(
+                        icon_btn(("remove-folder", i), "x", p)
+                            .size(px(24.))
+                            .disabled(busy)
+                            .accessibility_label(remove.clone())
+                            .tooltip(if busy {
+                                tr!("chat.stop_first").to_owned()
+                            } else {
+                                remove
+                            })
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                if !s.chat.busy() {
+                                    s.chat.extra_dirs.remove(i);
+                                    cx.notify();
+                                }
+                            })),
+                    );
+                #[cfg(feature = "visual-tests")]
+                let folder = folder.on_children_prepainted({
+                    let layout = self.chat.layout.clone();
+                    move |bounds, _, _| {
+                        if let Some(remove) = bounds.last() {
+                            layout.remove_folder.set(remove.center());
+                        }
+                    }
+                });
+                chips = chips.child(folder.id(("shared-folder", i)).tooltip(tip(details)));
+            }
             for (i, pin) in self.chat.pins.iter().enumerate() {
                 chips = chips.child(
                     row()
@@ -1233,7 +1299,12 @@ impl Workspace {
                         )
                         .child(
                             icon_btn(("unpin", i), "x", p)
-                                .size(px(16.))
+                                .tooltip(format!(
+                                    "{} · {}",
+                                    tr!("common.remove_item"),
+                                    attachment_label(&pin.label)
+                                ))
+                                .size(px(20.))
                                 .on_click(cx.listener(move |s, _, w, cx| s.remove_pin(i, w, cx))),
                         ),
                 );
@@ -1299,6 +1370,15 @@ impl Workspace {
             .as_ref()
             .is_some_and(|(popup, _)| matches!(popup, Popup::Permission));
         let mode = self.chat.request_permission();
+        let permission_hint = format!(
+            "{} · {}",
+            permission_label(mode),
+            if mode == self.chat.permission_mode {
+                tr!("chat.change_permissions")
+            } else {
+                tr!("chat.limited")
+            }
+        );
         let model_width = (self.editor_width - if plan { 429. } else { 335. }).clamp(72., 205.);
         let mut footer = row()
             .px(px(12.))
@@ -1344,12 +1424,13 @@ impl Workspace {
                     .px(px(if self.editor_width >= 560. { 7. } else { 6. }))
                     .gap(px(5.))
                     .text_color(p.secondary)
-                    .when(permission_menu_open, |s| s.bg(p.active))
-                    .tooltip(if mode == self.chat.permission_mode {
-                        tr!("chat.change_permissions")
-                    } else {
-                        tr!("chat.limited")
+                    .when(permission_menu_open, |s| s.bg(p.selected))
+                    .when(mode == conversation::PermissionMode::FullAccess, |s| {
+                        s.bg(p.danger_bg).text_color(p.danger)
                     })
+                    .aria_expanded(permission_menu_open)
+                    .accessibility_label(permission_hint.clone())
+                    .tooltip(permission_hint)
                     .child(icon(permission_icon(mode), 14.))
                     .when(self.editor_width >= 560., |d| {
                         d.child(label(permission_label(mode), 12., 16.))
@@ -1423,7 +1504,7 @@ impl Workspace {
                     } else {
                         tr!("chat.send")
                     })
-                    .when(empty && !busy, |s| s.cursor_default())
+                    .disabled(empty && !busy)
                     .when(busy, |s| {
                         s.child(
                             div()
@@ -1498,7 +1579,7 @@ impl Workspace {
         #[cfg(feature = "visual-tests")]
         let card = card.on_children_prepainted({
             let layout = self.chat.layout.clone();
-            let text_index = usize::from(self.chat.pending_pins > 0 || !self.chat.pins.is_empty());
+            let text_index = usize::from(show_attachments);
             move |bounds, _, _| {
                 let mut controls = layout.controls.get();
                 controls[0] = bounds[text_index];
@@ -1621,7 +1702,9 @@ impl Workspace {
                 list = list.child(
                     menu_item(("complete", i), symbol, choice.label.clone(), p)
                         .flex_shrink_0()
-                        .when(i == self.chat.suggest_index, |d| d.bg(p.active))
+                        .when(i == self.chat.suggest_index, |d| {
+                            d.bg(p.selected).text_color(p.accent)
+                        })
                         .when(!choice.desc.is_empty(), |d| {
                             d.child(
                                 label(choice.desc.clone(), 12., 17.)
@@ -1755,8 +1838,8 @@ impl Workspace {
                     .mx(px(12.))
                     .px(px(12.))
                     .py(px(6.))
-                    .bg(rgba(0xef444418))
-                    .text_color(rgb(if p.dark { 0xfca5a5 } else { 0xb91c1c }))
+                    .bg(p.danger_bg)
+                    .text_color(p.danger)
                     .child(label(description, 12., 17.).flex_1().line_clamp(6))
                     .when(show_usage, |d| {
                         d.child(

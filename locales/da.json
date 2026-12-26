@@ -442,6 +442,8 @@
   "chat.readonly_note": "Læs projektfiler og kompilér. Filerne ændres ikke.",
   "chat.ask_note": "Godkend filændringer og kommandoer én ad gangen.",
   "chat.full_note": "Kør kommandoer med adgang til filer og internettet.",
+  "chat.ask_edits": "Godkend hver ændring af projektfiler.",
+  "chat.allow_edits": "Tillad ændringer af projektfiler uden at spørge hver gang.",
   "chat.permission_busy": "Stop det aktuelle svar, før du ændrer tilladelser.",
   "common.rename": "Omdøb",
   "common.remove": "Slet",

@@ -48,6 +48,44 @@ pub enum PermissionMode {
     FullAccess,
 }
 
+impl PermissionMode {
+    fn is_temporary(&self) -> bool {
+        *self == Self::FullAccess
+    }
+}
+
+/// Read grants belong to the live chat. Keep empty slots so removing a
+/// folder can never redirect an earlier external_N/ reference to another one.
+#[derive(Clone, Default)]
+pub struct SharedFolders(Vec<Option<PathBuf>>);
+
+impl SharedFolders {
+    pub fn add(&mut self, path: PathBuf) -> bool {
+        if self.0.iter().flatten().any(|p| *p == path) {
+            return false;
+        }
+        self.0.push(Some(path));
+        true
+    }
+
+    pub fn remove(&mut self, index: usize) {
+        if let Some(slot) = self.0.get_mut(index) {
+            *slot = None;
+        }
+    }
+
+    pub fn get(&self, index: usize) -> Option<&PathBuf> {
+        self.0.get(index)?.as_ref()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &PathBuf)> {
+        self.0
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| Some((i, slot.as_ref()?)))
+    }
+}
+
 /// A chat can grant read access to one file, never to its containing folder.
 /// This capability and the rendered pages are deliberately absent from SQLite.
 #[derive(Clone, Debug)]
@@ -197,6 +235,7 @@ pub struct Conversation {
     pub id: String,
     pub title: String,
     pub scope: String,
+    #[serde(skip_serializing_if = "PermissionMode::is_temporary")]
     pub permission_mode: PermissionMode,
     pub messages: Vec<Message>,
     /// Hashes of versions seen by Read or written in this live conversation.
@@ -272,6 +311,11 @@ impl Conversation {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let mut chat: Self = serde_json::from_slice(&body)?;
+        // Older archives may contain a one-session grant. Opening one must
+        // require the same explicit confirmation as starting a new chat.
+        if chat.permission_mode.is_temporary() {
+            chat.permission_mode = PermissionMode::AskForApproval;
+        }
         chat.title = title;
         // A previous Prism build scoped conversations by the single account's
         // email. Bind those records only to the verified original registration.
@@ -506,6 +550,54 @@ pub fn commands(root: &Path, home: Option<PathBuf>) -> Vec<Slash> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_non_elevated_modes_survive_reopening_a_chat() -> Result<()> {
+        use PermissionMode::*;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let store = Store::at(root.into())?;
+        let mut chat = Conversation::begin("Writing", &Settings::default());
+        for mode in [ReadOnly, AskForApproval, FullAccess] {
+            chat.permission_mode = mode;
+            chat.save(root, &store)?;
+            let reopened = Conversation::load(&chat.id, root, &store)?;
+            assert_eq!(chat.permission_mode, mode);
+            assert_eq!(
+                reopened.permission_mode,
+                if mode == ReadOnly {
+                    ReadOnly
+                } else {
+                    AskForApproval
+                }
+            );
+        }
+        let mut old = serde_json::to_value(&chat)?;
+        assert!(old.get("permission_mode").is_none());
+        old["permission_mode"] = serde_json::to_value(FullAccess)?;
+        store.db.execute(
+            "UPDATE chats SET body=?1 WHERE id=?2",
+            params![serde_json::to_vec(&old)?, chat.id],
+        )?;
+        assert_eq!(
+            Conversation::load(&chat.id, root, &store)?.permission_mode,
+            AskForApproval
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn removing_a_shared_folder_does_not_reassign_its_alias() {
+        let mut folders = SharedFolders::default();
+        assert!(folders.add("Articles".into()));
+        assert!(!folders.add("Articles".into()));
+        assert!(folders.add("Notes".into()));
+        folders.remove(0);
+        assert!(folders.add("Data".into()));
+        assert!(folders.get(0).is_none());
+        assert_eq!(folders.get(1).unwrap(), Path::new("Notes"));
+        assert_eq!(folders.iter().map(|(i, _)| i).collect::<Vec<_>>(), [1, 2]);
+    }
+
     #[test]
     fn local_sessions_are_project_scoped() -> Result<()> {
         let dir = tempfile::tempdir()?;

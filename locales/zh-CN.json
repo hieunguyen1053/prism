@@ -442,6 +442,8 @@
   "chat.readonly_note": "读取项目文件并编译，不更改任何文件。",
   "chat.ask_note": "逐项批准文件编辑和命令。",
   "chat.full_note": "运行可访问文件和互联网的命令。",
+  "chat.ask_edits": "每次编辑项目文件前都需要批准。",
+  "chat.allow_edits": "允许编辑项目文件，无需每次询问。",
   "chat.permission_busy": "更改权限前请停止当前回复。",
   "common.rename": "重命名",
   "common.remove": "删除",
