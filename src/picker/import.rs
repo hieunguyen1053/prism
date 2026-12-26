@@ -146,11 +146,7 @@ impl Picker {
                             .text_color(p.secondary),
                     )
                     .child(
-                        button("github-connect")
-                            .h(px(36.))
-                            .px(px(16.))
-                            .bg(p.btn)
-                            .text_color(p.btn_text)
+                        primary_button("github-connect")
                             .child(tr!("import.github"))
                             .on_click(cx.listener(|s, _, w, cx| {
                                 crate::workspace::settings::open_github(s.store.clone(), w, cx)
@@ -219,7 +215,9 @@ impl Picker {
                                     .gap(px(8.))
                                     .cursor_pointer()
                                     .hover(move |r| r.bg(p.hover))
-                                    .when(s.github.selected == Some(index), |r| r.bg(p.active))
+                                    .when(s.github.selected == Some(index), |r| {
+                                        r.bg(p.selected).text_color(p.accent)
+                                    })
                                     .child(icon("git-branch", 14.).text_color(p.muted))
                                     .child(
                                         label(repo.full_name.clone(), 13., 19.).flex_1().truncate(),
@@ -287,7 +285,7 @@ impl Picker {
                                 .on_click(cx.listener(|s, _, w, cx| s.refresh_repositories(w, cx))),
                         ),
                 )
-                .child(field(&state.query, p))
+                .child(search_field(&state.query, p))
                 .child(results)
                 .child(
                     row()
@@ -329,11 +327,8 @@ impl Picker {
                     )
                 })
                 .child(
-                    button("github-clone")
-                        .h(px(38.))
+                    primary_button("github-clone")
                         .w_full()
-                        .bg(p.btn)
-                        .text_color(p.btn_text)
                         .child(if state.cloning {
                             tr!("import.cloning")
                         } else {

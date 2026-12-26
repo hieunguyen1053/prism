@@ -1,4 +1,4 @@
-use super::controls::{error_color, line, summary};
+use super::controls::{line, summary};
 use super::*;
 use gpui_component::{Disableable as _, button::Button};
 
@@ -125,11 +125,7 @@ impl SettingsWindow {
             .child(icon(symbol, 18.).text_color(p.secondary))
             .child(summary(name, description, p))
             .when_some(state, |r, text| {
-                let color = if failed {
-                    error_color(p)
-                } else {
-                    rgb(if p.dark { 0x63caa5 } else { 0x177151 }).into()
-                };
+                let color = if failed { p.danger } else { p.success };
                 r.child(
                     row()
                         .gap(px(6.))
@@ -241,7 +237,7 @@ impl SettingsWindow {
                     .child(
                         note(status, p)
                             .flex_1()
-                            .when(self.prefs.failed, |n| n.text_color(error_color(p))),
+                            .when(self.prefs.failed, |n| n.text_color(p.danger)),
                     )
                     .when(self.prefs.busy, |r| {
                         r.child(action("cancel-network", tr!("common.cancel"), p).on_click(

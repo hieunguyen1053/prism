@@ -154,7 +154,7 @@
   "picker.unavailable": "プロジェクトフォルダを利用できません。",
   "picker.checking": "インストールを確認中…",
   "common.retry": "再試行",
-  "picker.current": "最新です",
+  "picker.tools_ready": "ツールの準備完了",
   "picker.install_note": "このバージョンの Prism に付属するコンポーネントを確認します。オンライン更新用のチャンネルは未設定です。",
   "picker.open": "フォルダを開く",
   "picker.recent": "最近のプロジェクト",

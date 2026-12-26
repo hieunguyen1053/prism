@@ -206,11 +206,7 @@ impl Workspace {
                     .p(px(20.))
                     .gap(px(8.))
                     .items_start()
-                    .child(icon("circle-check", 16.).text_color(rgb(if p.dark {
-                        0x86efac
-                    } else {
-                        0x15803d
-                    })))
+                    .child(icon("circle-check", 16.).text_color(p.success))
                     .child(
                         label(tr!("citations.success"), 13., 19.)
                             .flex_1()
@@ -239,16 +235,8 @@ impl Workspace {
             if group != Some((f.issue, f.uncertain)) {
                 group = Some((f.issue, f.uncertain));
                 let (name, symbol, color) = match f.issue {
-                    Issue::Missing => (
-                        tr!("citations.missing"),
-                        "circle-alert",
-                        rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into(),
-                    ),
-                    Issue::Duplicate => (
-                        tr!("citations.duplicate"),
-                        "copy",
-                        rgb(if p.dark { 0xfbbf24 } else { 0xb45309 }).into(),
-                    ),
+                    Issue::Missing => (tr!("citations.missing"), "circle-alert", p.danger),
+                    Issue::Duplicate => (tr!("citations.duplicate"), "copy", p.warning),
                     Issue::Unused => (tr!("citations.unused"), "circle", p.muted),
                 };
                 list = list.child(

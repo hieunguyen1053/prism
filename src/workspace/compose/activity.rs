@@ -478,7 +478,7 @@ impl Workspace {
             .child(
                 ProgressCircle::new(("todo-progress", i))
                     .with_size(px(16.))
-                    .color(rgb(BLUE))
+                    .color(p.accent)
                     .value(100. * completed as f32 / count as f32)
                     .accessibility_label(tr!(
                         "activity.completed",
@@ -553,7 +553,7 @@ impl Workspace {
             for item in plan.plan {
                 let (glyph, accent, text) = match item.status {
                     StepStatus::Completed => ("circle-check", p.muted, p.muted),
-                    StepStatus::InProgress => ("circle-dot", rgb(BLUE).into(), p.text),
+                    StepStatus::InProgress => ("circle-dot", p.accent, p.text),
                     StepStatus::Pending => ("circle", p.muted, p.secondary),
                 };
                 list = list.child(
@@ -750,10 +750,7 @@ impl Workspace {
             ),
         };
         let (glyph, color) = match state {
-            Outcome::Failed => (
-                "triangle-alert",
-                rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into(),
-            ),
+            Outcome::Failed => ("triangle-alert", p.danger),
             Outcome::Declined => ("ban", p.secondary),
             Outcome::Done => (glyph, if open { p.secondary } else { p.muted }),
         };

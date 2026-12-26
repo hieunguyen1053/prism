@@ -319,7 +319,7 @@ impl SettingsWindow {
                 .w(px(432.))
                 .p(px(24.))
                 .gap(px(14.))
-                .rounded(px(10.))
+                .rounded(px(DIALOG_RADIUS))
                 .bg(p.card)
                 .shadow(panel_shadows().to_vec())
                 .child(label(tr!("settings.welcome"), 20., 28.).font_weight(FontWeight::SEMIBOLD))
@@ -334,17 +334,12 @@ impl SettingsWindow {
                                 .rounded(px(5.))
                                 .px(px(6.))
                                 .h(px(32.))
-                                .text_color(rgb(BLUE))
+                                .text_color(p.accent)
                                 .child(tr!("chat.usage"))
                                 .on_click(|_, _, cx| cx.open_url(auth::USAGE)),
                         )
                         .child(
-                            button("welcome-done")
-                                .rounded(px(5.))
-                                .px(px(16.))
-                                .h(px(32.))
-                                .bg(p.btn)
-                                .text_color(p.btn_text)
+                            primary_button("welcome-done")
                                 .child(tr!("settings.continue"))
                                 .on_click(cx.listener(|s, _, _, cx| s.finish_welcome(cx))),
                         ),

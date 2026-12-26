@@ -217,7 +217,7 @@ impl SettingsWindow {
                 label(login.message.clone(), 13., 18.)
                     .mt(px(8.))
                     .text_color(if login.failed() {
-                        controls::error_color(p)
+                        p.danger
                     } else {
                         p.secondary
                     })

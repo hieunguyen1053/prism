@@ -154,7 +154,7 @@
   "picker.unavailable": "Projektmappen er ikke tilgængelig.",
   "picker.checking": "Kontrollerer installation…",
   "common.retry": "Prøv igen",
-  "picker.current": "Opdateret",
+  "picker.tools_ready": "Værktøjer klar",
   "picker.install_note": "Kontrollér de medfølgende komponenter i denne version af Prism. Der er ikke konfigureret nogen kanal til onlineopdatering.",
   "picker.open": "Åbn mappe",
   "picker.recent": "Seneste projekter",

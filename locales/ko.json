@@ -154,7 +154,7 @@
   "picker.unavailable": "프로젝트 폴더를 사용할 수 없습니다.",
   "picker.checking": "설치 확인 중…",
   "common.retry": "다시 시도",
-  "picker.current": "최신 상태",
+  "picker.tools_ready": "도구 준비 완료",
   "picker.install_note": "이 버전의 Prism에 포함된 구성 요소를 확인합니다. 온라인 업데이트 채널이 설정되지 않았습니다.",
   "picker.open": "폴더 열기",
   "picker.recent": "최근 프로젝트",

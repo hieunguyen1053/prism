@@ -422,14 +422,8 @@ impl Workspace {
                 if page.additions + page.deletions == 0 {
                     r.child(label(tr!("history.no_changes"), 12., 18.).text_color(p.secondary))
                 } else {
-                    r.child(
-                        label(format!("+{}", page.additions), 12., 18.)
-                            .text_color(rgb(if p.dark { 0x79dfa3 } else { 0x167044 })),
-                    )
-                    .child(
-                        label(format!("−{}", page.deletions), 12., 18.)
-                            .text_color(rgb(if p.dark { 0xfca5a5 } else { 0xb4232b })),
-                    )
+                    r.child(label(format!("+{}", page.additions), 12., 18.).text_color(p.success))
+                        .child(label(format!("−{}", page.deletions), 12., 18.).text_color(p.danger))
                 }
             });
         let lines = page.lines.clone();

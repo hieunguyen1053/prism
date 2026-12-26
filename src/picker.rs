@@ -10,7 +10,7 @@ use super::{
     ui::*,
 };
 use gpui::{prelude::*, *};
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use std::{path::PathBuf, sync::Arc};
 
@@ -291,29 +291,36 @@ impl Picker {
         } else if self.version_error.is_some() {
             ("refresh-cw", tr!("common.retry"))
         } else {
-            ("circle-check", tr!("picker.current"))
+            ("circle-check", tr!("picker.tools_ready"))
         };
         let help = self
             .version_error
             .clone()
             .unwrap_or_else(|| tr!("picker.install_note").into());
-        row()
-            .gap(px(8.))
-            .text_size(px(12.))
-            .line_height(px(16.))
+        let version = concat!("v", env!("CARGO_PKG_VERSION"));
+        let color = match symbol {
+            "circle-check" => p.success,
+            "refresh-cw" => p.danger,
+            _ => p.muted,
+        };
+        col()
+            .gap(px(2.))
             .text_color(p.muted)
-            .child(concat!("v", env!("CARGO_PKG_VERSION")))
-            .child("·")
+            .child(label(version, 12., 16.))
             .child(
                 row()
                     .id("version")
-                    .gap(px(4.))
+                    .role(Role::Button)
+                    .aria_label(format!("{version} · {message}"))
+                    .tab_index(0)
+                    .min_h(px(24.))
+                    .gap(px(5.))
                     .cursor_pointer()
-                    .child(
-                        icon(symbol, 12.)
-                            .when(symbol == "circle-check", |i| i.text_color(rgb(0x22c55e))),
-                    )
-                    .child(message)
+                    .text_color(color)
+                    .hover(|s| s.underline())
+                    .focus_visible(|s| s.underline())
+                    .child(icon(symbol, 14.))
+                    .child(label(message, 12., 16.).flex_1().whitespace_normal())
                     .tooltip(tip(help))
                     .on_click(cx.listener(|v, _, _, cx| v.check_installation(true, cx))),
             )
@@ -446,14 +453,16 @@ impl Render for Picker {
                             .bg(p.card)
                             .shadow_md()
                             .gap(px(10.))
-                            .child(icon("circle-alert", 16.).text_color(rgb(0xe05050)))
+                            .child(icon("circle-alert", 16.).text_color(p.danger))
                             .child(label(err, 13., 18.).flex_1().whitespace_normal())
-                            .child(icon_btn("clear-error", "x", p).on_click(cx.listener(
-                                |s, _, _, cx| {
-                                    s.error = None;
-                                    cx.notify()
-                                },
-                            ))),
+                            .child(
+                                icon_btn("clear-error", "x", p)
+                                    .tooltip(tr!("common.close"))
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.error = None;
+                                        cx.notify()
+                                    })),
+                            ),
                     )
                 },
             )

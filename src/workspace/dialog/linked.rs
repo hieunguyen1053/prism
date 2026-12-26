@@ -122,7 +122,7 @@ impl Workspace {
                                 )
                                 .child(label(lib.label().to_string(), 13., 18.).flex_1().truncate())
                                 .when(selected, |r| {
-                                    r.child(icon("check", 16.).text_color(p.focus))
+                                    r.child(icon("check", 16.).text_color(p.accent))
                                 }),
                         )
                         .on_click(cx.listener(move |s, _, _, cx| {

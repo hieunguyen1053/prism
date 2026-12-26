@@ -60,7 +60,9 @@ impl Conversion {
                     ),
                     p,
                 )
-                .when(index == self.index, |s| s.bg(p.active))
+                .when(index == self.index, |s| {
+                    s.bg(p.selected).text_color(p.accent)
+                })
                 .flex_shrink_0()
                 .on_click(cx.listener(move |s, _, _, cx| {
                     if let Some(Draft::Note(note)) = s.insert.as_mut().map(|i| &mut i.draft) {

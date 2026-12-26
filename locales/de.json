@@ -154,7 +154,7 @@
   "picker.unavailable": "Projektordner nicht verfügbar.",
   "picker.checking": "Installation wird überprüft…",
   "common.retry": "Erneut versuchen",
-  "picker.current": "Aktuell",
+  "picker.tools_ready": "Werkzeuge bereit",
   "picker.install_note": "Prüfen Sie die mitgelieferten Komponenten dieser Prism-Version. Es ist kein Kanal für Online-Updates eingerichtet.",
   "picker.open": "Ordner öffnen",
   "picker.recent": "Zuletzt geöffnete Projekte",

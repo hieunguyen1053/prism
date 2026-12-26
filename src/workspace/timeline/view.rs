@@ -172,7 +172,7 @@ impl Workspace {
             .gap(px(8.))
             .cursor_pointer()
             .text_color(p.nav)
-            .when(selected, |r| r.bg(p.active).text_color(p.text))
+            .when(selected, |r| r.bg(p.selected).text_color(p.accent))
             .when(!selected, |r| {
                 r.hover(move |r| r.bg(p.hover).text_color(p.text))
             })

@@ -68,25 +68,7 @@ fn section(text: &'static str) -> Div {
 }
 
 fn search(input: &Entity<InputState>, width: f32, p: Palette) -> Div {
-    row()
-        .w(px(width))
-        .flex_shrink_0()
-        .h(px(36.))
-        .px(px(10.))
-        .gap(px(8.))
-        .rounded(px(9.))
-        .border_1()
-        .border_color(p.border_heavy)
-        .bg(p.code)
-        .child(icon("search", 16.).text_color(p.muted))
-        .child(
-            Input::new(input)
-                .p_0()
-                .appearance(false)
-                .bordered(false)
-                .cleanable(true)
-                .text_size(px(14.)),
-        )
+    search_field(input, p).w(px(width)).flex_shrink_0()
 }
 
 impl Picker {
@@ -127,17 +109,17 @@ impl Picker {
             side = side.child(
                 row()
                     .id(id)
+                    .role(Role::Tab)
+                    .aria_label(text)
+                    .aria_selected(active)
                     .tab_index(0)
                     .gap(px(12.))
                     .px(px(13.))
                     .h(px(42.))
-                    .rounded(px(9.))
+                    .rounded(px(CONTROL_RADIUS))
                     .cursor_pointer()
                     .text_color(p.nav)
-                    .when(active, |r| {
-                        r.bg(rgb(BLUE).opacity(if p.dark { 0.2 } else { 0.11 }))
-                            .text_color(rgb(if p.dark { 0x90bbff } else { 0x245ec7 }))
-                    })
+                    .when(active, |r| r.bg(p.selected).text_color(p.accent))
                     .when(!active, |r| r.hover(move |r| r.bg(p.hover)))
                     .focus_visible(move |s| s.border_1().border_color(p.focus))
                     .child(icon(symbol, 18.))
@@ -149,15 +131,17 @@ impl Picker {
             .child(
                 row()
                     .id("settings")
+                    .role(Role::Button)
+                    .aria_label(tr!("picker.settings"))
                     .tab_index(0)
                     .h(px(42.))
                     .px(px(13.))
                     .gap(px(12.))
-                    .rounded(px(9.))
+                    .rounded(px(CONTROL_RADIUS))
                     .text_color(p.nav)
                     .cursor_pointer()
                     .hover(move |r| r.bg(p.hover))
-                    .focus_visible(move |s| s.bg(p.hover))
+                    .focus_visible(move |s| s.border_1().border_color(p.focus))
                     .child(icon("settings", 18.))
                     .child(title(tr!("picker.settings")).truncate())
                     .on_click(cx.listener(|s, _, w, cx| {
@@ -182,7 +166,7 @@ impl Picker {
                 row()
                     .mt(px(if layout.compact { 12. } else { 26. }))
                     .mb(px(14.))
-                    .h(px(30.))
+                    .h(px(COMPACT_HEIGHT))
                     .flex_shrink_0()
                     .child(section(tr!("picker.new_tab")))
                     .child(spacer())
@@ -192,7 +176,7 @@ impl Picker {
                             .tab_index(0)
                             .cursor_pointer()
                             .gap(px(6.))
-                            .text_color(rgb(if p.dark { 0x90bbff } else { 0x245ec7 }))
+                            .text_color(p.accent)
                             .hover(|s| s.underline())
                             .focus_visible(|s| s.underline())
                             .child(title(tr!("picker.more")))
@@ -213,12 +197,9 @@ impl Picker {
                     .mt(px(24.))
                     .gap(px(12.))
                     .flex_shrink_0()
-                    .child(self.open_folder(p, cx))
+                    .child(self.open_folder(cx))
                     .child(
-                        button("open-file")
-                            .h(px(38.))
-                            .px(px(16.))
-                            .bg(p.hover)
+                        secondary_button("open-file", p)
                             .child(icon("file-text", 17.))
                             .child(tr!("picker.open_file"))
                             .on_click(cx.listener(|s, _, w, cx| s.choose_path(false, w, cx))),
@@ -227,12 +208,8 @@ impl Picker {
             .child(self.recents(layout, p, cx))
     }
 
-    fn open_folder(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        button("open-folder")
-            .h(px(38.))
-            .px(px(18.))
-            .bg(p.btn)
-            .text_color(p.btn_text)
+    fn open_folder(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        primary_button("open-folder")
             .child(icon("folder-open", 17.))
             .child(tr!("picker.open"))
             .on_click(cx.listener(|s, _, w, cx| s.choose_path(true, w, cx)))
@@ -265,6 +242,8 @@ impl Picker {
             list = list.child(
                 row()
                     .id(("recent", i))
+                    .role(Role::Button)
+                    .aria_label(full.clone())
                     .group("recent")
                     .tab_index(0)
                     .w_full()
@@ -275,8 +254,8 @@ impl Picker {
                     .rounded(px(8.))
                     .cursor_pointer()
                     .hover(move |s| s.bg(p.hover))
-                    .focus_visible(move |s| s.bg(p.hover))
-                    .child(icon("folder", 22.).text_color(rgb(BLUE)))
+                    .focus_visible(move |s| s.border_1().border_color(p.focus))
+                    .child(icon("folder", 22.).text_color(p.accent))
                     .child(
                         col()
                             .id(("path", i))
@@ -326,7 +305,7 @@ impl Picker {
                         .text_color(p.secondary),
                     )
                     .when(empty && self.step == Step::Home, |d| {
-                        d.child(self.open_folder(p, cx))
+                        d.child(self.open_folder(cx))
                     }),
             );
         }
@@ -389,16 +368,19 @@ impl Picker {
             filters = filters.child(
                 row()
                     .id(("category", i))
+                    .role(Role::Tab)
+                    .aria_label(text)
+                    .aria_selected(active)
                     .tab_index(0)
                     .cursor_pointer()
                     .rounded(px(16.))
-                    .h(px(30.))
+                    .h(px(COMPACT_HEIGHT))
                     .px(px(12.))
                     .border_1()
                     .border_color(p.border)
                     .text_color(p.secondary)
                     .when(active, |r| {
-                        r.bg(p.btn).text_color(p.btn_text).border_color(p.btn)
+                        r.bg(p.selected).text_color(p.accent).border_color(p.accent)
                     })
                     .when(!active, |r| r.hover(move |s| s.bg(p.hover)))
                     .focus_visible(move |s| s.border_color(p.focus))
@@ -485,7 +467,7 @@ impl Picker {
                 )
             })
             .when(template.is_none(), |d| {
-                d.child(icon("plus", 32.).text_color(rgb(BLUE)))
+                d.child(icon("plus", 32.).text_color(Palette::paper_accent(false)))
             });
         let tint = match template.map(|t| t.category) {
             Some("template.academic") => 0x7398ce,
@@ -497,6 +479,8 @@ impl Picker {
         };
         col()
             .id(template.map(|t| t.id).unwrap_or("blank"))
+            .role(Role::Button)
+            .aria_label(name)
             .tab_index(0)
             .group("template")
             .w(px(layout.card))

@@ -280,7 +280,7 @@ impl Workspace {
                                 center()
                                     .py(px(18.))
                                     .gap(px(8.))
-                                    .child(icon("circle-check", 18.).text_color(p.focus))
+                                    .child(icon("circle-check", 18.).text_color(p.accent))
                                     .child(title(tr!("hub.current"))),
                             );
                         } else {
@@ -368,11 +368,7 @@ impl Workspace {
                                 if !private {
                                     body = body.child(
                                         title(tr!("hub.visible"))
-                                            .text_color(rgb(if p.dark {
-                                                0xfca5a5
-                                            } else {
-                                                0xb4232b
-                                            }))
+                                            .text_color(p.danger)
                                             .whitespace_normal(),
                                     );
                                 }
@@ -468,7 +464,7 @@ impl Workspace {
                             .child(
                                 text_line(h.error.clone(), p)
                                     .line_clamp(3)
-                                    .text_color(rgb(if p.dark { 0xfca5a5 } else { 0xb4232b })),
+                                    .text_color(p.danger),
                             ),
                     )
                 })

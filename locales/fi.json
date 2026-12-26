@@ -154,7 +154,7 @@
   "picker.unavailable": "Projektikansio ei ole käytettävissä.",
   "picker.checking": "Tarkistetaan asennusta…",
   "common.retry": "Yritä uudelleen",
-  "picker.current": "Ajan tasalla",
+  "picker.tools_ready": "Työkalut valmiina",
   "picker.install_note": "Tarkista tämän Prism-version mukana toimitetut osat. Verkkopäivityskanavaa ei ole määritetty.",
   "picker.open": "Avaa kansio",
   "picker.recent": "Viimeisimmät projektit",

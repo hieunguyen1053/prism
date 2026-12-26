@@ -154,7 +154,7 @@
   "picker.unavailable": "Project folder is unavailable.",
   "picker.checking": "Checking installation…",
   "common.retry": "Retry",
-  "picker.current": "Up to date",
+  "picker.tools_ready": "Tools ready",
   "picker.install_note": "Check the bundled components for this version of Prism. No online update channel is configured.",
   "picker.open": "Open Folder",
   "picker.recent": "Recent Projects",

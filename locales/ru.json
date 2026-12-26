@@ -154,7 +154,7 @@
   "picker.unavailable": "Папка проекта недоступна.",
   "picker.checking": "Проверка установки…",
   "common.retry": "Повторить",
-  "picker.current": "Актуальная версия",
+  "picker.tools_ready": "Инструменты готовы",
   "picker.install_note": "Проверьте компоненты этой версии Prism. Канал обновлений через интернет не настроен.",
   "picker.open": "Открыть папку",
   "picker.recent": "Недавние проекты",

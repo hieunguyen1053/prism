@@ -154,7 +154,7 @@
   "picker.unavailable": "Proje klasörüne erişilemiyor.",
   "picker.checking": "Kurulum denetleniyor…",
   "common.retry": "Yeniden dene",
-  "picker.current": "Güncel",
+  "picker.tools_ready": "Araçlar hazır",
   "picker.install_note": "Prism’in bu sürümüyle gelen bileşenleri denetleyin. Çevrimiçi güncelleme kanalı yapılandırılmadı.",
   "picker.open": "Klasör aç",
   "picker.recent": "Son projeler",

@@ -154,7 +154,7 @@
   "picker.unavailable": "Folder projektu jest niedostępny.",
   "picker.checking": "Sprawdzanie instalacji…",
   "common.retry": "Ponów próbę",
-  "picker.current": "Aktualne",
+  "picker.tools_ready": "Narzędzia gotowe",
   "picker.install_note": "Sprawdź składniki dołączone do tej wersji Prism. Nie skonfigurowano kanału aktualizacji online.",
   "picker.open": "Otwórz folder",
   "picker.recent": "Ostatnie projekty",

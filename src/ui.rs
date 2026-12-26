@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use gpui::{prelude::*, *};
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonRounded, ButtonVariants as _};
@@ -7,10 +10,13 @@ use std::time::Duration;
 
 pub const FONT: &str = "Geist";
 pub const MONO: &str = "Geist Mono";
-pub const BLUE: u32 = 0x3a83f7;
-pub const FOCUS_BLUE: u32 = 0x63a8f8;
 pub const UI_FONT_SIZE: f32 = 14.;
 pub const UI_LINE_HEIGHT: f32 = 20.;
+pub const CONTROL_HEIGHT: f32 = 36.;
+pub const COMPACT_HEIGHT: f32 = 30.;
+pub const CONTROL_RADIUS: f32 = 8.;
+pub const DIALOG_RADIUS: f32 = 18.;
+pub const ICON_BUTTON_SIZE: f32 = 32.;
 pub const CHAT_COMPOSER_RADIUS: f32 = 22.;
 pub const CHAT_BUBBLE_RADIUS: f32 = 20.;
 pub const FRAME_GAP: f32 = 8.;
@@ -54,10 +60,49 @@ pub fn frame_edge(radius: f32, parent: Hsla, stroke: Hsla) -> impl IntoElement {
     .size_full()
 }
 
+/// Semantic colors shared with the static site. Both themes are embedded
+/// in the executable and decoded once. Platform surfaces stay in Palette.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Colors {
+    pub app: Hsla,
+    pub text: Hsla,
+    pub secondary: Hsla,
+    pub muted: Hsla,
+    pub input_border: Hsla,
+    pub focus: Hsla,
+    pub accent: Hsla,
+    pub selected: Hsla,
+    pub success: Hsla,
+    pub success_bg: Hsla,
+    pub warning: Hsla,
+    pub warning_bg: Hsla,
+    pub danger: Hsla,
+    pub danger_bg: Hsla,
+    pub btn: Hsla,
+    pub btn_text: Hsla,
+}
+
+impl Colors {
+    fn for_mode(dark: bool) -> &'static Self {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Themes {
+            light: Colors,
+            dark: Colors,
+        }
+        static THEMES: std::sync::LazyLock<Themes> = std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../assets/palette.json"))
+                .expect("valid bundled Prism palette")
+        });
+        if dark { &THEMES.dark } else { &THEMES.light }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Palette {
+    colors: &'static Colors,
     pub dark: bool,
-    pub app: Hsla,
     pub side: Hsla,
     pub code: Hsla,
     pub conversation: Hsla,
@@ -67,22 +112,30 @@ pub struct Palette {
     pub chat_border: Hsla,
     pub border_heavy: Hsla,
     pub border_light: Hsla,
-    pub focus: Hsla,
     pub panel: Hsla,
     pub right_panel: Hsla,
     pub panel_control: Hsla,
-    pub text: Hsla,
-    pub secondary: Hsla,
-    pub muted: Hsla,
     pub border: Hsla,
     pub hover: Hsla,
     pub active: Hsla,
     pub nav: Hsla,
-    pub btn: Hsla,
-    pub btn_text: Hsla,
     pub card: Hsla,
 }
+
+impl std::ops::Deref for Palette {
+    type Target = Colors;
+
+    fn deref(&self) -> &Self::Target {
+        self.colors
+    }
+}
+
 impl Palette {
+    /// The paper can stay white in dark mode or be inverted in light mode.
+    pub fn paper_accent(inverted: bool) -> Hsla {
+        Colors::for_mode(inverted).accent
+    }
+
     pub fn for_theme(mode: &str, w: &Window) -> Self {
         let dark = mode == "Dark"
             || (mode == "System"
@@ -90,15 +143,17 @@ impl Palette {
                     w.appearance(),
                     WindowAppearance::Dark | WindowAppearance::VibrantDark
                 ));
-        // ChatGPT/Codex's installed app uses a neutral gray scale and alpha
-        // overlays for interaction states. Keep Prism's surface hierarchy and
-        // map its roles to those tokens instead of taking gpui-component's
-        // stock palette.
+        Self::new(dark)
+    }
+
+    // Opaque foregrounds keep small text readable on nested surfaces. Use
+    // neutral overlays for transient interaction and blue for selection.
+    fn new(dark: bool) -> Self {
         let c = |light, dark_color| -> Hsla { rgb(if dark { dark_color } else { light }).into() };
-        let text = c(0x1a1c1f, 0xdfdfdf);
+        let colors = Colors::for_mode(dark);
+        let text = colors.text;
         let black: Hsla = rgb(0x000000).into();
         let white: Hsla = rgb(0xffffff).into();
-        let focus: Hsla = rgb(FOCUS_BLUE).into();
         let border = if dark {
             white.opacity(0.08)
         } else {
@@ -122,14 +177,14 @@ impl Palette {
         let active = if dark {
             white.opacity(0.12)
         } else {
-            text.opacity(0.04)
+            text.opacity(0.09)
         };
         Self {
             dark,
-            app: c(0xffffff, 0x181818),
-            side: c(0xf9f9f9, 0x181818),
+            colors,
+            side: c(0xf7f8fa, 0x181818),
             code: c(0xffffff, 0x212121),
-            conversation: c(0xffffff, 0x181818),
+            conversation: colors.app,
             composer: c(0xffffff, 0x282828),
             user_message: if dark {
                 white.opacity(0.08)
@@ -140,31 +195,13 @@ impl Palette {
             chat_border: border,
             border_heavy,
             border_light,
-            focus: focus.opacity(if dark { 0.7 } else { 1. }),
             panel: c(0xededed, 0x212121),
             right_panel: c(0xededed, 0x1c1c1c),
             panel_control: c(0xffffff, 0x282828),
-            text,
-            secondary: if dark {
-                white.opacity(0.7)
-            } else {
-                text.opacity(0.7)
-            },
-            muted: if dark {
-                white.opacity(0.5)
-            } else {
-                text.opacity(0.5)
-            },
-            nav: if dark {
-                white.opacity(0.7)
-            } else {
-                text.opacity(0.7)
-            },
+            nav: colors.secondary,
             border,
             hover,
             active,
-            btn: c(0x0d0d0d, 0xffffff),
-            btn_text: c(0xffffff, 0x0d0d0d),
             card: c(0xffffff, 0x282828),
         }
     }
@@ -182,15 +219,13 @@ impl Palette {
         Theme::update(cx, |t| {
             t.font_family = FONT.into();
             t.mono_font_family = MONO.into();
-            t.radius = px(8.);
-            t.radius_lg = px(18.);
+            t.radius = px(CONTROL_RADIUS);
+            t.radius_lg = px(DIALOG_RADIUS);
 
-            // Base component tokens follow the app palette, while Prism's
-            // own layout continues to set its original radii and borders.
             t.background = self.card;
             t.foreground = self.text;
             t.border = self.border;
-            t.input = self.border_heavy;
+            t.input = self.input_border;
             t.popover = self.card;
             t.popover_foreground = self.text;
             t.secondary = self.panel_control;
@@ -202,12 +237,12 @@ impl Palette {
             t.sidebar = self.side;
             t.sidebar_foreground = self.nav;
             t.sidebar_border = self.border_light;
-            t.sidebar_accent = self.hover;
-            t.sidebar_accent_foreground = self.text;
+            t.sidebar_accent = self.selected;
+            t.sidebar_accent_foreground = self.accent;
             t.colors.list = self.code;
             t.list_hover = self.hover;
-            t.list_active = self.active;
-            t.list_active_border = self.border;
+            t.list_active = self.selected;
+            t.list_active_border = self.accent;
             t.tab_bar = self.side;
             t.tab_bar_segmented = transparent_black();
             t.tab = self.side;
@@ -215,8 +250,6 @@ impl Palette {
             t.tab_foreground = self.nav;
             t.tab_active_foreground = self.text;
 
-            // The original Prism button helper was borderless. Keep that
-            // treatment and let explicit .outline() calls add a stroke.
             t.button = transparent_black();
             t.button_foreground = self.text;
             t.button_hover = self.hover;
@@ -238,9 +271,23 @@ impl Palette {
             t.button_secondary_hover = self.hover;
             t.button_secondary_active = self.active;
             t.button_secondary_foreground = self.text;
+            t.info = self.accent;
+            t.info_foreground = self.btn_text;
+            t.success = self.success;
+            t.success_foreground = self.btn_text;
+            t.warning = self.warning;
+            t.warning_foreground = self.btn_text;
+            t.danger = self.danger;
+            t.danger_foreground = self.btn_text;
+            t.button_danger = self.danger;
+            t.button_danger_foreground = self.btn_text;
+            t.button_danger_hover = rgb(if self.dark { 0xffb3b7 } else { 0x961b28 }).into();
+            t.button_danger_active = rgb(if self.dark { 0xffc5c8 } else { 0x811521 }).into();
+            t.danger_hover = t.button_danger_hover;
+            t.danger_active = t.button_danger_active;
             t.ring = self.focus;
-            t.link = rgb(BLUE).into();
-            t.link_hover = rgb(BLUE).into();
+            t.link = self.accent;
+            t.link_hover = self.accent;
 
             // Keep client-side frame color in sync with the active GPUI theme.
             t.window_border = self.border;
@@ -264,6 +311,23 @@ pub fn center() -> Div {
 pub fn spacer() -> Div {
     div().flex_1().min_w_0().min_h_0()
 }
+
+pub fn result_list(id: &'static str, name: &'static str) -> Stateful<Div> {
+    col().id(id).role(Role::ListBox).aria_label(name)
+}
+
+/// A pointer moving over the current keyboard selection must not hide it.
+pub fn result_row(id: impl Into<ElementId>, selected: bool, p: Palette) -> Stateful<Div> {
+    row()
+        .id(id)
+        .role(Role::ListBoxOption)
+        .aria_selected(selected)
+        .rounded(px(CONTROL_RADIUS))
+        .cursor_pointer()
+        .when(selected, |r| r.bg(p.selected).text_color(p.accent))
+        .when(!selected, |r| r.hover(move |r| r.bg(p.hover)))
+}
+
 // Update hints in place so an open form retains selection, undo and IME state.
 pub fn localized_input(
     key: &'static str,
@@ -321,19 +385,41 @@ pub fn button(id: impl Into<ElementId>) -> Button {
     Button::new(id)
         .ghost()
         .rounded(ButtonRounded::Size(px(999.)))
-        .text_size(px(14.))
-        .line_height(px(20.))
+        .text_size(px(UI_FONT_SIZE))
+        .line_height(px(UI_LINE_HEIGHT))
         .font_weight(FontWeight::MEDIUM)
         .gap(px(8.))
         .cursor_pointer()
 }
+pub fn primary_button(id: impl Into<ElementId>) -> Button {
+    button(id).primary().h(px(CONTROL_HEIGHT)).px(px(16.))
+}
+pub fn secondary_button(id: impl Into<ElementId>, p: Palette) -> Button {
+    button(id)
+        .h(px(CONTROL_HEIGHT))
+        .px(px(16.))
+        .border_1()
+        .border_color(p.border_heavy)
+}
+pub fn danger_button(id: impl Into<ElementId>) -> Button {
+    button(id).danger().h(px(CONTROL_HEIGHT)).px(px(16.))
+}
+
+pub fn unsaved_dot(p: Palette) -> Div {
+    div()
+        .size(px(7.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(p.accent)
+}
+
 pub fn icon_btn(id: impl Into<ElementId>, name: &str, _p: Palette) -> Button {
     Button::new(id)
         .ghost()
         .compact()
         .xsmall()
-        .size(px(32.))
-        .rounded(ButtonRounded::Size(px(16.)))
+        .size(px(ICON_BUTTON_SIZE))
+        .rounded(ButtonRounded::Size(px(ICON_BUTTON_SIZE / 2.)))
         .icon(icon(name, 14.))
 }
 pub fn tip(s: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -373,22 +459,27 @@ fn content_overlay() -> Div {
 pub fn overlay() -> Div {
     content_overlay().bg(rgba(0x00000044))
 }
+// Let the native input own its border, focus ring and hit area, including
+// the space around a prefix icon. The outer row only reserves layout space.
+pub fn field_input(s: &Entity<InputState>, p: Palette) -> Input {
+    Input::new(s)
+        .min_h(px(CONTROL_HEIGHT))
+        .bg(p.code)
+        .rounded(px(CONTROL_RADIUS))
+        .text_size(px(UI_FONT_SIZE))
+}
 pub fn field(s: &Entity<InputState>, p: Palette) -> Div {
     row()
         .w_full()
-        .h(px(36.))
-        .rounded(px(10.))
-        .bg(p.code)
-        .border_1()
-        .border_color(p.border)
-        .px(px(10.))
-        .child(
-            Input::new(s)
-                .p_0()
-                .appearance(false)
-                .bordered(false)
-                .text_size(px(14.)),
-        )
+        .h(px(CONTROL_HEIGHT))
+        .child(field_input(s, p))
+}
+pub fn search_field(s: &Entity<InputState>, p: Palette) -> Div {
+    row().w_full().h(px(CONTROL_HEIGHT)).child(
+        field_input(s, p)
+            .prefix(icon("search", 16.).text_color(p.muted))
+            .cleanable(true),
+    )
 }
 pub fn paths<T: 'static>(
     dirs: bool,

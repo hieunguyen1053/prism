@@ -154,7 +154,7 @@
   "picker.unavailable": "Le dossier du projet est indisponible.",
   "picker.checking": "Vérification de l’installation…",
   "common.retry": "Réessayer",
-  "picker.current": "À jour",
+  "picker.tools_ready": "Outils prêts",
   "picker.install_note": "Vérifiez les composants fournis avec cette version de Prism. Aucun canal de mise à jour en ligne n’est configuré.",
   "picker.open": "Ouvrir un dossier",
   "picker.recent": "Projets récents",

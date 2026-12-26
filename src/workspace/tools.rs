@@ -25,8 +25,8 @@ pub(super) fn subtab(
         .min_w_0()
         .flex_1()
         .px(px(3.))
-        .text_color(if selected { p.text } else { p.secondary })
-        .when(selected, |b| b.bg(p.card))
+        .text_color(if selected { p.accent } else { p.secondary })
+        .when(selected, |b| b.bg(p.selected))
         .child(label(name, if width < 320. { 12. } else { 13. }, 18.).truncate())
 }
 
@@ -333,9 +333,9 @@ impl Workspace {
             .font_family(MONO);
         for (i, (tag, s)) in page.lines.iter().enumerate() {
             let (prefix, bg) = match tag {
-                ChangeTag::Insert => ("+", rgba(0x22c55e28)),
-                ChangeTag::Delete => ("-", rgba(0xef444428)),
-                _ => (" ", rgba(0x00000000)),
+                ChangeTag::Insert => ("+", p.success_bg),
+                ChangeTag::Delete => ("-", p.danger_bg),
+                _ => (" ", transparent_black()),
             };
             lines = lines.child(
                 row()
@@ -394,8 +394,8 @@ impl Workspace {
                 .min_h(px(39.))
                 .justify_center()
                 .flex_shrink_0()
-                .hover(move |s| s.bg(p.hover))
-                .when(selected, |s| s.bg(p.active))
+                .when(!selected, |s| s.hover(move |s| s.bg(p.hover)))
+                .when(selected, |s| s.bg(p.selected))
                 .child(
                     row()
                         .gap(px(4.))

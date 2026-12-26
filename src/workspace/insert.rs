@@ -53,7 +53,7 @@ fn source_preview(source: &Result<String>, p: Palette) -> impl IntoElement {
         .font_family(MONO)
         .text_size(px(12.))
         .line_height(px(17.))
-        .when(source.is_err(), |view| view.text_color(rgb(0xe06652)))
+        .when(source.is_err(), |view| view.text_color(p.danger))
         .child(source.as_ref().map_or_else(|e| e.to_string(), Clone::clone))
 }
 
@@ -241,15 +241,13 @@ impl Workspace {
                 .child(
                     actions
                         .child(
-                            button("cancel-insert")
+                            secondary_button("cancel-insert", p)
                                 .child(tr!("common.cancel"))
                                 .on_click(cx.listener(|s, _, w, cx| s.cancel_dialog(w, cx))),
                         )
                         .child(
-                            button("apply-insert")
-                                .child(submit)
-                                .bg(p.btn)
-                                .text_color(p.btn_text)
+                            primary_button("apply-insert")
+                                .label(submit)
                                 .disabled(invalid)
                                 .on_click(cx.listener(move |s, _, w, cx| {
                                     if let Ok(source) = &source {

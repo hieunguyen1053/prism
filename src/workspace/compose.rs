@@ -1375,7 +1375,7 @@ impl Workspace {
                     })
                     .tooltip(tr!("chat.usage"))
                     .when(self.editor_width > 574., |d| {
-                        d.child(label(tr!("chat.usage"), 11., 15.).text_color(rgb(BLUE)))
+                        d.child(label(tr!("chat.usage"), 11., 15.).text_color(p.accent))
                     })
                     .on_click(|_, _, cx| cx.open_url(crate::auth::USAGE)),
             );

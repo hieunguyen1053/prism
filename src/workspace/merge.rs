@@ -17,10 +17,11 @@ struct Diff {
     chunks: Vec<Chunk>,
     decisions: Vec<Range<usize>>,
     academic: bool,
-    dark: bool,
+    added_bg: Hsla,
+    deleted_bg: Hsla,
 }
 impl Diff {
-    fn new(proposal: &Proposal, text: &str, columns: usize, dark: bool) -> Self {
+    fn new(proposal: &Proposal, text: &str, columns: usize, p: Palette) -> Self {
         let before = proposal.before.as_deref().unwrap_or_default();
         let lines = proposal.line_hunks();
         let decisions = if proposal.academic() {
@@ -88,7 +89,8 @@ impl Diff {
         Self {
             chunks,
             decisions,
-            dark,
+            added_bg: p.success_bg,
+            deleted_bg: p.danger_bg,
             academic: proposal.academic(),
         }
     }
@@ -101,18 +103,16 @@ impl Diff {
 
 impl SpacerProvider for Diff {
     fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
-        let bg = rgba(if self.dark { 0xef444438 } else { 0xef44441a });
         self.chunks
             .iter()
             .filter(|c| lines.contains(&c.line) && !c.deleted.is_empty())
-            .map(|c| Spacer::above(c.line, c.deleted.len()).with_background(bg.into()))
+            .map(|c| Spacer::above(c.line, c.deleted.len()).with_background(self.deleted_bg))
             .collect()
     }
 }
 impl LineDecorationProvider for Diff {
     fn line_decorations(&self, rows: Range<usize>, _: &App) -> Vec<LineDecoration> {
         let mut bands = vec![];
-        let bg = rgba(if self.dark { 0x22c55e38 } else { 0x22c55e24 });
         let start = self
             .chunks
             .partition_point(|c| c.line + c.added <= rows.start);
@@ -121,7 +121,7 @@ impl LineDecorationProvider for Diff {
                 break;
             }
             for line in chunk.line.max(rows.start)..(chunk.line + chunk.added).min(rows.end) {
-                bands.push(LineDecoration::new(line).with_background(bg.into()))
+                bands.push(LineDecoration::new(line).with_background(self.added_bg))
             }
         }
         bands
@@ -154,7 +154,7 @@ impl Workspace {
         let Some(change) = change.filter(|c| t.saved == c.after) else {
             return;
         };
-        let diff = Rc::new(Diff::new(change, &t.syntax.text, columns, p.dark));
+        let diff = Rc::new(Diff::new(change, &t.syntax.text, columns, p));
         if diff.chunks.is_empty() {
             return;
         }
@@ -229,7 +229,7 @@ impl Workspace {
         let deleted = canvas(
             |_, _, _| (),
             move |bounds, _, w, cx| {
-                let color: Hsla = rgb(if p.dark { 0xfca5a5 } else { 0x991b1b }).into();
+                let color: Hsla = p.danger;
                 w.with_content_mask(Some(ContentMask { bounds }), |w| {
                     let line_height = ed.read(cx).line_height().unwrap_or(fs * 1.4);
                     let left = bounds.origin.x + px(67.);
@@ -347,14 +347,14 @@ impl Workspace {
         }
         controls = controls.child(sep());
         for (keep, id, symbol, tooltip, color) in [
-            (true, "accept-edit", "check", tr!("merge.accept"), 0x4ade80),
-            (false, "reject-edit", "x", tr!("merge.reject"), 0xf87171),
+            (true, "accept-edit", "check", tr!("merge.accept"), p.success),
+            (false, "reject-edit", "x", tr!("merge.reject"), p.danger),
         ] {
             controls = controls.child(
                 icon_btn(id, symbol, p)
                     .size(px(18.))
                     .rounded(px(4.))
-                    .text_color(rgb(color))
+                    .text_color(color)
                     .tooltip(tooltip)
                     .on_click(
                         cx.listener(move |s, _, w, cx| s.decide_review(Some(current), keep, w, cx)),

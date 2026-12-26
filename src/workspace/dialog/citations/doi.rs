@@ -184,22 +184,27 @@ impl Workspace {
         let picker = &self.citations;
         let form = &picker.doi;
         let mut card = card
+            .id("doi-dialog")
+            .role(Role::Dialog)
+            .aria_label(tr!("doi.title"))
             .w(px(608.))
             .p(px(18.))
             .gap(px(10.))
-            .child(row().child(title(tr!("doi.title"))).child(spacer()).child(
-                icon_btn("close-doi", "x", p).on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
-            ))
+            .child(
+                row().child(title(tr!("doi.title"))).child(spacer()).child(
+                    icon_btn("close-doi", "x", p)
+                        .tooltip(tr!("common.close"))
+                        .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
+                ),
+            )
             .child(label(tr!("doi.note"), 13., 18.).text_color(p.secondary))
             .child(
                 row()
                     .gap(px(8.))
                     .child(spacer().child(field(&form.input, p)))
                     .child(
-                        button("lookup-doi")
-                            .h(px(34.))
-                            .px(px(12.))
-                            .bg(p.active)
+                        primary_button("lookup-doi")
+                            .disabled(form.loading.is_some())
                             .child(if form.loading.is_some() {
                                 tr!("doi.looking")
                             } else {
@@ -267,7 +272,7 @@ impl Workspace {
                                     .child(icon("file-text", 14.))
                                     .child(label(name, 14., 18.).truncate())
                                     .child(spacer())
-                                    .child(label(tr!("doi.add"), 13., 18.).text_color(p.focus))
+                                    .child(label(tr!("doi.add"), 13., 18.).text_color(p.accent))
                                     .on_click(
                                         cx.listener(move |s, _, w, cx| s.apply_doi(&path, w, cx)),
                                     ),

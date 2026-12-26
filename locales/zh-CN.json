@@ -154,7 +154,7 @@
   "picker.unavailable": "项目文件夹不可用。",
   "picker.checking": "正在检查安装…",
   "common.retry": "重试",
-  "picker.current": "已是最新版本",
+  "picker.tools_ready": "工具已就绪",
   "picker.install_note": "检查此版本 Prism 附带的组件。尚未配置在线更新渠道。",
   "picker.open": "打开文件夹",
   "picker.recent": "最近的项目",

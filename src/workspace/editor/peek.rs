@@ -218,7 +218,7 @@ impl Workspace {
                     .child(
                         label(key.0.clone(), 13., 19.)
                             .font_family(MONO)
-                            .text_color(p.focus)
+                            .text_color(p.accent)
                             .truncate(),
                     )
                     .child(spacer())
@@ -258,14 +258,16 @@ impl Workspace {
                 let name = key.0.clone();
                 list = list.child(
                     col()
-                        .when(peek.selection == Some(i), |s| s.bg(p.active))
+                        .when(peek.selection == Some(i), |s| s.bg(p.selected))
                         .id(("open-target", i))
                         .p(px(6.))
                         .gap(px(3.))
                         .rounded(px(7.))
                         .flex_shrink_0()
                         .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover))
+                        .when(peek.selection != Some(i), |s| {
+                            s.hover(move |s| s.bg(p.hover))
+                        })
                         .child(title(target.title.clone()).truncate())
                         .when(!target.description.is_empty(), |s| {
                             s.child(
@@ -277,7 +279,7 @@ impl Workspace {
                         .child(
                             row()
                                 .gap(px(6.))
-                                .text_color(p.focus)
+                                .text_color(p.accent)
                                 .child(icon("arrow-up-right", 14.))
                                 .child(
                                     label(format!("{}:{}", target.path, target.line), 12., 17.)

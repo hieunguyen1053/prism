@@ -119,6 +119,7 @@ impl Workspace {
         if !failed {
             self.spell.unavailable = None;
         }
+        let spelling_color = gpui_component::Theme::global(cx).danger;
         let decorations = self
             .spell
             .found
@@ -128,7 +129,7 @@ impl Workspace {
                     item.range.clone(),
                     HighlightStyle {
                         underline: Some(UnderlineStyle {
-                            color: Some(rgb(0xe2583e).into()),
+                            color: Some(spelling_color),
                             thickness: px(1.),
                             wavy: true,
                         }),

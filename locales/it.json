@@ -154,7 +154,7 @@
   "picker.unavailable": "La cartella del progetto non è disponibile.",
   "picker.checking": "Verifica installazione…",
   "common.retry": "Riprova",
-  "picker.current": "Aggiornato",
+  "picker.tools_ready": "Strumenti pronti",
   "picker.install_note": "Verifica i componenti inclusi in questa versione di Prism. Non è configurato alcun canale di aggiornamento online.",
   "picker.open": "Apri cartella",
   "picker.recent": "Progetti recenti",

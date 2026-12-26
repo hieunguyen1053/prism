@@ -47,6 +47,8 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn mark_live(&mut self, cx: &mut Context<Self>) {
+        let colors = gpui_component::Theme::global(cx);
+        let (error, warning, info) = (colors.danger, colors.warning, colors.info);
         for tab in &mut self.tabs {
             let Some(ed) = tab.editor.as_ref().filter(|_| tab.kind == Kind::Tex) else {
                 continue;
@@ -63,16 +65,16 @@ impl Workspace {
                 for item in self.tools.live.items.iter().filter(|f| f.path == tab.rel) {
                     let r = &item.problem.range;
                     let color = match item.severity {
-                        "warning" => 0xd97706,
-                        "info" => 0x0284c7,
-                        _ => 0xdc2626,
+                        "warning" => warning,
+                        "info" => info,
+                        _ => error,
                     };
                     marks.push(TextDecoration::new(
                         r.clone(),
                         HighlightStyle {
                             underline: Some(UnderlineStyle {
                                 thickness: px(1.),
-                                color: Some(rgb(color).into()),
+                                color: Some(color),
                                 wavy: true,
                             }),
                             ..Default::default()

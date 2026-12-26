@@ -180,7 +180,7 @@ impl Workspace {
         }
         match self.mcp_preview(client, session, p, cx) {
             Ok(block) => content = content.child(block.mt(px(8.))),
-            Err(e) => return content.child(hint(e.to_string(), p).text_color(error_color(p))),
+            Err(e) => return content.child(hint(e.to_string(), p).text_color(p.danger)),
         }
         content
             .child(hint(tr!("mcp.private"), p).px(px(12.)))
