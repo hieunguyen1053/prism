@@ -21,7 +21,7 @@ pub struct Template {
     pub description: String,
     pub tags: Vec<String>,
     pub document_class: String,
-    pub content: String,
+    content: Option<String>,
     pub main_file_name: String,
     pub has_bibliography: bool,
 }
@@ -113,12 +113,28 @@ impl Template {
             .split_whitespace()
             .all(|term| text.contains(term))
     }
+    // Compile the same source during packaging and in the editor. The
+    // template cache must include every style and font used by the examples.
+    fn example(&self) -> Option<&'static str> {
+        match self.id.as_str() {
+            "vietnamese-cv" => Some(include_str!("../assets/templates/vietnamese-cv/main.tex")),
+            "vietnamese-report" => Some(include_str!(
+                "../assets/templates/vietnamese-report/main.tex"
+            )),
+            _ => None,
+        }
+    }
+
     pub fn skeleton(&self) -> String {
-        match self.content.split_once("\\begin{document}") {
+        let source = self
+            .example()
+            .or(self.content.as_deref())
+            .expect("bundled template source");
+        match source.split_once("\\begin{document}") {
             Some((prefix, _)) => {
                 format!("{prefix}\\begin{{document}}\n\\mbox{{}}\n\\end{{document}}\n")
             }
-            None => self.content.clone(),
+            None => source.to_owned(),
         }
     }
 }
@@ -174,8 +190,10 @@ pub fn create(
     };
     // Vietnamese templates include a complete, editable example. Guided
     // generation only needs the preamble and the user's own description.
-    if template.category == "vietnamese" && purpose.trim().is_empty() {
-        write_new(&template.main_file_name, &template.content)?;
+    if let Some(example) = template.example()
+        && purpose.trim().is_empty()
+    {
+        write_new(&template.main_file_name, example)?;
     } else {
         write_new(&template.main_file_name, &template.skeleton())?;
     }
@@ -614,7 +632,7 @@ mod tests {
             let source = read(&root, "main.tex")?;
             assert!(source.contains(r"\XeTeXinputnormalization=1"));
             if t.category == "vietnamese" {
-                assert_eq!(source, t.content);
+                assert_eq!(source, t.example().unwrap());
                 assert!(t.matches("tieng viet"));
             } else {
                 assert!(source.contains(r"\mbox{}"));

@@ -14,7 +14,8 @@ FIXED = (
 )
 PATTERNS = (
     "locales/*.json", "src/**/*.rs", "src/agent/*.sb", "src/conversation/research/*.md", "patches/*.patch", "scripts/*.sh", "scripts/*.ps1", "scripts/*.py",
-    "assets/fonts/*.ttf", "assets/mcp/*.svg", "assets/templates/*.pdf", "tests/fixtures/*/main.tex",
+    "assets/fonts/*.ttf", "assets/mcp/*.svg", "assets/templates/*.pdf",
+    "assets/templates/**/*.tex", "tests/fixtures/*/main.tex",
     "tests/fixtures/*/*.bib", "tests/documents/*", "tests/tex-resources/*.tex", "tests/*.py", "licenses/*.txt",
 )
 

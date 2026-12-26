@@ -1,0 +1,123 @@
+%----------------------------------------------------------------------------------------
+%	PACKAGES AND OTHER DOCUMENT CONFIGURATIONS
+%----------------------------------------------------------------------------------------
+
+\documentclass[12pt]{article}
+\ifdefined\XeTeXinputnormalization\XeTeXinputnormalization=1\fi
+\usepackage{babel}
+\babelprovide[import,main]{vietnamese}
+\usepackage{amsmath}
+\usepackage{graphicx}
+
+
+\usepackage[hypertexnames=false]{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+}
+
+
+\begin{document}
+
+\begin{titlepage}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}}
+
+\centering % Căn lề giữa
+
+%----------------------------------------------------------------------------------------
+%	HEADING
+%----------------------------------------------------------------------------------------
+
+% Tên trường
+\textbf{\LARGE Đại học quốc gia TP.HCM}
+\\[0.2cm]
+\textbf{\Large Trường Đại học Công nghệ Thông tin}\\[1.5cm]
+
+% Logo trường
+
+% Để thêm logo, thay dòng dưới bằng \includegraphics[height=3cm]{logo.png}
+\fbox{\parbox[c][3cm][c]{3.6cm}{\centering Logo}}\\[1.5cm]
+
+% Chuyên ngành
+\textbf{\Large Ngành ...}\\[0.5cm]
+
+% Môn học
+\textbf{\large Môn học: ... }\\[1.0cm]
+
+%----------------------------------------------------------------------------------------
+%	TITLE
+%----------------------------------------------------------------------------------------
+
+\HRule \\[0.4cm]
+{ \huge \bfseries Tiêu đề ...}\\[0.4cm]
+\HRule \\[1.5cm]
+
+%----------------------------------------------------------------------------------------
+%	TÁC GIẢ
+%----------------------------------------------------------------------------------------
+
+\begin{minipage}{0.4\textwidth}
+\begin{flushleft} \large
+\emph{Học viên:}\\
+Tên SV1 -- MSSV1 % Tên SV
+\end{flushleft}
+\end{minipage}
+~
+\begin{minipage}{0.4\textwidth}
+\begin{flushright} \large
+\emph{Giảng viên:} \\
+Tên Giảng Viên % Tên GV
+\end{flushright}
+\end{minipage}\\[2cm]
+
+
+%----------------------------------------------------------------------------------------
+%	NỘI DUNG
+%----------------------------------------------------------------------------------------
+
+
+\vfill
+
+\end{titlepage}
+
+
+\section{Mục thứ nhất}
+
+Viết nội dung tại đây
+
+
+\section{Mục thứ hai}
+
+\begin{figure}[h]
+    \centering
+    \fbox{\parbox[c][4cm][c]{0.5\textwidth}{\centering Hình minh họa}}
+    \caption{Chèn ảnh}
+\end{figure}
+
+\section{Mục thứ ba}
+
+
+\begin{table}[h!]
+\begin{center}
+\begin{tabular}{ |c| c| c| c| }
+\hline
+ & Cột 1 & Cột 2 & Cột 3 \\
+\hline
+ Hàng 1 & 276.27 & 326.55 & 237.86 \\
+ \hline
+
+\end{tabular}
+\end{center}
+\caption{Thêm bảng số liệu}
+\end{table}
+
+
+\end{document}
+
+% Adapted from Template báo cáo ĐHCNTT - ĐHQGTPHCM by Ho Sy Tuyen.
+% https://www.overleaf.com/latex/templates/template-bao-cao-dhcntt-dhqgtphcm/hxcjxvvhvcbb
+% CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+% Updated for Unicode input and Tectonic. Replaced institutional artwork and example photo with editable placeholders. Enabled Unicode Vietnamese.

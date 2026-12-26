@@ -1,0 +1,180 @@
+\documentclass[a4paper, 11pt]{article}
+\ifdefined\XeTeXinputnormalization\XeTeXinputnormalization=1\fi
+
+% Your full name
+\def\name{Hoàng Anh Đức}
+
+% Vietnamese in LaTeX
+\usepackage{babel}
+\babelprovide[import,main]{vietnamese}
+
+% Redefine Maketitle
+
+\makeatletter
+\def\@maketitle{%
+  \newpage
+  \null
+  \vskip 2em%
+  \begin{center}%
+  \let \footnote \thanks
+    {\bf CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM \\
+                \underline{Độc lập -- Tự do -- Hạnh phúc}
+    }
+    \vskip 1.5em%
+    {\Large\bf \@title \par}%
+    \vskip 2em%
+%    {\large
+%      \lineskip .5em%
+%      \begin{tabular}[t]{c}%
+%        \@author
+%      \end{tabular}\par}%
+%    \vskip 1em%
+%    {\large \@date}%
+  \end{center}%
+  \par
+  \vskip 1.5em}
+\makeatother
+
+% Table
+\usepackage{tabularx}
+\usepackage{multirow}
+
+% Section/Subsection Numbering
+\renewcommand\thesection{\Roman{section}.}
+\renewcommand\thesubsection{\arabic{subsection}.}
+
+% Adjust paper's margins
+\usepackage{geometry}
+\geometry{
+    a4paper,
+    total={170mm,257mm},
+    left=20mm,
+    top=20mm,
+}
+
+%% Hyperlinks
+\usepackage{hyperref, color}								% to use hyperlinks
+\definecolor{linkcolour}{rgb}{0,0.2,0.6}			% hyperlinks setup
+\hypersetup{colorlinks,
+            breaklinks,
+            urlcolor=linkcolour,
+            linkcolor=linkcolour,
+            unicode=true,
+            pdfauthor={\name},
+            pdftitle={Lý lịch khoa học: \name},
+            pdfsubject={Lý lịch khoa học: \name},
+            pdfkeywords={\name, Lý lịch khoa học},
+            pdfproducer={LaTeX},
+            pdfcreator={Tectonic}
+}
+
+\title{LÝ LỊCH KHOA HỌC \\ \tiny\emph{(Dựa theo mẫu tại Thông tư số 09/2017/TT-BGDĐT ngày 04/04/2017 của Bộ trưởng Bộ GDĐT)}}
+
+\begin{document}
+\pagestyle{empty}
+
+\maketitle
+\thispagestyle{empty}
+
+\section{LÝ LỊCH SƠ LƯỢC}
+
+\begin{tabularx}{\columnwidth}{XXXX}
+\multicolumn{2}{l}{Họ và tên: } & \multicolumn{2}{l}{Giới tính: }\\
+\multicolumn{2}{l}{Ngày, tháng, năm sinh: } & \multicolumn{2}{l}{Nơi sinh:} \\
+\multicolumn{2}{l}{Quê quán:} & \multicolumn{2}{l}{Dân tộc:} \\
+\multicolumn{2}{l}{Học vị cao nhất: } & \multicolumn{2}{l}{Năm, nơi nhận học vị: }\\
+\multicolumn{2}{l}{Chức danh khoa học cao nhất: } & \multicolumn{2}{l}{Năm bổ nhiệm:} \\
+\multicolumn{4}{l}{Chức vụ (hiện tại hoặc trước khi nghỉ hưu):} \\
+\multicolumn{4}{l}{Đơn vị công tác (hiện tại hoặc trước khi nghỉ hưu):} \\
+\multicolumn{4}{l}{Chỗ ở riêng hoặc địa chỉ liên lạc:} \\
+Điện thoại liên hệ: & CQ: & NR: & DĐ: \\
+\multicolumn{2}{l}{Fax:} & \multicolumn{2}{l}{Email (cá nhân): } \\
+\multicolumn{2}{l}{Trang cá nhân: } & \multicolumn{2}{l}{Email (công việc):} \\
+Số CMND: & Nơi cấp: & Ngày cấp: & \\
+\end{tabularx}
+
+\section{QUÁ TRÌNH ĐÀO TẠO}
+
+\subsection{Đại học}
+
+\begin{tabularx}{\columnwidth}{XX}
+Ngành học:  & Hệ đào tạo: \\
+\multicolumn{2}{l}{Nơi đào tạo: } \\
+Nước đào tạo:  & Năm tốt nghiệp: \\
+\end{tabularx}
+
+\subsection{Sau đại học}
+
+\begin{tabularx}{\columnwidth}{p{0.45cm}p{12cm}X}
+$-$ & \multicolumn{2}{l}{Thạc sĩ chuyên ngành: }\\
+ & Nơi đào tạo:  & Năm cấp bằng: \\
+ & \multicolumn{2}{l}{Tên luận văn: }\\
+$-$ & \multicolumn{2}{l}{Tiến sĩ chuyên ngành: }\\
+ & Nơi đào tạo: & Năm cấp bằng: \\
+ & \multicolumn{2}{l}{Tên luận văn: }\\
+\end{tabularx}
+
+\subsection{Ngoại ngữ}
+
+\begin{tabularx}{\columnwidth}{p{0.45cm}XX}
+1. &  & Mức độ sử dụng: \\
+2. &  & Mức độ sử dụng: \\
+\end{tabularx}
+
+\section{QUÁ TRÌNH CÔNG TÁC}
+
+\begin{tabularx}{\columnwidth}{|X|X|X|}
+\hline
+Thời gian & Nơi công tác & Công việc đảm nhiệm \\
+\hline
+& & \\
+\hline
+\end{tabularx}
+
+\section{QUÁ TRÌNH NGHIÊN CỨU KHOA HỌC}
+
+\subsection{Các đề tài nghiên cứu khoa học đã và đang tham gia}
+
+\begin{tabularx}{\columnwidth}{|p{0.65cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|}
+\hline
+TT & Năm bắt đầu/Năm hoàn thành & Đề tài cấp (NN, Bộ, ngành, trường) & Trách nhiệm tham gia trong đề tài \\
+\hline
+& & & \\
+\hline
+\end{tabularx}
+
+\subsection{Các công trình khoa học đã công bố}
+
+\noindent{\large Tạp chí khoa học}
+\begin{enumerate}
+\item Duc A. Hoang. The title of the work. The name of the journal \textbf{2}(2) (2020). An optional note, 201--213.
+\end{enumerate}
+
+\noindent{\large Kỷ yếu hội thảo}
+\begin{enumerate}
+\item Duc A. Hoang. The title of the work. In: Proceedings of A Very Important Conference. Vol. 0000. LNCS. 2019, pp.~201--213. An optional note.
+\item Duc A. Hoang. The title of the works. In: Proceedings of A Very Important Conference. Vol. 0000. LNCS. 2019, pp.~214--220. doi: 10222.343535. Ghi chú về bài báo.
+\end{enumerate}
+
+\vskip 1em
+
+\begin{flushright}
+\begin{tabular}{c}
+Hà Nội, \today \\
+{\bf Người khai ký tên} \\
+(Ghi rõ chức danh khoa học, học vị) \\
+\\
+\\
+\\
+\\
+\\
+\name
+\end{tabular}
+\end{flushright}
+
+\end{document}
+
+% Adapted from Lý lịch khoa học by Duc A. Hoang.
+% https://www.overleaf.com/latex/templates/ly-lich-khoa-hoc/tgxzgkzdsbpk
+% CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+% Updated for Unicode input and Tectonic. Restored sample publications from the published PDF as editable lists instead of requiring Biber.

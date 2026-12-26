@@ -9,9 +9,10 @@ tmp=$(mktemp -d "$PWD/.work/tmp/tex-XXXXXXXX")
 trap 'rm -r -- "$tmp"' EXIT
 export TECTONIC_CACHE_DIR="$PWD/.work/vendor/tex-cache"
 engine="$PWD/.work/vendor/tectonic"
-for src in tests/fixtures/*/main.tex tests/tex-resources/*.tex; do
+for src in tests/fixtures/*/main.tex tests/tex-resources/*.tex assets/templates/*/main.tex; do
   name=$(basename "$src" .tex)
   if [[ "$name" = main ]]; then name=$(basename "$(dirname "$src")"); fi
+  if [[ "$src" = assets/templates/* ]]; then name="template-$name"; fi
   echo "Checking TeX resources for $name"
   mkdir -p "$tmp/$name"
   cp "$src" "$tmp/$name/main.tex"

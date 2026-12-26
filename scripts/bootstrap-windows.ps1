@@ -69,8 +69,11 @@ try {
     $Sources = @()
     $Sources += Get-ChildItem tests/fixtures -Filter 'main.tex' -File -Recurse
     $Sources += Get-ChildItem tests/tex-resources -Filter '*.tex' -File
+    $Sources += Get-ChildItem assets/templates -Filter 'main.tex' -File -Recurse
     foreach ($Source in $Sources) {
         $Name = if ($Source.Name -eq 'main.tex') { $Source.Directory.Name } else { [IO.Path]::GetFileNameWithoutExtension($Source.Name) }
+        $IsTemplate = $Source.Directory.Parent.Name -eq 'templates'
+        if ($IsTemplate) { $Name = "template-$Name" }
         $Project = Join-Path $Temp $Name
         New-Item -ItemType Directory -Force $Project | Out-Null
         Copy-Item -LiteralPath $Source.FullName -Destination (Join-Path $Project 'main.tex')
