@@ -38,12 +38,18 @@ mkdir .work/active
 LARGE=1 $cleanup auto
 [[ -e target/release/app ]]
 rmdir .work/active
+mkdir -p .work/visual-temp/gui-test .work/tex-work
+echo $$ > .work/visual-temp/gui-test/runner.pid
+echo data > .work/tex-work/input.tex
 PROCESS="$PWD/target/release/app" LARGE=1 $cleanup auto
 [[ -e target/release/app && ! -e target/debug ]]
+[[ -e .work/visual-temp/gui-test/runner.pid && -e .work/tex-work/input.tex ]]
+rm .work/visual-temp/gui-test/runner.pid
 mkdir -p target/debug/incremental
 echo data > target/debug/live
 LARGE=1 $cleanup auto
 [[ ! -e target/release && ! -e target/debug/incremental && -e target/debug/live ]]
+[[ ! -e .work/visual-temp && ! -e .work/tex-work ]]
 ln -s "$sandbox/other" target/release
 if $cleanup clean; then exit 1; fi
 unlink target/release

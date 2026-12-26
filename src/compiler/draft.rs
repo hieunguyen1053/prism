@@ -44,7 +44,7 @@ pub(super) fn preview(
         total = total.saturating_add(entry.metadata()?.len());
         ensure!(
             total <= LIMIT,
-            "Draft snapshots support up to 1 GiB of visible project files. Use Recompile for this project."
+            "Draft snapshots support up to 1 GiB of visible project files. Turn off “Skip images (draft mode)” under Recompile."
         );
         let target = input.join(rel);
         fs::create_dir_all(target.parent().context("Invalid draft path")?)?;

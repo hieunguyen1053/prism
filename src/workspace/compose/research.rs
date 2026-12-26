@@ -1,6 +1,6 @@
 //! Choose a built-in workflow without sending or replacing the current draft.
 use super::*;
-use crate::conversation::research::{ACTIONS, Builtin};
+use crate::conversation::research::Builtin;
 
 impl Chat {
     pub(in crate::workspace) fn builtin(&self) -> Option<Builtin> {
@@ -9,28 +9,6 @@ impl Chat {
 }
 
 impl Workspace {
-    pub(super) fn research_menu(
-        &self,
-        mut menu: Div,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> (Div, usize, f32) {
-        for (i, &task) in ACTIONS.iter().enumerate() {
-            menu = menu.child(
-                menu_item(("research-action", i), "sparkles", task.display_name(), p)
-                    .on_click(cx.listener(move |s, _, w, cx| s.prepare_research(task, w, cx))),
-            );
-        }
-        #[cfg(feature = "visual-tests")]
-        let menu = menu.on_children_prepainted({
-            let layout = self.chat.layout.clone();
-            move |bounds, _, _| {
-                *layout.research_items.borrow_mut() = bounds.iter().map(|b| b.center()).collect()
-            }
-        });
-        (menu, ACTIONS.len(), 220.)
-    }
-
     pub(in crate::workspace) fn prepare_research(
         &mut self,
         task: Builtin,
@@ -313,16 +291,44 @@ impl Workspace {
         d: &mut crate::exercise::Driver<'_, Self>,
         task: Builtin,
     ) -> Result<()> {
-        let at = d.read(|s, _| s.chat.layout.research.get())?;
-        d.click(at.x.into(), at.y.into()).await?;
-        d.until("Open research actions", |s, _| {
-            matches!(s.menu, Some((Popup::Research, _)))
-        })
-        .await?;
-        d.shot("research-menu")?;
-        let i = ACTIONS.iter().position(|t| *t == task).unwrap();
-        let at = d.read(|s, _| s.chat.layout.research_items.borrow()[i])?;
-        d.click(at.x.into(), at.y.into()).await?;
+        d.change(|s, w, cx| {
+            let question = s.chat.draft(cx);
+            let draft = if question.is_empty() {
+                question
+            } else {
+                format!(" {question}")
+            };
+            s.chat.set(draft, w, cx);
+            s.focus_chat(w, cx);
+            s.chat
+                .input
+                .update(cx, |f, cx| f.set_selected_range(0..0, cx));
+        })?;
+        d.type_text("/").await?;
+        let index = d
+            .read(|s, cx| {
+                s.completions(cx).iter().position(|item| {
+                    item.label == format!("/{}", task.title().to_lowercase().replace(' ', "-"))
+                })
+            })?
+            .context("Missing research slash command")?;
+        d.shot("research-slash")?;
+        if task == Builtin::Literature {
+            let at = d
+                .read(|s, _| {
+                    let scroll = &s.chat.suggest_scroll;
+                    scroll
+                        .bounds_for_item(index + 2)
+                        .map(|item| item.center() + scroll.offset())
+                })?
+                .context("Missing literature review row")?;
+            d.click(at.x.into(), at.y.into()).await?;
+        } else {
+            for _ in 0..index {
+                d.key("down").await?;
+            }
+            d.key("enter").await?;
+        }
         d.until("Inspectable research draft", |s, _| {
             s.chat.builtin() == Some(task) && !s.chat.animating()
         })
@@ -433,8 +439,8 @@ impl Workspace {
             s.active_editor()
                 .unwrap()
                 .update(cx, |e, cx| e.set_selected_range(0..claim.len(), cx));
-            s.prepare_research(Builtin::Verification, w, cx);
         })?;
+        Self::choose_research(d, Builtin::Verification).await?;
         d.until("Resolve the selected claim", |s, _| {
             s.chat.pending_pins == 0 && !s.chat.animating()
         })

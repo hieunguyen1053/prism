@@ -210,7 +210,7 @@ impl SettingsWindow {
                         },
                     )
             }
-            Field::Account(_) | Field::GitSync | Field::Git => {
+            Field::Account(_) | Field::GitHubSync | Field::Git => {
                 self.integration_row(field, width, p, cx)
             }
         }

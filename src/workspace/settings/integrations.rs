@@ -74,7 +74,7 @@ impl SettingsWindow {
                     .map(|a| format!("@{}", a.login)),
                 false,
             ),
-            Field::GitSync => ("arrow-down-up", None, false),
+            Field::GitHubSync => ("arrow-down-up", None, false),
             Field::Git => ("git-branch", None, false),
             _ => unreachable!(),
         };
@@ -157,7 +157,7 @@ impl SettingsWindow {
             );
         let id = match field {
             Field::Account(s) => ("service", s as usize),
-            Field::GitSync => ("git-action", 0),
+            Field::GitHubSync => ("git-action", 0),
             _ => ("git-action", 1),
         };
         div()
@@ -194,13 +194,18 @@ impl SettingsWindow {
                 w.activate_window();
             }
             target.view.update(cx, |s, cx| {
-                if s.dialog.is_some() {
+                if s.dialog.is_some() || s.versions.is_some() {
                     return;
                 }
-                if field == Field::GitSync {
-                    s.open_git_sync(w, cx);
+                if field == Field::GitHubSync {
+                    if s.hub.is_none() {
+                        s.open_hub(w, cx);
+                    }
+                } else if s.collaboration.busy || s.hub.as_ref().is_some_and(|h| h.busy.is_some()) {
+                    s.msg(tr!("hub.wait"), true, cx);
                 } else {
-                    s.open_collaboration(false, w, cx);
+                    s.close_hub(w, cx);
+                    s.open_advanced(w, cx);
                 }
             })
         });

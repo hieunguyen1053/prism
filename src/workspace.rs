@@ -21,8 +21,10 @@ mod sidebar;
 mod snippets;
 mod timeline;
 mod tools;
+mod versions;
 
 mod insert;
+mod integrations;
 
 use crate::{
     compiler, history, latex, local_history, pdf,
@@ -74,23 +76,24 @@ enum Resize {
 enum Popup {
     Add(String),
     NewChat,
-    Research,
     ImageZoom,
     OpenEditor,
     OutlineFilter,
     TimelineFilter,
     TimelineActions,
     TimelineEntry(timeline::Version),
-    McpAccess,
+    ProblemActions,
     File(String),
+    Compile,
     Zoom(bool),
     Model,
     Effort,
     Permission,
+    McpAccess,
     Spelling(gpui_component::input::Misspelling),
     Editor,
     Chat(usize),
-    History,
+    Snapshot(usize),
     Version(String),
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +126,8 @@ enum Dialog {
 }
 #[derive(Default)]
 struct BuildState {
+    // The workspace's selected mode. The last successful preview can be
+    // different while a new build is running, cancelled or unsuccessful.
     draft: bool,
     job: Option<compiler::Job>,
     report: Option<compiler::Report>,
@@ -159,11 +164,15 @@ pub struct Workspace {
     rename: dialog::rename::Rename,
     tools: Tools,
     side: Side,
+    hub: Option<integrations::Hub>,
     open_dirs: HashSet<String>,
     document_outline: outline::Outline,
     outline: bool,
     outline_height: f32,
     timeline: timeline::Timeline,
+    versions: Option<versions::State>,
+    version_request: u64,
+    undo_restore: Option<(u64, local_history::snapshots::Plan)>,
     collaboration: collaboration::State,
     resize: Option<Resize>,
     commands: actions::Commands,
@@ -247,7 +256,11 @@ impl Workspace {
         let search = input("input.files", w, cx);
         cx.subscribe_in(&entry, w, |s, _, ev: &InputEvent, w, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
-                s.submit_dialog(w, cx)
+                if s.versions.is_some() {
+                    s.submit_version_label(w, cx);
+                } else {
+                    s.submit_dialog(w, cx)
+                }
             }
             cx.notify()
         })
@@ -285,7 +298,19 @@ impl Workspace {
             if w.window_handle() == handle && !w.has_active_prompt() && !crate::menus::is_focused(e)
             {
                 let _ = view.update(cx, |s, cx| {
-                    if s.inline_key(e, w, cx) || s.editor_binding(e, w, cx) {
+                    if s.versions.is_some() {
+                        if s.version_key(e, w, cx) {
+                            w.prevent_default();
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    } else if s.hub.is_some() {
+                        if e.keystroke.key == "escape" {
+                            s.close_hub(w, cx);
+                            w.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    } else if s.inline_key(e, w, cx) || s.editor_binding(e, w, cx) {
                         w.prevent_default();
                         cx.stop_propagation();
                         cx.notify();
@@ -321,11 +346,15 @@ impl Workspace {
             rename: dialog::rename::Rename::new(w, cx),
             tools: Tools::default(),
             side: Side::Files,
+            hub: None,
             open_dirs: HashSet::new(),
             document_outline: Default::default(),
             outline: true,
             outline_height: 0.,
             timeline: Default::default(),
+            versions: None,
+            version_request: 0,
+            undo_restore: None,
             collaboration: collaboration::State::new(w, cx),
             resize: None,
             commands: actions::Commands::new(w, cx),
@@ -367,6 +396,7 @@ impl Workspace {
         }
         this._watcher = this.watch_project(w, cx).ok();
         this.load_files(cx);
+        this.capture_project("You", cx);
         let first = requested.or_else(|| project::initial(&this.files));
         if let Some(file) = first {
             this.open_tab(file, w, cx);
@@ -390,7 +420,7 @@ impl Workspace {
         })
         .detach();
         cx.observe_window_activation(w, |v, w, cx| {
-            if w.is_window_active() {
+            if w.is_window_active() && !v.versions.as_ref().is_some_and(|s| s.restoring) {
                 v.refresh_project(w, cx);
                 v.refresh_git_view(w, cx);
                 v.refresh_timeline(cx);
@@ -419,7 +449,7 @@ impl Workspace {
                 this.show_panel(Panel::CitationHealth, cx)
             }
             "version" => this.open_collaboration(false, w, cx),
-            "history" => this.open_commit_history(w, cx),
+            "history" => this.open_history(w, cx),
             "warnings" | "log" => this.show_panel(Panel::Log, cx),
             "search" | "search-light" => this.modal(Dialog::Search, w, cx),
             _ if settings::settings_scene().is_some() => {
@@ -452,6 +482,16 @@ impl Workspace {
         pane_space(f32::from(w.viewport_size().width), self.sidebar_width) - self.editor_width
     }
     fn msg(&mut self, msg: impl Into<String>, error: bool, cx: &mut Context<Self>) {
+        self.show_notice(msg, error, if error { 8 } else { 3 }, cx);
+    }
+    fn show_notice(
+        &mut self,
+        msg: impl Into<String>,
+        error: bool,
+        seconds: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.undo_restore = None;
         self.next_notice += 1;
         let id = self.next_notice;
         self.notice = Some(Notice {
@@ -462,11 +502,12 @@ impl Workspace {
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_secs(if error { 8 } else { 3 }))
+                .timer(Duration::from_secs(seconds))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if v.notice.as_ref().is_some_and(|m| m.id == id) {
                     v.notice = None;
+                    v.undo_restore = None;
                     cx.notify()
                 }
             });
@@ -477,6 +518,11 @@ impl Workspace {
         self.msg(format!("{e:#}"), true, cx);
     }
     fn close(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.versions.as_ref().is_some_and(|v| v.restoring)
+            || self.hub.as_ref().is_some_and(|h| h.busy.is_some())
+        {
+            return false;
+        }
         if self.quitting {
             return true;
         }
@@ -603,7 +649,12 @@ impl Workspace {
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         let cmd = m.platform ^ m.control;
-        if self.snippet_key(e, w, cx) {
+        if matches!(self.menu, Some((Popup::Compile, _)))
+            && !m.modified()
+            && matches!(key, "enter" | "space")
+        {
+            self.run_command(crate::menus::Command::Draft, w, cx);
+        } else if self.snippet_key(e, w, cx) {
         } else if key == "escape" {
             if self.menu.take().is_some() {
             } else if self.dialog == Some(Dialog::Symbols) {
@@ -815,44 +866,48 @@ impl Render for Workspace {
             0.595
         };
         self.editor_width = split_width(inner, editor_ratio);
-        let sidebar = self.sidebar(p, w, cx);
-        let editor = self.render_editor(p, w, cx);
-        let right = self.render_right(p, w, cx);
-        let panes = row()
-            .relative()
-            .w_full()
-            .min_h_0()
-            .flex_1()
-            .bg(p.side)
-            .items_stretch()
-            .overflow_hidden()
-            .child(sidebar)
-            .child(
-                row()
-                    .relative()
-                    .my(px(FRAME_GAP))
-                    .mr(px(FRAME_GAP))
-                    .flex_1()
-                    .items_stretch()
-                    .bg(p.code)
-                    .rounded(px(WORKSPACE_RADIUS))
-                    .overflow_hidden()
-                    .child(editor)
-                    .child(
-                        col()
-                            .relative()
-                            .my(px(FRAME_GAP))
-                            .ml(px(FRAME_GAP))
-                            .mr(px(FRAME_GAP))
-                            .flex_1()
-                            .overflow_hidden()
-                            .child(right)
-                            .child(frame_edge(PANEL_RADIUS, p.code, p.border_heavy)),
-                    )
-                    .child(frame_edge(WORKSPACE_RADIUS, p.side, p.border_heavy)),
-            )
-            .child(self.divider(Resize::Side, self.sidebar_width, cx))
-            .child(self.divider(Resize::Editor, self.sidebar_width + self.editor_width, cx));
+        let panes = if self.versions.is_some() {
+            self.history_layout(width, p, cx)
+        } else {
+            let sidebar = self.sidebar(p, w, cx);
+            let editor = self.render_editor(p, w, cx);
+            let right = self.render_right(p, w, cx);
+            row()
+                .relative()
+                .w_full()
+                .min_h_0()
+                .flex_1()
+                .bg(p.side)
+                .items_stretch()
+                .overflow_hidden()
+                .child(sidebar)
+                .child(
+                    row()
+                        .relative()
+                        .my(px(FRAME_GAP))
+                        .mr(px(FRAME_GAP))
+                        .flex_1()
+                        .items_stretch()
+                        .bg(p.code)
+                        .rounded(px(WORKSPACE_RADIUS))
+                        .overflow_hidden()
+                        .child(editor)
+                        .child(
+                            col()
+                                .relative()
+                                .my(px(FRAME_GAP))
+                                .ml(px(FRAME_GAP))
+                                .mr(px(FRAME_GAP))
+                                .flex_1()
+                                .overflow_hidden()
+                                .child(right)
+                                .child(frame_edge(PANEL_RADIUS, p.code, p.border_heavy)),
+                        )
+                        .child(frame_edge(WORKSPACE_RADIUS, p.side, p.border_heavy)),
+                )
+                .child(self.divider(Resize::Side, self.sidebar_width, cx))
+                .child(self.divider(Resize::Editor, self.sidebar_width + self.editor_width, cx))
+        };
         let mut workspace = col()
             .relative()
             .size_full()
@@ -882,6 +937,9 @@ impl Render for Workspace {
                 cx.listener(|v, _, _, cx| v.end_resize(cx)),
             )
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
+                if s.versions.is_some() || s.hub.is_some() {
+                    return;
+                }
                 if f32::from(w.mouse_position().x) < s.sidebar_width {
                     s.import_files(paths.0.to_vec(), "", cx)
                 } else {
@@ -889,19 +947,29 @@ impl Render for Workspace {
                 }
             }))
             .child(panes);
-        if self.dialog.is_none()
+        if self.versions.is_none()
+            && self.hub.is_none()
+            && self.dialog.is_none()
             && self.menu.is_none()
             && let Some(toolbar) = self.selection_toolbar(p, w, cx)
         {
             workspace = workspace.child(toolbar);
         }
-        if self.dialog.is_none()
+        if self.versions.is_none()
+            && self.hub.is_none()
+            && self.dialog.is_none()
             && self.menu.is_none()
             && let Some(card) = self
                 .inline_card(p, w, cx)
                 .or_else(|| self.reference_card(p, w, cx))
         {
             workspace = workspace.child(card);
+        }
+        if let Some(hub) = &self.hub {
+            workspace = workspace.child(self.github_modal(hub, p, w, cx));
+        }
+        if let Some(sheet) = self.version_sheet(p, cx) {
+            workspace = workspace.child(sheet);
         }
         if self.dialog.is_some() {
             workspace = workspace.child(self.render_dialog(p, cx))
@@ -938,9 +1006,25 @@ impl Render for Workspace {
                                     .text_color(rgb(if m.error { 0xdc2626 } else { 0x16a34a })),
                                 )
                                 .child(label(m.message.clone(), 13., 18.).line_clamp(4))
+                                .when(
+                                    self.undo_restore
+                                        .as_ref()
+                                        .is_some_and(|(id, _)| *id == m.id),
+                                    |r| {
+                                        r.child(
+                                            button("undo-restore")
+                                                .child(tr!("menu.undo"))
+                                                .text_color(p.focus)
+                                                .on_click(cx.listener(|s, _, w, cx| {
+                                                    s.undo_project_restore(w, cx)
+                                                })),
+                                        )
+                                    },
+                                )
                                 .child(icon_btn("dismiss-notice", "x", p).size(px(20.)).on_click(
                                     cx.listener(|s, _, _, cx| {
                                         s.notice = None;
+                                        s.undo_restore = None;
                                         cx.notify()
                                     }),
                                 )),

@@ -7,7 +7,7 @@ status: unreleased
 
 ## Comment on a passage
 
-Make an initial commit, then select a passage and choose **Comment on selection**, or open **Version → Comments**. Type a comment and press **Enter** to post locally. Select a quotation to jump to it. You can reply, resolve or reopen a discussion. If the passage moved, use **Refresh**. If it was deleted or occurs in several indistinguishable places, select the intended text and choose **Reattach**.
+Make an initial commit, then select a passage and choose **Comment on Selection…**, or select **Review → Comments** in the right-hand Tools panel. Type a comment and press **Enter** to post locally. Select a quotation to jump to it. You can reply, resolve or reopen a discussion. If the passage moved, use **Refresh**. If it was deleted or occurs in several indistinguishable places, select the intended text and choose **Reattach**.
 
 ## Store and exchange discussions
 

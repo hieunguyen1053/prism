@@ -67,8 +67,6 @@ impl Workspace {
     }
 
     pub(in crate::workspace) async fn exercise_activity(d: &mut Driver<'_, Self>) -> Result<()> {
-        d.until("initial build", |s, _| s.build.job.is_none())
-            .await?;
         Self::exercise_access(d).await?;
         d.change(|s, w, cx| {
             s.settings.theme = "Dark".into();
@@ -187,11 +185,115 @@ impl Workspace {
         Self::exercise_decline(d).await?;
         Self::exercise_latex_feedback(d).await?;
         Self::exercise_academic_writing(d).await?;
+        eprintln!("✓ Stop, approval previews, file changes and expandable tool results");
+        Self::exercise_skills(d).await
+    }
+
+    pub(in crate::workspace) async fn exercise_skills(d: &mut Driver<'_, Self>) -> Result<()> {
+        Self::exercise_composer_completions(d).await?;
+        eprintln!("✓ File mentions, slash commands and custom skills");
         Self::exercise_literature(d).await?;
         Self::exercise_verification(d).await?;
         Self::exercise_reviewer(d).await?;
-        Self::exercise_journal(d).await?;
-        eprintln!("✓ Stop, approval previews, file changes and expandable tool results");
+        Self::exercise_journal(d).await
+    }
+
+    async fn exercise_composer_completions(d: &mut Driver<'_, Self>) -> Result<()> {
+        let root = crate::exercise::sandbox()?.join("projects/sample");
+        let code = root.join(".agents/skills/code");
+        fs::create_dir_all(&code)?;
+        fs::write(code.join("SKILL.md"), "Check code listings.")?;
+        let custom = root.join(".agents/skills/style");
+        fs::create_dir_all(&custom)?;
+        fs::write(
+            custom.join("SKILL.md"),
+            "---\nname: House Style\ndescription: Punctuation\n---\nCheck commas.",
+        )?;
+        d.change(|s, w, cx| {
+            s.new_chat(w, cx);
+            s.chat.skills = conversation::skills(&root, None, &s.chat.commands);
+        })?;
+        d.until("Chat ready for completions", |s, _| !s.chat.animating())
+            .await?;
+        d.type_text("@").await?;
+        ensure!(
+            d.read(|s, cx| {
+                let options = s.completions(cx);
+                !options.is_empty() && options.iter().all(|item| item.kind == CompletionKind::File)
+            })?,
+            "Only files should appear under @"
+        );
+        d.type_text("main.tex").await?;
+        d.key("tab").await?;
+        d.until("Main file attached", |s, _| {
+            s.chat
+                .pins
+                .iter()
+                .any(|p| p.project_file.as_deref() == Some("main.tex"))
+        })
+        .await?;
+        d.type_text("/").await?;
+        ensure!(
+            d.read(|s, cx| {
+                let options = s.completions(cx);
+                options.len() == s.chat.commands.len() + s.chat.skills.len()
+                    && options[0].kind == CompletionKind::Command
+                    && options
+                        .last()
+                        .is_some_and(|item| item.label == "/house-style")
+            })?,
+            "Show all commands and skills"
+        );
+        d.key("up").await?;
+        ensure!(
+            d.read(|s, _| s.chat.suggest_scroll.offset().y < px(0.))?,
+            "Reveal last skill"
+        );
+        d.key("enter").await?;
+        ensure!(
+            d.read(|s, cx| s.chat.draft(cx).is_empty()
+                && s.chat.pins.len() == 2
+                && s.chat.pins[1].text.ends_with("Check commas.")
+                && !s.chat.busy())?,
+            "Selecting a custom skill should preserve attached files"
+        );
+        d.change(|s, w, cx| s.new_chat(w, cx))?;
+        d.type_text("/punctuation").await?;
+        let at = d
+            .read(|s, _| s.chat.suggest_scroll.bounds_for_item(1))?
+            .context("Custom skill by description")?
+            .center();
+        d.click(at.x.into(), at.y.into()).await?;
+        ensure!(
+            d.read(|s, _| s
+                .chat
+                .pins
+                .first()
+                .is_some_and(|pin| pin.label == "Skill · House Style"))?,
+            "Mouse selection of a custom skill"
+        );
+        d.change(|s, w, cx| s.new_chat(w, cx))?;
+        d.type_text("/code").await?;
+        d.key("enter").await?;
+        ensure!(
+            d.read(|s, _| s
+                .chat
+                .pins
+                .first()
+                .is_some_and(|pin| pin.label == "Skill · code"))?,
+            "Exact skill name should take precedence over the description of /review"
+        );
+        d.change(|s, w, cx| {
+            s.new_chat(w, cx);
+            s.chat.set("/house-style Check my abstract.".into(), w, cx);
+            s.submit_chat(w, cx);
+        })?;
+        ensure!(
+            d.read(|s, cx| s.chat.draft(cx) == "Check my abstract."
+                && s.chat.pins.len() == 1
+                && !s.chat.busy())?,
+            "Pasting a skill with a question should prepare an editable draft"
+        );
         Ok(())
     }
 
@@ -339,10 +441,9 @@ impl Workspace {
             d.read(|s, _| s.chat.review.is_empty())?,
             "Resolve earlier changes"
         );
-        fs::write(
-            &main,
-            "\\documentclass{article}\n\\begin{document}\nStarting content\n\\end{document}\n",
-        )?;
+        let original =
+            "\\documentclass{article}\n\\begin{document}\nStarting content\n\\end{document}\n";
+        fs::write(&main, original)?;
         d.change(|s, w, cx| {
             s.refresh_project(w, cx);
             if s.build.job.is_none() {
@@ -426,6 +527,12 @@ impl Workspace {
                     d.read(|s, _| s.chat.approval.is_some())?,
                     "Opening the error consumed approval"
                 );
+                ensure!(
+                    d.read(|s, _| s
+                        .active_tab()
+                        .is_some_and(|t| !t.dirty && t.merge.is_some()))?,
+                    "The first saved edit should still be visible for review"
+                );
                 d.shot("latex-source")?;
                 let resume = d.read(|s, _| s.chat.layout.controls.get()[0].center())?;
                 d.click(resume.x.into(), resume.y.into()).await?;
@@ -451,6 +558,15 @@ impl Workspace {
             fs::read_to_string(main)?.contains("Fixed by Prism")
                 && fs::read(root.join("main.pdf"))? != previous,
             "Expected the repaired PDF in the project root"
+        );
+        ensure!(
+            d.read(
+                |s, _| s.chat.review.for_file("main.tex").is_some_and(|edit| {
+                    edit.before.as_deref() == Some(original)
+                        && edit.after.contains("Fixed by Prism")
+                })
+            )?,
+            "Both edits should be reversible as one change"
         );
         d.shot("latex-repaired")?;
         eprintln!("✓ Automatic LaTeX diagnostics → failed edit → repair → PDF readback");

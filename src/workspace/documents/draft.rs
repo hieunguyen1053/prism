@@ -1,20 +1,18 @@
 use super::*;
 
 impl Workspace {
+    pub(in crate::workspace) fn can_toggle_draft(&self) -> bool {
+        self.build.job.is_none()
+            && (self.build.draft || self.files.iter().any(|f| f.kind == Kind::Tex))
+    }
+
     pub(in crate::workspace) fn toggle_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.build.job.is_some() {
+        if !self.can_toggle_draft() {
             return;
         }
         self.show_panel(Panel::Pdf, cx);
-        if self.build.draft {
-            self.compile(true, w, cx)
-        } else {
-            self.build.draft = true;
-            if let Err(err) = self.begin_build(false, None, w, cx) {
-                self.build.draft = false;
-                self.error(err, cx);
-            }
-        }
+        self.build.draft = !self.build.draft;
+        self.compile(true, w, cx);
     }
 
     pub(in crate::workspace) fn can_export_final(&self) -> bool {
@@ -76,8 +74,30 @@ impl Workspace {
         })
         .detach();
     }
+}
 
-    #[cfg(feature = "visual-tests")]
+#[cfg(feature = "visual-tests")]
+impl Workspace {
+    pub(in crate::workspace) async fn open_compile_menu(
+        d: &mut crate::exercise::Driver<'_, Self>,
+    ) -> Result<Point<Pixels>> {
+        let [main, arrow] = d.read(|s, _| s.preview.compile_buttons.get())?;
+        let trigger = arrow.center();
+        let seq = d.read(|s, _| s.build.seq)?;
+        d.click(trigger.x.into(), trigger.y.into()).await?;
+        let at = d
+            .read(|s, _| match s.menu {
+                Some((Popup::Compile, at)) if s.build.seq == seq => Some(at),
+                _ => None,
+            })?
+            .context("Arrow should open compile options without compiling")?;
+        ensure!(
+            at.x == main.left() - px(1.) && at.y == main.bottom() + px(1.),
+            "Compile options must align with the split button"
+        );
+        Ok(at + point(px(100.), px(26.)))
+    }
+
     pub(in crate::workspace) async fn exercise_draft(
         d: &mut crate::exercise::Driver<'_, Self>,
     ) -> Result<()> {
@@ -88,6 +108,19 @@ impl Workspace {
         let pdf = root.join("main.pdf");
         let original = fs::read_to_string(&file)?;
         let (saved, map) = (fs::read(&pdf)?, fs::read(&sync)?);
+        ensure!(d.read(|s, _| !s.build.draft)?, "Start in normal mode");
+        Self::open_compile_menu(d).await?;
+        d.shot("compile-options")?;
+        let arrow = d.read(|s, _| s.preview.compile_buttons.get()[1].center())?;
+        d.click(arrow.x.into(), arrow.y.into()).await?;
+        ensure!(
+            d.read(|s, _| s.menu.is_none())?,
+            "Toggle compile options off"
+        );
+        Self::open_compile_menu(d).await?;
+        d.click(1150., 280.).await?;
+        ensure!(d.read(|s, _| s.menu.is_none())?, "Dismiss options outside");
+
         image::RgbImage::from_pixel(360, 220, image::Rgb([30u8, 120, 195])).save(&image)?;
         let source = r"\documentclass{article}
 \usepackage{graphicx}
@@ -99,9 +132,10 @@ impl Workspace {
             let realtime = std::mem::replace(&mut s.settings.realtime, false);
             s.load_files(cx);
             s.replace(0..original.len(), source.into(), Some(0..0), w, cx);
-            s.toggle_draft(w, cx);
             realtime
         })?;
+        let item = Self::open_compile_menu(d).await?;
+        d.click(item.x.into(), item.y.into()).await?;
         d.until("draft preview", |s, _| s.build.job.is_none())
             .await?;
         ensure!(
@@ -121,7 +155,66 @@ impl Workspace {
         d.frame().await?;
         d.frame().await?;
         d.shot("draft-preview")?;
+        let seq = d.read(|s, _| s.build.seq)?;
+        let main = d.read(|s, _| s.preview.compile_buttons.get()[0].center())?;
+        d.click(main.x.into(), main.y.into()).await?;
+        d.until("toolbar draft", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.build.seq == seq + 1 && s.preview.draft && s.build.error.is_none())?,
+            "Main button should recompile exactly one draft"
+        );
+        Self::open_compile_menu(d).await?;
+        d.shot("draft-options")?;
         d.key("cmd-enter").await?;
+        d.until("keyboard draft", |s, _| s.build.job.is_none())
+            .await?;
+        ensure!(
+            d.read(|s, _| s.menu.is_none()
+                && s.build.seq == seq + 2
+                && s.preview.draft
+                && s.build.draft
+                && s.build.error.is_none()
+                && s.build.report.is_none()
+                && !s.can_export_final())?,
+            "Recompile shortcut must respect the selected mode"
+        );
+
+        let invalid = r"\prismUndefined";
+        d.change(|s, w, cx| {
+            s.replace(0..0, invalid.into(), None, w, cx);
+            s.compile(false, w, cx);
+        })?;
+        d.until("failed draft", |s, _| {
+            s.build.job.is_none() && s.build.error.is_some()
+        })
+        .await?;
+        ensure!(
+            d.read(|s, _| s.build.draft && s.preview.draft)?,
+            "Failed draft changed mode"
+        );
+        let seq = d.change(|s, w, cx| {
+            s.settings.realtime = true;
+            s.replace(0..invalid.len(), String::new(), Some(0..0), w, cx);
+            s.build.seq
+        })?;
+        d.until("automatic draft after fixing source", |s, _| {
+            s.build.seq > seq && s.build.job.is_none()
+        })
+        .await?;
+        ensure!(
+            d.read(|s, _| s.build.error.is_none()
+                && s.build.draft
+                && s.preview.draft
+                && s.build.report.is_none()
+                && !s.can_export_final())?
+                && fs::read(&pdf)? == saved
+                && fs::read(&sync)? == map,
+            "Automatic draft must preserve the published PDF and SyncTeX"
+        );
+        d.change(|s, _, _| s.settings.realtime = false)?;
+        let item = Self::open_compile_menu(d).await?;
+        d.click(item.x.into(), item.y.into()).await?;
         d.until("normal build", |s, _| s.build.job.is_none())
             .await?;
         ensure!(
@@ -145,23 +238,36 @@ impl Workspace {
         d.frame().await?;
         d.frame().await?;
         d.shot("final-preview")?;
-        d.change(|s, w, cx| {
+        d.change(|s, w, cx| -> Result<()> {
             s.toggle_draft(w, cx);
+            ensure!(!s.can_toggle_draft(), "Do not switch modes mid-build");
             s.interrupt_build(cx);
+            ensure!(
+                s.build.draft && !s.preview.draft && !s.can_export_final(),
+                "Cancelling the first draft must keep draft mode selected"
+            );
+            let (tx, _) = std::sync::mpsc::channel();
+            ensure!(
+                s.check_manuscript("main.tex", tx, w, cx).is_err()
+                    && s.build.agent_reply.is_none()
+                    && s.build.job.is_none(),
+                "Draft must never be used for manuscript validation"
+            );
             s.replace(0..source.len(), original, Some(0..0), w, cx);
-            s.settings.realtime = realtime;
-        })?;
+            Ok(())
+        })??;
         fs::remove_file(image)?;
         d.change(|s, w, cx| {
             s.load_files(cx);
-            s.compile(false, w, cx)
+            s.toggle_draft(w, cx);
+            s.settings.realtime = realtime;
         })?;
         d.until("restore final", |s, _| {
             s.build.job.is_none() && s.build.error.is_none()
         })
         .await?;
         eprintln!(
-            "✓ draft with unsaved source, isolated output, normal rebuild and final-only export"
+            "✓ Draft menu, toolbar, shortcut, auto compile, failure, cancellation and final-only export"
         );
         Ok(())
     }

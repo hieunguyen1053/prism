@@ -372,13 +372,13 @@ impl Picker {
         prefs.shot("github-settings")?;
         prefs.key("escape").await?;
         ensure!(
-            prefs.read(|s, _| s.on_settings_page("Integrations")
+            prefs.read(|s, _| s.on_settings_page("settings.integrations")
                 && s.has_control("GitHub")
                 && !s.has_control("Advanced Git")
-                && !s.has_control("Git Sync"))?,
+                && !s.has_control("GitHub Sync"))?,
             "The picker offers account settings without project actions"
         );
-        prefs.setting("General").await?;
+        prefs.setting("settings.general").await?;
         prefs.dispatch_key(crate::runtime::shortcut_static("cmd-w", "ctrl-w"))?;
         d.until("Return to import", |_, cx| settings::current(cx).is_none())
             .await?;

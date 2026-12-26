@@ -5,6 +5,8 @@ order: 2
 status: published
 ---
 
+**Unreleased** · In **Settings → Integrations**, the **Active** label identifies the current chat provider. Opening a service page or fetching its model list leaves the selection unchanged.
+
 ## ChatGPT
 
 Open **Settings → Integrations → ChatGPT**. Choose **Continue with ChatGPT**, complete sign-in in your browser and return to Prism. If prompted, choose **Enable plan usage**. Check the active account and model before sending a message.

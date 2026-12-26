@@ -21,23 +21,21 @@ scripts/prism test --locked
 
 ## Exercise the native UI
 
-On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
+On macOS, build with `scripts/prism build --locked --features visual-tests` and run `scripts/test-gui.sh target/debug/prism` for the full exercise. Check both themes when changing a visual component. For a compilation change, include a failing document and verify that the last successful PDF survives.
 
-Run `scripts/test-gui.sh target/debug/prism git` to exercise the Settings sidebar button, search, integration details, **Tools → Version**, staging, commits, tags, restore, comments and sync with a temporary local remote. The GitHub setup tests use sample account data.
-
-Run `scripts/test-gui.sh target/debug/prism outline` to check Outline navigation, folding, filters, both themes and scrolling through 10,000 entries.
-
-Run `scripts/test-gui.sh target/debug/prism timeline` to test autosaves, local comparisons, unsaved backups, recovery of deleted files and the combined Git timeline in an isolated profile.
-
-Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
-
-Use the modes supported by the current checkout’s `scripts/test-gui.sh`. Check both themes when changing a visual component. For a compilation change, include a failing document and verify that the last successful PDF survives.
+**Unreleased** · Use [native GUI exercises](/docs/development/gui-exercises) to test a single workflow. For example, `scripts/test-gui.sh target/debug/prism integrations` opens Settings and reviews GitHub Sync with a fixture account.
 
 ## Check interface translations
 
 Keep each UI label in the 19 JSON files under `locales/`. Use a stable key and keep menu actions, project identifiers, LaTeX commands and saved preference values independent of their translated labels.
 
-Run `scripts/prism test --locked i18n::tests` to check catalog coverage, parameters, plural rules and command names. Use `scripts/test-gui.sh target/debug/prism language` to test the editor, PDF preview and saved language in the native app.
+Run `scripts/prism test --locked i18n::tests` to check catalog coverage, parameters, plural rules and command names. Use `scripts/test-gui.sh target/debug/prism language` to switch languages in an open project, test Vietnamese input and PDF output, then restart with the saved language.
+
+## Check the project picker and templates
+
+The full macOS exercise covers Home, recent projects, template search, preview and project creation. Each entry in `src/project/templates.rs` pairs the editable files in `assets/templates/<id>/` with a preview in `assets/templates/<id>.pdf`. Record the source, credits and adaptations in both `main.tex` and `licenses/Templates.txt`. Keep test documents in `tests/fixtures/`.
+
+On macOS or Linux, run `scripts/tex-cache.sh --previews` to rebuild the gallery PDFs from source. Run `scripts/tex-cache.sh --offline` to verify that the templates compile with the local TeX cache.
 
 ## Test citation search
 
@@ -47,7 +45,7 @@ For an optional live check, run `scripts/prism test --locked --features visual-t
 
 ## Disk maintenance
 
-Use `scripts/disk-maintenance.sh status` to check usage and `scripts/disk-maintenance.sh dry-run` to preview cleanup. Run `scripts/disk-maintenance.sh auto` after each stage. Defer cleanup during builds. Verify that a recorded process has exited before removing a stale lock. Preserve `dist/` and never clean other projects or global caches.
+Use `scripts/disk-maintenance.sh status` to check usage and `scripts/disk-maintenance.sh dry-run` to preview cleanup. Run `scripts/disk-maintenance.sh auto` after each stage. Defer cleanup during builds. Verify that a recorded process has exited before removing a stale lock. The runner marks active GUI sessions so maintenance can keep the temporary project and TeX cache until the exercise finishes. Preserve `dist/` and never clean other projects or global caches.
 
 ## Continuous integration
 

@@ -138,10 +138,6 @@ pub(super) struct ChatLayout {
     #[cfg(feature = "visual-tests")]
     pub frame: Cell<Bounds<Pixels>>,
     #[cfg(feature = "visual-tests")]
-    pub research_items: std::cell::RefCell<Vec<Point<Pixels>>>,
-    #[cfg(feature = "visual-tests")]
-    pub research: Cell<Point<Pixels>>,
-    #[cfg(feature = "visual-tests")]
     pub prose_controls: Cell<[Point<Pixels>; 3]>,
     #[cfg(feature = "visual-tests")]
     pub equation: Cell<Point<Pixels>>,
@@ -190,6 +186,7 @@ pub(super) struct Chat {
     focused: bool,
     suggest: bool,
     suggest_index: usize,
+    suggest_scroll: ScrollHandle,
 }
 impl Chat {
     pub fn new(
@@ -204,14 +201,26 @@ impl Chat {
                 .soft_wrap(true)
                 .auto_grow(1, 7)
         });
-        cx.subscribe(&input, |s, _, e: &InputEvent, cx| {
+        cx.subscribe(&input, |s, input, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 s.chat.suggest = true;
                 s.chat.suggest_index = 0;
+                s.chat.suggest_scroll.set_offset(Default::default());
+                // An exact skill name wins over a match in a command description.
+                let draft = input.read(cx).value();
+                if draft.starts_with('/') && draft.len() > 1 && !draft.contains(char::is_whitespace)
+                {
+                    let choices = s.completions(cx);
+                    if let Some(i) = choices.iter().position(|item| item.label == draft.as_ref()) {
+                        s.chat.highlight_completion(&choices, i);
+                    }
+                }
             }
             cx.notify();
         })
         .detach();
+        let commands = conversation::commands(root, dirs::home_dir());
+        let skills = conversation::skills(root, dirs::home_dir(), &commands);
         Self {
             mode: ChatMode::Minimal,
             layout: Default::default(),
@@ -224,8 +233,8 @@ impl Chat {
             pending_pins: 0,
             pin_generation: 0,
             resolution_id: 0,
-            commands: conversation::commands(root, dirs::home_dir()),
-            skills: conversation::skills(root, dirs::home_dir()),
+            commands,
+            skills,
             extra_dirs: vec![],
             scroll: Default::default(),
             open_tool: Default::default(),
@@ -246,8 +255,17 @@ impl Chat {
             focused: false,
             suggest: false,
             suggest_index: 0,
+            suggest_scroll: ScrollHandle::new(),
         }
     }
+    fn highlight_completion(&mut self, choices: &[Completion], index: usize) {
+        self.suggest_index = index;
+        // Group headings are scroll children but aren't keyboard choices.
+        let headers = 1 + usize::from(choices[index].kind != choices[0].kind);
+        self.suggest_scroll
+            .scroll_to_item(if index == 0 { 0 } else { index + headers });
+    }
+
     pub fn follow_latest(&mut self) {
         self.transition.reading_offset = None;
         self.scroll.scroll_to_bottom();
@@ -671,38 +689,58 @@ impl Workspace {
             return vec![];
         }
         let draft = self.chat.draft(cx);
+        let cursor = self.chat.input.read(cx).cursor();
+        let Some(before) = draft.get(..cursor) else {
+            return vec![];
+        };
         if let Some(filter) = draft.strip_prefix('/')
-            && !filter.contains(char::is_whitespace)
+            && cursor > 0
+            && !before.contains(char::is_whitespace)
         {
-            let q = filter.to_lowercase();
-            return self
+            // A slash can also be inserted before an existing question.
+            let key = filter.split(char::is_whitespace).next().unwrap_or("");
+            let q = key.to_lowercase();
+            let replace = 0..1 + key.len();
+            let commands = self
                 .chat
                 .commands
                 .iter()
                 .filter(|cmd| {
                     cmd.name.to_lowercase().contains(&q) || cmd.desc.to_lowercase().contains(&q)
                 })
-                .take(8)
                 .map(|cmd| Completion {
                     label: format!("/{}", cmd.name),
                     desc: cmd.desc.clone(),
-                    replace: 0..draft.len(),
+                    replace: replace.clone(),
                     kind: CompletionKind::Command,
+                });
+            let skills = self
+                .chat
+                .skills
+                .iter()
+                .filter(|skill| {
+                    skill.slash.contains(&q)
+                        || display_skill(&skill.name).to_lowercase().contains(&q)
+                        || skill.description.to_lowercase().contains(&q)
                 })
-                .collect();
+                .map(|skill| Completion {
+                    label: format!("/{}", skill.slash),
+                    desc: skill.builtin.map_or_else(
+                        || skill.description.clone(),
+                        |task| task.display_name().to_owned(),
+                    ),
+                    replace: replace.clone(),
+                    kind: CompletionKind::Skill,
+                });
+            return commands.chain(skills).collect();
         }
-        let cursor = self.chat.input.read(cx).cursor();
-        let Some(before) = draft.get(..cursor) else {
-            return vec![];
-        };
         let token = before.rsplit(char::is_whitespace).next().unwrap_or("");
         let Some(query) = token.strip_prefix('@') else {
             return vec![];
         };
         let query = query.to_lowercase();
         let replace = cursor - token.len()..cursor;
-        let files = self
-            .files
+        self.files
             .iter()
             .filter(|e| e.kind != Kind::Folder && e.rel.to_lowercase().contains(&query))
             .take(6)
@@ -711,29 +749,52 @@ impl Workspace {
                 desc: String::new(),
                 replace: replace.clone(),
                 kind: CompletionKind::File,
-            });
-        let skills = self
-            .chat
-            .skills
-            .iter()
-            .filter(|skill| {
-                skill.name.to_lowercase().contains(&query)
-                    || skill.description.to_lowercase().contains(&query)
             })
-            .take(6)
-            .map(|skill| Completion {
-                label: skill.name.clone(),
-                desc: skill.description.clone(),
-                replace: replace.clone(),
-                kind: CompletionKind::Skill,
-            });
-        files.chain(skills).collect()
+            .collect()
     }
+
+    pub(super) fn prepare_skill(
+        &mut self,
+        key: &str,
+        draft: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(skill) = self.chat.skills.iter().find(|skill| skill.slash == key) else {
+            return false;
+        };
+        if let Some(task) = skill.builtin {
+            if self.can_prepare(w, cx) {
+                let original = self.chat.draft(cx);
+                self.chat.set(draft.to_owned(), w, cx);
+                self.prepare_research(task, w, cx);
+                if self.chat.builtin().is_none() {
+                    self.chat.set(original, w, cx);
+                }
+            }
+        } else {
+            let mut instructions = format!("Skill: {}\n", skill.name);
+            if !skill.description.is_empty() {
+                instructions.push_str(&format!("{}\n", skill.description));
+            }
+            instructions.push_str(&skill.instructions);
+            self.chat.pins.push(Attachment::text(
+                format!("Skill · {}", skill.name),
+                instructions,
+            ));
+            self.chat.set(draft.to_owned(), w, cx);
+            self.focus_chat(w, cx);
+        }
+        true
+    }
+
     fn select_completion(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(item) = self.completions(cx).into_iter().nth(i) {
             let mut draft = self.chat.draft(cx);
             match item.kind {
-                CompletionKind::Command => draft = format!("{} ", item.label),
+                CompletionKind::Command => {
+                    draft = format!("{} {}", item.label, draft[item.replace.end..].trim_start());
+                }
                 CompletionKind::File => {
                     let name = format!("${}", item.label);
                     if let Some(t) = self
@@ -756,36 +817,13 @@ impl Workspace {
                     draft.replace_range(item.replace, "");
                 }
                 CompletionKind::Skill => {
-                    if let Some(&task) = conversation::research::ACTIONS
-                        .iter()
-                        .find(|task| task.title() == item.label)
-                    {
-                        if !self.can_prepare(w, cx) {
-                            return;
-                        }
-                        draft.replace_range(item.replace, "");
-                        self.chat.set(draft, w, cx);
-                        self.prepare_research(task, w, cx);
-                        return;
-                    }
-                    let Some(skill) = self
-                        .chat
-                        .skills
-                        .iter()
-                        .find(|skill| skill.name == item.label)
-                    else {
-                        return;
-                    };
-                    let mut instructions = format!("Skill: {}\n", skill.name);
-                    if !skill.description.is_empty() {
-                        instructions.push_str(&format!("{}\n", skill.description));
-                    }
-                    instructions.push_str(&skill.instructions);
-                    self.chat.pins.push(Attachment::text(
-                        format!("Skill · {}", skill.name),
-                        instructions,
-                    ));
-                    draft.replace_range(item.replace, "");
+                    self.prepare_skill(
+                        &item.label[1..],
+                        draft[item.replace.end..].trim_start(),
+                        w,
+                        cx,
+                    );
+                    return;
                 }
             }
             self.chat.set(draft, w, cx);
@@ -829,12 +867,19 @@ impl Workspace {
                 }
                 return handled;
             }
-            let n = self.completions(cx).len();
+            let choices = self.completions(cx);
+            let n = choices.len();
             if n > 0 {
                 let i = self.chat.suggest_index.min(n - 1);
                 match key {
-                    "down" => self.chat.suggest_index = (i + 1) % n,
-                    "up" => self.chat.suggest_index = (i + n - 1) % n,
+                    "down" | "up" => {
+                        let next = if key == "down" {
+                            (i + 1) % n
+                        } else {
+                            (i + n - 1) % n
+                        };
+                        self.chat.highlight_completion(&choices, next);
+                    }
                     "tab" | "enter" => self.select_completion(i, w, cx),
                     "escape" => self.chat.suggest = false,
                     _ => return false,
@@ -966,7 +1011,6 @@ impl Workspace {
             return (menu, 2, 154.);
         }
         match kind {
-            Popup::Research => self.research_menu(menu, p, cx),
             Popup::Model => {
                 let models = self.chat.models(&self.settings);
                 menu = menu.child(
@@ -1165,19 +1209,14 @@ impl Workspace {
                         .h(px(26.))
                         .max_w(px(226.))
                         .flex_shrink_0()
-                        .child(
-                            icon(
-                                if pin.image.is_some() {
-                                    "image"
-                                } else if pin.label.starts_with("Skill · ") {
-                                    "sparkles"
-                                } else {
-                                    "paperclip"
-                                },
-                                12.,
-                            )
-                            .text_color(p.muted),
-                        )
+                        .when(!pin.label.starts_with("Skill · "), |chip| {
+                            let symbol = if pin.image.is_some() {
+                                "image"
+                            } else {
+                                "paperclip"
+                            };
+                            chip.child(icon(symbol, 12.).text_color(p.muted))
+                        })
                         .child(
                             label(attachment_label(&pin.label), 12., 16.)
                                 .truncate()
@@ -1342,14 +1381,6 @@ impl Workspace {
             );
         }
         footer = footer
-            .child(
-                icon_btn("research-workflows", "sparkles", p)
-                    .size(px(27.))
-                    .tooltip(tr!("chat.research"))
-                    .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
-                        s.menu(Popup::Research, e.position(), cx)
-                    })),
-            )
             .child(spacer())
             .child(
                 row()
@@ -1417,7 +1448,6 @@ impl Workspace {
             move |bounds, _, _| {
                 let mut controls = layout.controls.get();
                 controls[1] = bounds[0];
-                layout.research.set(bounds[bounds.len() - 4].center());
                 controls[2] = *bounds.last().unwrap();
                 layout.controls.set(controls);
             }
@@ -1557,20 +1587,19 @@ impl Workspace {
             let mut list = col()
                 .id("chat-completions")
                 .w_full()
-                .max_h(px(236.))
+                .max_h(px(280.))
                 .overflow_y_scroll()
+                .track_scroll(&self.chat.suggest_scroll)
+                .occlude()
                 .p(px(4.))
                 .bg(p.side)
                 .absolute()
                 .bottom(relative(1.))
                 .mb(px(4.))
                 .rounded(px(PANEL_RADIUS));
-            let has_commands = options
-                .first()
-                .is_some_and(|choice| choice.kind == CompletionKind::Command);
             let mut last_kind = None;
             for (i, choice) in options.iter().enumerate() {
-                if !has_commands && last_kind != Some(choice.kind) {
+                if last_kind != Some(choice.kind) {
                     let heading = match choice.kind {
                         CompletionKind::File => tr!("command.files"),
                         CompletionKind::Skill => tr!("chat.skills"),
@@ -1578,6 +1607,7 @@ impl Workspace {
                     };
                     list = list.child(
                         label(heading, 11., 16.)
+                            .flex_shrink_0()
                             .text_color(p.muted)
                             .px(px(8.))
                             .pt(px(5.)),
@@ -1585,38 +1615,29 @@ impl Workspace {
                     last_kind = Some(choice.kind);
                 }
                 let symbol = match choice.kind {
-                    CompletionKind::Command => "terminal",
+                    CompletionKind::Command | CompletionKind::Skill => "terminal",
                     CompletionKind::File => "file-text",
-                    CompletionKind::Skill => "sparkles",
                 };
                 list = list.child(
-                    menu_item(
-                        ("complete", i),
-                        symbol,
-                        if choice.kind == CompletionKind::Skill {
-                            display_skill(&choice.label).to_owned()
-                        } else {
-                            choice.label.clone()
-                        },
-                        p,
-                    )
-                    .when(i == self.chat.suggest_index, |d| d.bg(p.active))
-                    .when(!choice.desc.is_empty(), |d| {
-                        d.child(
-                            label(choice.desc.clone(), 12., 17.)
-                                .text_color(p.muted)
-                                .truncate()
-                                .max_w(relative(0.6)),
-                        )
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |s, _, w, cx| {
-                            s.select_completion(i, w, cx);
-                            w.prevent_default();
-                            cx.stop_propagation()
-                        }),
-                    ),
+                    menu_item(("complete", i), symbol, choice.label.clone(), p)
+                        .flex_shrink_0()
+                        .when(i == self.chat.suggest_index, |d| d.bg(p.active))
+                        .when(!choice.desc.is_empty(), |d| {
+                            d.child(
+                                label(choice.desc.clone(), 12., 17.)
+                                    .text_color(p.muted)
+                                    .truncate()
+                                    .max_w(relative(0.6)),
+                            )
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |s, _, w, cx| {
+                                s.select_completion(i, w, cx);
+                                w.prevent_default();
+                                cx.stop_propagation()
+                            }),
+                        ),
                 );
             }
             input_card = input_card.child(list);
@@ -1791,14 +1812,9 @@ impl Workspace {
                             row()
                                 .gap(px(6.))
                                 .text_color(p.muted)
-                                .child(icon(
-                                    if context.label.starts_with("Skill · ") {
-                                        "sparkles"
-                                    } else {
-                                        "paperclip"
-                                    },
-                                    12.,
-                                ))
+                                .when(!context.label.starts_with("Skill · "), |row| {
+                                    row.child(icon("paperclip", 12.))
+                                })
                                 .child(
                                     label(attachment_label(&context.label), 12., 18.).truncate(),
                                 ),

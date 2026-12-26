@@ -75,7 +75,7 @@ Writing and image actions use Chat Composer. Literature Review, Citation Verific
 
 ## [Git & Collaboration #8](https://github.com/hieunguyen1053/prism/issues/8)
 
-Use **Files → Timeline** to compare and restore local file versions without a commit. Manage branches, commits and feedback in the project’s Git repository from **Tools → Version**. [Settings → Integrations → Advanced Git](docs/reference/find-settings.md#manage-integrations) opens the same tab.
+Use [Project History](docs/collaboration/project-history.md) to label, compare, download and restore project versions offline. **Open File History** shows individual saves. Review changes in [GitHub Sync](docs/collaboration/github-sync.md), manage branches and commits in **Tools → Advanced Git**, or open **Review** in the right pane for comments and tracked changes.
 
 | Feature | What you can do |
 | --- | --- |

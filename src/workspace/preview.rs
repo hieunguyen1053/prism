@@ -39,6 +39,7 @@ struct Drag {
 pub(super) struct Preview {
     pub data: Arc<Vec<u8>>,
     pub draft: bool,
+    pub(super) compile_buttons: Rc<Cell<[Bounds<Pixels>; 2]>>,
     pub focus: FocusHandle,
     pub file: String,
     pub map: SyncMap,
@@ -93,6 +94,7 @@ impl Preview {
             focus: cx.focus_handle(),
             data: Default::default(),
             draft: false,
+            compile_buttons: Default::default(),
             file: String::new(),
             map: SyncMap::default(),
             capture: false,
@@ -536,6 +538,80 @@ impl Workspace {
         }
         first..end
     }
+    fn compile_control(&self, show_label: bool, p: Palette, cx: &mut Context<Self>) -> Div {
+        use crate::menus::Command;
+
+        let busy = self.build.job.is_some();
+        let open = matches!(self.menu, Some((Popup::Compile, _)));
+        let command = if busy {
+            Command::CancelBuild
+        } else {
+            Command::Compile
+        };
+        let help = if busy {
+            tr!("pdf.cancel").to_owned()
+        } else {
+            let action = if self.build.draft {
+                tr!("pdf.draft")
+            } else {
+                tr!("pdf.build")
+            };
+            format!("{action}  {}", Command::Compile.shortcut_label(cx))
+        };
+        let bounds = self.preview.compile_buttons.clone();
+        row()
+            .flex_shrink_0()
+            .h(px(32.))
+            .rounded_full()
+            .bg(p.panel_control)
+            .border_1()
+            .border_color(p.border_heavy)
+            .shadow_sm()
+            .child(
+                button("compile")
+                    .rounded(px(0.))
+                    .rounded_l(px(15.))
+                    .h_full()
+                    .px(px(if show_label { 10. } else { 9. }))
+                    .child(icon(if busy { "loader" } else { "refresh-cw" }, 14.))
+                    .when(show_label, |b| {
+                        b.child(if busy {
+                            tr!("pdf.compiling")
+                        } else {
+                            tr!("command.compile")
+                        })
+                    })
+                    .accessibility_label(command.label())
+                    .tooltip(help)
+                    .on_click(cx.listener(move |s, _, w, cx| s.run_command(command, w, cx))),
+            )
+            .child(div().w(px(1.)).h(px(18.)).bg(p.border_heavy))
+            .child(
+                button("compile-options")
+                    .rounded(px(0.))
+                    .rounded_r(px(15.))
+                    .w(px(30.))
+                    .h_full()
+                    .px_0()
+                    .disabled(!self.can_toggle_draft())
+                    .aria_expanded(open)
+                    .when(open, |b| b.bg(p.active))
+                    .child(icon("chevron-down", 14.))
+                    .tooltip(tr!("pdf.options"))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        if s.can_toggle_draft() {
+                            let [main, _] = s.preview.compile_buttons.get();
+                            s.menu(Popup::Compile, main.dilate(px(1.)).bottom_left(), cx);
+                        }
+                    })),
+            )
+            .on_children_prepainted(move |children, _, _| {
+                if let [main, _, arrow] = children.as_slice() {
+                    bounds.set([*main, *arrow]);
+                }
+            })
+    }
+
     fn pdf_toolbar(
         &self,
         inline: bool,
@@ -555,7 +631,6 @@ impl Workspace {
         } else {
             tr!("command.compile")
         };
-        let draft_label = tr!("pdf.draft_label");
         let zoom = match view.zoom {
             Zoom::Width => tr!("pdf.fit_width").to_string(),
             Zoom::Height => tr!("pdf.fit_height").to_string(),
@@ -565,8 +640,8 @@ impl Workspace {
         // can otherwise push History out of the panel even at its normal width.
         let mut available = width - 16.;
         if !inline {
-            let compile_icon = if compact { 34. } else { 42. };
-            available -= compile_icon + 36. + 2. * gap;
+            // Recompile icon, menu arrow and History stay visible at all widths.
+            available -= 65. + 36. + 2. * gap;
         }
         if !view.pages.is_empty() {
             let pages = label_width(format!("/ {}", view.pages.len()), 12., w);
@@ -583,9 +658,7 @@ impl Workspace {
             available -= space;
             true
         };
-        let show_draft =
-            !inline && width > 307. && fits(label_width(draft_label, 14., w) + 20. + gap);
-        let show_compile = !inline && fits(label_width(compile, 14., w) + 6.);
+        let show_compile = !inline && fits(label_width(compile, 14., w) + 10.);
         let show_zoom = !view.pages.is_empty() && fits(label_width(zoom.clone(), 14., w) - 14.);
         let mut bar = row()
             .w_full()
@@ -596,55 +669,7 @@ impl Workspace {
             .text_size(px(12.))
             .text_color(p.text);
         if !inline {
-            bar = bar.child(
-                button("compile")
-                    .bg(p.panel_control)
-                    .h(px(32.))
-                    .px(px(if compact { 8. } else { 12. }))
-                    .border_1()
-                    .border_color(p.border_heavy)
-                    .text_size(px(12.))
-                    .gap(px(6.))
-                    .shadow_sm()
-                    .child(icon(if busy { "loader" } else { "refresh-cw" }, 14.))
-                    .accessibility_label(if busy { tr!("pdf.cancel") } else { compile })
-                    .when(show_compile, |s| s.child(compile))
-                    .tooltip(if busy {
-                        tr!("pdf.cancel").to_owned()
-                    } else {
-                        format!(
-                            "{}  {}",
-                            tr!("pdf.build"),
-                            crate::runtime::shortcut_label("↵")
-                        )
-                    })
-                    .on_click(cx.listener(|s, _, w, cx| {
-                        if s.build.job.is_some() {
-                            s.interrupt_build(cx)
-                        } else {
-                            s.compile(true, w, cx)
-                        }
-                    })),
-            );
-            if show_draft {
-                let draft = self.build.draft;
-                let help = if draft {
-                    tr!("pdf.build")
-                } else {
-                    tr!("dialog.draft_note")
-                };
-                bar = bar.child(
-                    button("draft-mode")
-                        .disabled(busy)
-                        .px(px(9.))
-                        .h(px(30.))
-                        .text_size(px(12.))
-                        .when(draft, |b| b.bg(p.btn).text_color(p.btn_text))
-                        .child(draft_label)
-                        .tooltip(help)
-                        .on_click(cx.listener(|s, _, w, cx| s.toggle_draft(w, cx))),
-                );
-            }
+            bar = bar.child(self.compile_control(show_compile, p, cx));
         }
         bar = bar.child(drag_area().flex_1().h_full());
         if !view.pages.is_empty() {
@@ -747,25 +772,12 @@ impl Workspace {
                 );
         }
         if !inline {
-            let open = self.history_popover();
             bar = bar.child(
-                button("version")
+                icon_btn("version", "rotate-ccw-clock", p)
                     .size(px(36.))
-                    .text_color(p.text)
-                    .child(icon("rotate-ccw-clock", 16.))
-                    .when(open, |s| s.bg(p.active))
                     .tooltip(tr!("git.history"))
                     .accessibility_label(tr!("git.history"))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |s, e: &MouseDownEvent, _, cx| {
-                            s.menu = (!open).then_some((Popup::History, e.position));
-                            if !open {
-                                s.reload_history(cx);
-                            }
-                            cx.notify()
-                        }),
-                    ),
+                    .on_click(cx.listener(|s, _, w, cx| s.open_history(w, cx))),
             );
         }
         bar
@@ -812,15 +824,19 @@ impl Workspace {
             .text_color(p.text)
             .child(self.pdf_toolbar(inline, width, p, w, cx));
         if badge {
-            let status = if view.draft {
-                tr!("pdf.shown")
-            } else if self.build.job.is_some() {
-                tr!("pdf.preparing")
-            } else {
-                tr!("pdf.unavailable")
+            let status = match (self.build.draft, view.draft, self.build.job.is_some()) {
+                (true, true, _) => tr!("pdf.watermark"),
+                (true, false, true) => tr!("pdf.preparing"),
+                (true, false, false) => tr!("pdf.unavailable"),
+                (false, _, true) => tr!("pdf.building"),
+                (false, _, false) => tr!("pdf.shown"),
             };
             root = root.child(
                 center()
+                    .id("draft-status")
+                    .when(self.build.draft, |banner| {
+                        banner.tooltip(tip(tr!("pdf.note")))
+                    })
                     .h(px(28.))
                     .flex_shrink_0()
                     .bg(rgb(if p.dark { 0x55390e } else { 0xfef3c7 }))

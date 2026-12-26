@@ -11,6 +11,16 @@ impl Workspace {
         source: Source,
         cx: &mut Context<Self>,
     ) {
+        if before != after {
+            self.capture_project(
+                match source {
+                    Source::AiEdit | Source::AiReverted => "Prism Assistant",
+                    Source::Bibliography => "Bibliography",
+                    _ => "You",
+                },
+                cx,
+            );
+        }
         let options = &self.settings.local_history;
         if !options.enabled
             || before == after

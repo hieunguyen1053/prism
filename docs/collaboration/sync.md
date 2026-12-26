@@ -7,7 +7,9 @@ status: unreleased
 
 ## Inspect the destination
 
-Open **Version → Sync** to inspect the current branch, local files and the last fetched commit. Prism uses your configured upstream or the current branch name on the default remote. **Fetch** checks for updates without changing your manuscript. Select a file under **Incoming** or **Outgoing** to preview committed text.
+Choose **Tools → Advanced Git** and open **Sync** to inspect the current branch, local files and the last fetched commit. Prism uses your configured upstream or the current branch name on the default remote. **Fetch** checks for updates without changing your manuscript. Select a file under **Incoming** or **Outgoing** to preview committed text.
+
+For a guided review of selected manuscript files on GitHub, see [GitHub Sync](/docs/collaboration/github-sync).
 
 ## Pull or push
 

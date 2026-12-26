@@ -718,9 +718,11 @@ impl Workspace {
             .on_mouse_down_out(cx.listener(|v, e: &MouseDownEvent, _, cx| {
                 // The trigger's click toggles this menu on release.
                 let trigger = match v.menu {
+                    Some((Popup::Compile, _)) => Some(v.preview.compile_buttons.get()[1]),
                     Some((Popup::OutlineFilter, _)) => Some(v.document_outline.filter_button.get()),
                     Some((Popup::TimelineFilter, _)) => Some(v.timeline.buttons.get()[0]),
                     Some((Popup::TimelineActions, _)) => Some(v.timeline.buttons.get()[1]),
+                    Some((Popup::ProblemActions, _)) => Some(v.problem_menu_bounds()),
                     _ => None,
                 };
                 if trigger.is_some_and(|bounds| bounds.contains(&e.position)) {
@@ -735,6 +737,7 @@ impl Workspace {
             Popup::TimelineActions => return self.timeline_menu(menu, false, p, cx),
             Popup::TimelineEntry(item) => return self.version_menu(menu, item, *at, p, w, cx),
             Popup::OutlineFilter => return self.outline_menu(menu, p, cx),
+            Popup::ProblemActions => return self.problem_menu(menu, p, cx),
             Popup::NewChat => {
                 count = 1;
                 menu = menu.child(
@@ -829,7 +832,7 @@ impl Workspace {
                     }
                 }
             }
-            Popup::History => return self.render_history(p, w, cx),
+            Popup::Snapshot(i) => return self.version_actions(menu, *i, *at, p, w, cx),
             Popup::Version(id) => {
                 count = 3;
                 width = 199.;
@@ -896,6 +899,26 @@ impl Workspace {
                 width = 216.;
                 menu = self.mcp_access_menu(menu, p, cx);
             }
+            Popup::Compile => {
+                let draft = self.build.draft;
+                let name = tr!("dialog.draft");
+                let item = menu_item("draft-mode", "", name, p)
+                    .icon(icon("check", 14.).when(!draft, |i| i.opacity(0.)))
+                    .role(Role::MenuItemCheckBox)
+                    .accessibility_label(name)
+                    .toggled(draft)
+                    .tooltip(tr!("dialog.draft_note"))
+                    .on_click(cx.listener(|s, _, w, cx| {
+                        s.run_command(crate::menus::Command::Draft, w, cx);
+                    }));
+                return div().absolute().inset_0().child(
+                    anchored()
+                        .attach(Bounds::new(*at, Size::default()), Anchor::BottomLeft)
+                        .offset(point(px(0.), px(4.)))
+                        .snap_to_window_with_margin(px(6.))
+                        .child(menu.w(px(226.)).child(item)),
+                );
+            }
             Popup::Zoom(inline) => {
                 let inline = *inline;
                 let zooms = preview::zooms();
@@ -937,20 +960,11 @@ impl Workspace {
                 );
             }
             Popup::Editor => return self.editor_menu(menu, *at, p, w, cx),
-            Popup::Model | Popup::Effort | Popup::Permission | Popup::Research | Popup::Chat(_) => {
+            Popup::Model | Popup::Effort | Popup::Permission | Popup::Chat(_) => {
                 (menu, count, width) = self.chat_menu(menu, popup, p, cx);
             }
         }
-        let menu = position_menu(menu, count, width, *at, w);
-        if self.history_popover() {
-            div()
-                .absolute()
-                .inset_0()
-                .child(self.render_history(p, w, cx))
-                .child(menu)
-        } else {
-            menu
-        }
+        position_menu(menu, count, width, *at, w)
     }
 }
 

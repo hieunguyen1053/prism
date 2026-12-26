@@ -131,26 +131,7 @@ impl Workspace {
         if !large {
             match kind {
                 Kind::Image => {
-                    let mut bytes = fs::read(&path)?;
-                    let format = match path
-                        .extension()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_lowercase()
-                        .as_str()
-                    {
-                        "svg" => ImageFormat::Svg,
-                        "bmp" => ImageFormat::Bmp,
-                        "tif" | "tiff" => {
-                            bytes = crate::reader::png(&bytes)?;
-                            ImageFormat::Png
-                        }
-                        "webp" => ImageFormat::Webp,
-                        "jpg" | "jpeg" => ImageFormat::Jpeg,
-                        "gif" => ImageFormat::Gif,
-                        _ => ImageFormat::Png,
-                    };
-                    image = Some(Arc::new(Image::from_bytes(format, bytes)));
+                    image = Some(image_from_file(&path, fs::read(&path)?)?);
                 }
                 Kind::Document => {
                     let content = std::rc::Rc::new(std::cell::OnceCell::new());
@@ -590,6 +571,8 @@ impl Workspace {
         let (sender, events) = async_channel::bounded(1);
         let needs_scan = Arc::new(AtomicBool::new(false));
         let changed_files = needs_scan.clone();
+        let history_changed = Arc::new(AtomicBool::new(false));
+        let history_events = history_changed.clone();
         let git_changed = Arc::new(AtomicBool::new(false));
         let git_events = git_changed.clone();
         let root = self.root.clone();
@@ -623,9 +606,20 @@ impl Workspace {
                     } else if rel == Path::new(".gitignore") {
                         git = true;
                     } else {
-                        files |= rel.iter().all(|part| {
+                        let visible = rel.iter().all(|part| {
                             !part.to_string_lossy().starts_with('.') && part != "node_modules"
                         });
+                        files |= visible;
+                        if visible
+                            && rel.to_str().is_some_and(|name| {
+                                local_history::snapshots::input_file(
+                                    &root,
+                                    &crate::vcs::relative(name),
+                                )
+                            })
+                        {
+                            history_events.store(true, Ordering::Release);
+                        }
                     }
                 }
                 if files {
@@ -647,6 +641,7 @@ impl Workspace {
                     .timer(Duration::from_millis(170))
                     .await;
                 let _ = events.try_recv();
+                let capture = history_changed.swap(false, Ordering::AcqRel);
                 let entries = if needs_scan.swap(false, Ordering::AcqRel) {
                     let path = root.clone();
                     cx.background_spawn(async move { project::scan(&path) })
@@ -657,11 +652,14 @@ impl Workspace {
                 };
                 if this
                     .update_in(cx, |s, w, cx| {
-                        if !s.quitting {
+                        if !s.quitting && !s.versions.as_ref().is_some_and(|v| v.restoring) {
                             if let Some(entries) = entries
                                 && entries != s.files
                             {
                                 s.update_files(entries, w, cx);
+                            }
+                            if capture {
+                                s.capture_project("You", cx);
                             }
                             s.refresh_git_view(w, cx);
                             if git_changed.swap(false, Ordering::AcqRel) {
@@ -859,15 +857,16 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        self.build.scheduled = None;
-        if manual {
-            self.build.draft = false;
-        }
         let draft = self.build.draft;
-        if self.settings.auto_format && manual {
-            if reply.is_none() {
-                self.format(w, cx)
-            }
+        // A draft never produces a validation report. Reject the request
+        // before registering a reply that would otherwise never be sent.
+        ensure!(!draft || reply.is_none(), "{}", tr!("document.draft"));
+        self.build.scheduled = None;
+        if matches!(self.menu, Some((Popup::Compile, _))) {
+            self.menu = None;
+        }
+        if !draft && self.settings.auto_format && manual && reply.is_none() {
+            self.format(w, cx)
         }
         let root = if draft {
             self.reference_project().main_file()
@@ -991,9 +990,6 @@ impl Workspace {
     }
     pub(super) fn interrupt_build(&mut self, cx: &mut Context<Self>) {
         self.build.job = None;
-        if self.build.draft {
-            self.build.draft = self.preview.draft;
-        }
         self.build.seq += 1;
         self.build.report = None;
         if let Some(tx) = self.build.agent_reply.take() {
@@ -1015,4 +1011,26 @@ impl Workspace {
             });
         }
     }
+}
+
+pub(super) fn image_from_file(path: &Path, mut bytes: Vec<u8>) -> Result<Arc<Image>> {
+    let format = match path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase()
+        .as_str()
+    {
+        "svg" => ImageFormat::Svg,
+        "bmp" => ImageFormat::Bmp,
+        "tif" | "tiff" => {
+            bytes = crate::reader::png(&bytes)?;
+            ImageFormat::Png
+        }
+        "webp" => ImageFormat::Webp,
+        "jpg" | "jpeg" => ImageFormat::Jpeg,
+        "gif" => ImageFormat::Gif,
+        _ => ImageFormat::Png,
+    };
+    Ok(Arc::new(Image::from_bytes(format, bytes)))
 }

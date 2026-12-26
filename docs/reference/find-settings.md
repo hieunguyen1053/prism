@@ -31,7 +31,7 @@ Open **Integrations** and select a service to see its account and connection opt
 
 - Under **AI Providers**, connect **ChatGPT** or set up an **OpenAI compatible** endpoint. The active provider is marked in the list.
 - Under **References**, open [Zotero](/docs/research/zotero) to choose the project’s main bibliography, select libraries for citation search and manage assistant access.
-- Under **Version Control**, open **GitHub** to manage your account. With a project open, **Git Sync** opens its Sync view and **Advanced Git** opens **Tools → Version**. Hover over either action to check which folder it targets.
+- Under **Version Control**, open **GitHub** to manage your account. With a project open, [GitHub Sync](/docs/collaboration/github-sync) lets you review files to send or receive. [Advanced Git](/docs/collaboration/git) opens the same panel as **Tools → Advanced Git**. Hover over either action to check which folder it targets.
 
 If a project action is missing, open Settings from the intended project. The project picker only shows account options in Integrations.
 

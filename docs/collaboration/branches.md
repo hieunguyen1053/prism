@@ -7,7 +7,7 @@ status: unreleased
 
 ## Start a revision
 
-1. Open **Git → Changes**. Save and commit the work you want on the starting branch.
+1. Open **Advanced Git → Changes**. Save and commit the work you want on the starting branch.
 2. Open **Branches**, create a local branch such as `revision-2` and verify the active branch name.
 3. Edit a chapter, stage it and commit. Switch back to the original branch when you need the earlier version.
 

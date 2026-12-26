@@ -10,7 +10,7 @@ impl Workspace {
         Self::exercise_settings_tool(d, "Advanced Git").await?;
         ensure!(
             d.read(|s, _| s.panel == Panel::Version && s.collaboration.uninitialized)?,
-            "Advanced Git in Settings opens Tools → Version without initializing Git"
+            "Integrations opens Advanced Git without initializing Git"
         );
         d.shot("git-start")?;
         d.click(1150., 181.).await?;
@@ -116,14 +116,17 @@ impl Workspace {
             "Tools → Project Info"
         );
         d.click(1250., 41.).await?;
+        d.until("Review tab opens comments", |s, _| {
+            s.panel == Panel::Version
+                && s.collaboration.review_only
+                && s.collaboration.page == Page::Comments
+                && !s.collaboration.busy
+        })
+        .await?;
+        d.menu("Tools", "Advanced Git").await?;
         ensure!(
-            d.read(|s, _| s.panel == Panel::Version && s.collaboration.page == Page::History)?,
-            "Tools → Version keeps the same Git view"
-        );
-        d.change(|s, w, cx| s.open_collaboration(false, w, cx))?;
-        ensure!(
-            d.read(|s, _| s.panel == Panel::Version && s.collaboration.page == Page::History)?,
-            "Reopening Git keeps the same Version page"
+            d.read(|s, _| !s.collaboration.review_only && s.collaboration.page == Page::History)?,
+            "Advanced Git remembers its own page"
         );
         let first = repo.head()?.peel_to_commit()?.id();
         d.until("Show first commit", |s, _| s.has_commit_history())
@@ -182,7 +185,9 @@ impl Workspace {
             d.shot(shot)?;
         }
         Self::exercise_github_form(d).await?;
-        eprintln!("✓ Git → Tools → Version, initialize, stage, unstage, local commit and history");
+        eprintln!(
+            "✓ Integrations → Advanced Git, initialize, stage, unstage, local commit and history"
+        );
         Ok(())
     }
 
@@ -254,8 +259,9 @@ impl Workspace {
             s.refresh_project(w, cx);
             s.show_panel(Panel::Pdf, cx);
         })?;
-        d.change(|s, w, cx| s.open_collaboration(false, w, cx))?;
-        d.until("Reopen the Version panel", |s, _| {
+        let sidebar = d.read(|s, _| s.sidebar_width)?;
+        d.change(|s, w, cx| s.open_review(w, cx))?;
+        d.until("Reopen Review", |s, _| {
             s.panel == Panel::Version
                 && !s.collaboration.busy
                 && s.collaboration.discussions.board.is_some()
@@ -268,6 +274,14 @@ impl Workspace {
         );
         d.frame().await?;
         d.shot("git-discussion")?;
+        for width in [200., 432., sidebar] {
+            let from = d.read(|s, _| s.sidebar_width)?;
+            d.drag((from, 375.), (width, 375.)).await?;
+            ensure!(
+                d.read(|s, _| (s.sidebar_width - width).abs() < 2.)?,
+                "Resizable sidebar"
+            );
+        }
         let changed = "Updated interpretation.\n";
         fs::write(&file, changed)?;
         d.change(|s, w, cx| {
@@ -462,8 +476,8 @@ impl Workspace {
         d.change(|s, w, cx| {
             s.refresh_project(w, cx);
             s.open_tab("chapter.tex".into(), w, cx);
+            s.switch_git(Page::Sync, w, cx);
         })?;
-        Self::exercise_settings_tool(d, "Git Sync").await?;
         counts(d, 0, 0).await?;
         control(d, 0).await?;
         counts(d, 1, 0).await?;

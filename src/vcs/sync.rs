@@ -27,7 +27,7 @@ pub struct Target {
     pub upstream: String,
     pub fetched: Option<Oid>,
     pub set_upstream: bool,
-    push_remote_matches: bool,
+    pub(super) push_remote_matches: bool,
 }
 
 impl Target {
@@ -237,7 +237,12 @@ fn target(repo: &Repository) -> Result<Target> {
     Ok(value)
 }
 
-fn summary(repo: &Repository, tip: Oid, other: Option<Oid>, base: Option<Oid>) -> Result<Summary> {
+pub(super) fn summary(
+    repo: &Repository,
+    tip: Oid,
+    other: Option<Oid>,
+    base: Option<Oid>,
+) -> Result<Summary> {
     let mut walk = repo.revwalk()?;
     walk.push(tip)?;
     if let Some(id) = other {

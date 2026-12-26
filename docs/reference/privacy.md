@@ -11,6 +11,8 @@ Prism stores project files on disk and uses SQLite for local application data. Y
 
 API keys and account tokens are stored in the operating system credential store. Prism uses Keychain on macOS, Credential Manager on Windows and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.
 
+**Unreleased** · [Project History](/docs/collaboration/project-history) keeps local copies of eligible sources and figures, including earlier versions of files you later remove. Turning off recording keeps existing copies. **Delete All Local History…** clears both file and project history for the open project. ZIP files you downloaded remain where you saved them.
+
 ## Assistant requests
 
 The selected provider receives the conversation, attachments, project guidance from AGENTS.md, a bounded project map, and tool results. The map can include relative paths, file relationships, headings, labels, citation keys, and line numbers matching words in your request. Prism builds it locally without attaching the entire folder or saving the map in chat history.
@@ -21,6 +23,7 @@ Use [permissions](/docs/assistant/permissions) to control actions and inspect at
 
 ## Collaboration and integrations
 
+- **Unreleased** · [GitHub Sync](/docs/collaboration/github-sync) sends earlier commits on the branch along with the selected changes. Deselecting an edit leaves older committed copies in that history.
 - Commits and published discussion notes can retain text you removed from a document. Review both histories before sharing a project.
 - DOI lookup sends the identifier to the registry.
 - **Unreleased** · [Zotero](/docs/research/zotero) is optional. Enabling editor searches sends citation search terms to Zotero. Prism caches recent BibTeX entries locally by project, account and library. Linking and refreshing a library download its bibliographic records.

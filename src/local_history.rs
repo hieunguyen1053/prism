@@ -2,6 +2,7 @@
 //! Each resource has one atomic manifest and immutable UTF-8 snapshots.
 mod deletion;
 mod restore;
+pub mod snapshots;
 pub mod worker;
 
 use crate::{
@@ -276,7 +277,10 @@ impl Archive {
             .context("Could not locate your home folder.")?;
         let base = home.join("History");
         ensure!(
-            !home.is_symlink() && !base.is_symlink() && !self.root.starts_with(&base),
+            !home.is_symlink()
+                && !base.is_symlink()
+                && !self.root.starts_with(&base)
+                && !base.starts_with(&self.root),
             "Invalid Local History folder."
         );
         Ok(base)
@@ -459,6 +463,7 @@ impl Archive {
 
     pub fn clear_project(&self) -> Result<()> {
         let _lock = self.lock()?;
+        self.clear_snapshots()?;
         for (rel, _) in self.files()? {
             self.history(&rel)?.commit(0)?;
         }

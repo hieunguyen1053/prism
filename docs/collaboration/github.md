@@ -12,7 +12,8 @@ Open **Settings → Integrations → GitHub** and select **Connect GitHub**. Ent
 ## Choose a project
 
 - Select **GitHub** in the [project picker](/docs/getting-started/project-picker), search your personal and organization repositories, select one, choose a parent folder and click **Clone and open**. Prism creates a new folder and refuses to overwrite an existing checkout.
-- In an uninitialized project or **Version → Sync** with no remote, choose **Create on GitHub…**. Select an owner, name and visibility. The default is private. Prism creates an empty repository and adds `origin`. Stage, commit and push separately.
+- Open [GitHub Sync](/docs/collaboration/github-sync) from **Settings → Integrations** to select files and review changes before sending or receiving them.
+- In an uninitialized project or **Advanced Git → Sync** with no remote, choose **Create on GitHub…**. Select an owner, name and visibility. The default is private. Prism creates an empty repository and adds `origin`. Stage, commit and push separately.
 - For an existing checkout, Prism reads the configured remote. HTTPS connections to GitHub.com can use the connected account. Other destinations use your Git credentials. Install Git on your PATH for cloning and remote operations.
 
 ## Builds without a client ID

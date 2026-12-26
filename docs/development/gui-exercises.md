@@ -1,22 +1,41 @@
 ---
-title: "Additional GUI exercises"
-description: "Exercise project history, GitHub Sync, Outline, Timeline and Problems in an isolated profile."
+title: "Native GUI exercises"
+description: "Check a workspace change against temporary projects and local service fixtures on macOS."
 order: 6
-status: draft
+status: unreleased
 ---
 
-## Run on macOS
+## Run the app with a temporary profile
 
-On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
+From the repository root on macOS, [prepare the build tools](/docs/development/build-from-source) and run the full exercise.
 
-Run `scripts/test-gui.sh target/debug/prism versions` for project history, labels, comparison, the narrow layout and restore with undo. Run `scripts/test-gui.sh target/debug/prism integrations` for GitHub Sync with an isolated account fixture.
+```sh
+scripts/prism build --locked --features visual-tests
+scripts/test-gui.sh target/debug/prism
+```
 
-Run `scripts/test-gui.sh target/debug/prism git` to exercise the sidebar shortcut, **Tools → Advanced Git**, staging, commits, tags, restore, comments and sync with a temporary local remote. The GitHub setup tests use sample account data.
+The full exercise opens a template, edits and compiles the paper, checks the draft menu, exercises editor tools and returns to the project picker. The runner creates a temporary home and a local server for the session.
 
-Run `scripts/test-gui.sh target/debug/prism outline` to check Outline navigation, folding, filters, both themes and scrolling through 10,000 entries.
+## Check one workflow
 
-Run `scripts/test-gui.sh target/debug/prism timeline` to test autosaves, local comparisons, unsaved backups, recovery of deleted files and the combined Git timeline in an isolated profile.
+Append the mode you need, for example `scripts/test-gui.sh target/debug/prism versions`.
 
-Run `scripts/test-gui.sh target/debug/prism problems` to check diagnostic navigation, expandable details, filters, raw logs and both themes at different panel widths.
+| Mode | What it checks |
+| --- | --- |
+| `versions` | Project snapshots, labels, comparison, narrow layouts, restore and undo |
+| `integrations` | Settings search and navigation, connection details and a GitHub Sync review with a fixture account |
+| `git` | Advanced Git, staging, branches, comments, tracked changes and a temporary local remote |
+| `timeline` | File saves, unsaved safety copies, recovery of deleted files and Git history |
+| `problems` | Filters, source navigation, expandable explanations and raw logs |
+| `skills` | File mentions, slash commands, custom skills and research workflows |
+| `chat` | Chat activity, approvals, stop controls and skills with a local model fixture |
+| `zotero` | Inline citations, library selection, linked references and assistant import approval |
+| `language` | Switching languages, restarting with the saved preference and checking Vietnamese PDF output |
+| `outline` | Navigation, folding, filters and scrolling through 10,000 items |
+| `mcp` | Project access, client setup and permissions |
+| `menu` | Native macOS menus and shortcuts |
+| `menu-bar` | The in-window menu bar used on Windows and Linux |
 
-Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
+## Inspect a run
+
+Prefix the command with `PRISM_KEEP_SHOTS=1` to keep screenshots after a successful run. The runner prints its directory under `.work/visual-temp`. Copy any screenshots you need before running disk maintenance. Review them for private data before sharing.
