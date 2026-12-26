@@ -7,6 +7,10 @@ res="$app/Contents/Resources"
 plutil -lint "$app/Contents/Info.plist"
 codesign --verify --strict --deep --verbose=2 "$app"
 [[ -s "$res/Prism.icns" && -x "$bin" && -s "$res/licenses/Dependencies.txt" ]]
+if find "$res/tex-cache" \( -type d ! -perm -005 -o -type f ! -perm -004 \) | grep .; then
+  echo "The TeX cache is not readable by other accounts." >&2
+  exit 1
+fi
 for exe in "$bin" "$res/tectonic" "$res/tex-fmt"; do
   lipo "$exe" -verify_arch arm64
   if otool -L "$exe" | tail -n +2 | grep -Ev '^[[:space:]]*(/System/Library/|/usr/lib/)'; then

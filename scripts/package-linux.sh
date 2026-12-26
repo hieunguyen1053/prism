@@ -21,6 +21,8 @@ install -m 755 .work/vendor/tex-fmt "$res/tex-fmt"
 cp LICENSE licenses/*.txt "$res/licenses/"
 python3 -I -B scripts/notices.py "$stage/dependencies.json" "$res/licenses/Dependencies.txt"
 cp -a .work/vendor/tex-cache "$res/tex-cache"
+# Tectonic writes owner-only format files. The installed copy belongs to root.
+chmod -R u=rwX,go=rX "$res/tex-cache"
 cp assets/logitropic.svg "$res/prism.svg"
 env -i PATH=/usr/bin:/bin HOME="$stage/home" TMPDIR="$stage" LANG=C.UTF-8 \
   PRISM_HOME="$stage/profile" "$app/prism" --self-check

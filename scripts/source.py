@@ -10,9 +10,11 @@ FIXED = (
     ".github/workflows/desktop.yml", ".github/workflows/release.yml",
     "AGENTS.md", "Cargo.lock", "Cargo.toml",
     "LICENSE", "README.md", "build.rs", "scripts/prism", "scripts/prism.ps1", "packaging/Info.plist",
+    "packaging/Prism.nsi", "packaging/com.logitropic.prism.desktop",
     "assets/Prism.icns", "assets/logitropic.svg", "assets/patterns.txt",
 )
 PATTERNS = (
+    "packaging/releases/*.md",
     "locales/*.json", "src/**/*.rs", "src/agent/*.sb", "src/conversation/research/*.md", "patches/*.patch", "scripts/*.sh", "scripts/*.ps1", "scripts/*.py",
     "assets/fonts/*.ttf", "assets/mcp/*.svg", "assets/templates/*.pdf",
     "assets/templates/**/*.tex", "assets/templates/**/*.bib", "assets/templates/**/*.png",
