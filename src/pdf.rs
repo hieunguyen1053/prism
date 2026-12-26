@@ -234,6 +234,24 @@ pub fn as_gpui(mut pixels: RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new([Frame::new(pixels)]))
 }
 
+/// A picker page is drawn directly by GPUI without a PNG encode/decode round trip.
+pub struct PreviewPage {
+    pub image: Arc<RenderImage>,
+    pub pages: usize,
+    pub ratio: f32,
+}
+
+pub fn preview_page(bytes: &[u8], index: usize, width: u32) -> Result<PreviewPage> {
+    let doc = Document::from_bytes(bytes, "application/pdf")?;
+    let page = doc.load_page(index as i32)?;
+    let pixels = render_pixels(&page, width)?;
+    Ok(PreviewPage {
+        ratio: pixels.width() as f32 / pixels.height() as f32,
+        pages: doc.page_count()? as usize,
+        image: as_gpui(pixels),
+    })
+}
+
 pub fn render_page(bytes: &[u8], index: usize, width: u32, inverted: bool) -> Result<Raster> {
     let doc = Document::from_bytes(bytes, "application/pdf")?;
     let page = doc.load_page(index as i32)?;
@@ -334,7 +352,7 @@ mod tests {
     }
     #[test]
     fn select_and_capture_real_pdf() -> Result<()> {
-        let pdf = include_bytes!("../assets/templates/paper-standard.pdf");
+        let pdf = include_bytes!("../assets/templates/research-article.pdf");
         let dims = dimensions(pdf)?;
         assert!(!dims.is_empty());
         let rendered = render_page(pdf, 0, 640, false)?;
@@ -352,7 +370,12 @@ mod tests {
                 h: 25.,
             },
         )?;
-        assert_eq!(image::load_from_memory(&png)?.width(), 100);
+        // The A4 fixture has a fractional width in points. The full-page
+        // raster and the crop both round outward to whole pixels.
+        let scale = (dims[0].0 * 2.).ceil() / dims[0].0;
+        let crop = image::load_from_memory(&png)?;
+        assert_eq!(crop.width(), (50. * scale).ceil() as u32);
+        assert_eq!(crop.height(), (25. * scale).ceil() as u32);
         let doc = Document::from_bytes(pdf, "application/pdf")?;
         assert!(page_image(&doc.load_page(0)?, 512)?.height() <= 513);
         Ok(())

@@ -50,10 +50,10 @@ impl Workspace {
     async fn exercise(d: &mut Driver<'_, Self>) -> Result<()> {
         let root = sandbox()?.join("projects/sample");
         let main = root.join("main.tex");
-        let skeleton = fs::read_to_string(&main)?;
+        let template_source = fs::read_to_string(&main)?;
         ensure!(
-            skeleton == project::REGISTRY.templates[0].skeleton(),
-            "Project skeleton"
+            template_source == include_str!("../../assets/templates/research-article/main.tex"),
+            "Complete template source"
         );
         let original = include_str!("../../tests/fixtures/paper-standard/main.tex");
         d.until("initial Tectonic run", |s, _| s.build.job.is_none())
@@ -65,9 +65,11 @@ impl Workspace {
         Self::exercise_draft(d).await?;
         ensure!(root.join("main.synctex.gz").is_file(), "Missing SyncTeX");
         d.frame().await?;
-        Self::exercise_snippets(d, &skeleton).await?;
-        Self::exercise_completions(d, &skeleton).await?;
-        d.change(|s, w, cx| s.replace(0..skeleton.len(), original.into(), Some(0..0), w, cx))?;
+        Self::exercise_snippets(d, &template_source).await?;
+        Self::exercise_completions(d, &template_source).await?;
+        d.change(|s, w, cx| {
+            s.replace(0..template_source.len(), original.into(), Some(0..0), w, cx)
+        })?;
         Self::exercise_commands(d).await?;
         d.until("recompile full paper", |s, _| s.build.job.is_none())
             .await?;

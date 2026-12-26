@@ -1,0 +1,14 @@
+% Exercise styles used while editing a template, even if its example does
+% not contain every weight or size.
+\documentclass{article}
+\usepackage{fontspec}
+\newcommand{\styles}{%
+  \textbf{Đường về Huế}\par \textit{Đường về Huế}\par
+  \textsf{Đường về Huế}\par \texttt{Đường về Huế}\par}
+\begin{document}
+{\fontsize{24.88}{30}\selectfont\styles}
+{\fontsize{29.86}{37}\selectfont\styles}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,
+  BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\styles
+\end{document}

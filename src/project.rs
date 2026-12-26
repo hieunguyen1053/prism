@@ -1,6 +1,5 @@
 //! Local LaTeX projects. Paths passed between the UI and services are relative to the project.
 use anyhow::{Context, Result, bail, ensure};
-use serde::Deserialize;
 use std::{
     collections::HashMap,
     fs,
@@ -11,70 +10,21 @@ use std::{
 use tempfile::NamedTempFile;
 use walkdir::WalkDir;
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Template {
-    pub id: String,
-    pub name: String,
-    pub category: String,
-    pub subcategory: String,
-    pub description: String,
-    pub tags: Vec<String>,
-    pub document_class: String,
-    pub content: String,
-    pub main_file_name: String,
-    pub has_bibliography: bool,
-}
+mod templates;
+pub use templates::{CATEGORIES, TEMPLATES, Template, search_key};
 
-#[derive(Deserialize)]
-pub struct Registry {
-    pub templates: Vec<Template>,
-    pub bibliography: String,
-}
-pub static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../assets/templates/registry.json"))
-        .expect("bundled templates")
-});
-pub const CATEGORIES: [&str; 4] = ["Academic", "Professional", "Creative", "Starter"];
+/// A new, compilable document is independent of the gallery and its order.
+pub const BLANK_DOCUMENT: &str = r"\documentclass[12pt]{article}
+\ifdefined\XeTeXinputnormalization
+  \XeTeXinputnormalization=1
+\fi
+
+\begin{document}
+\mbox{}
+\end{document}
+";
 pub const LARGE_FILE: u64 = 1024 * 1024;
 pub const GUIDE: &str = "# Prism LaTeX project\n\nAssist with academic writing and precise LaTeX edits. Preserve the author's intent and document language. Do not invent citations or results. Edit project files directly, preserving the preamble. Prism compiles with Tectonic. Save edits to disk and let the author stage, commit and publish them in Git. Use figures/ for images and attachments/ for references. Leave Git metadata and local configuration untouched.\n";
-
-impl Template {
-    pub fn preview(&self) -> &'static [u8] {
-        match self.id.as_str() {
-            "paper-standard" => include_bytes!("../assets/templates/paper-standard.pdf"),
-            "thesis-standard" => include_bytes!("../assets/templates/thesis-standard.pdf"),
-            "cv-modern" => include_bytes!("../assets/templates/cv-modern.pdf"),
-            "report-technical" => include_bytes!("../assets/templates/report-technical.pdf"),
-            "newsletter-creative" => include_bytes!("../assets/templates/newsletter.pdf"),
-            _ => include_bytes!("../assets/templates/blank.pdf"),
-        }
-    }
-    pub fn matches(&self, query: &str) -> bool {
-        let text = format!(
-            "{} {} {} {} {} {}",
-            self.name,
-            self.category,
-            self.subcategory,
-            self.description,
-            self.tags.join(" "),
-            self.document_class
-        )
-        .to_lowercase();
-        query
-            .to_lowercase()
-            .split_whitespace()
-            .all(|term| text.contains(term))
-    }
-    pub fn skeleton(&self) -> String {
-        match self.content.split_once("\\begin{document}") {
-            Some((prefix, _)) => {
-                format!("{prefix}\\begin{{document}}\n\\mbox{{}}\n\\end{{document}}\n")
-            }
-            None => self.content.clone(),
-        }
-    }
-}
 
 pub fn random_name() -> String {
     use rand::prelude::*;
@@ -95,7 +45,7 @@ pub fn random_name() -> String {
 pub fn create(
     parent: &Path,
     name: &str,
-    template: &Template,
+    template: Option<&Template>,
     attachments: &[PathBuf],
     purpose: &str,
 ) -> Result<(PathBuf, Option<String>)> {
@@ -105,37 +55,60 @@ pub fn create(
         "Choose a valid project name"
     );
     fs::create_dir_all(parent)?;
-    let root = parent.canonicalize()?.join(name);
-    if !root.exists() {
-        fs::create_dir(&root)?;
-    }
+    let parent = parent.canonicalize()?;
+    let root = parent.join(name);
+    let existing = root.try_exists()?;
     ensure!(
-        root.is_dir() && !root.is_symlink(),
+        !root.is_symlink() && (!existing || root.is_dir()),
         "Invalid project location"
     );
     ensure!(
-        fs::read_dir(&root)?.next().is_none(),
+        !existing || fs::read_dir(&root)?.next().is_none(),
         "A project already exists here. Choose another name or open the existing folder."
     );
-    let write_new = |name: &str, s: &str| -> Result<()> {
-        let path = project_path(&root, name)?;
-        fs::File::create_new(path)?.write_all(s.as_bytes())?;
-        Ok(())
+    // Prepare the complete project first. A missing attachment must not leave
+    // a partial manuscript at the chosen name or prevent the user from retrying.
+    let staged = tempfile::Builder::new()
+        .prefix(".prism-project-")
+        .tempdir_in(if existing { &root } else { &parent })?;
+    let write_new = |name: &str, data: &[u8]| -> Result<()> {
+        let path = project_path(staged.path(), name)?;
+        persist_import(&path, data)
     };
-    write_new(&template.main_file_name, &template.skeleton())?;
-    if template.has_bibliography {
-        write_new("references.bib", &REGISTRY.bibliography)?;
-    }
-    if template.id == "blank-starter" {
-        write_new("AGENTS.md", GUIDE)?;
+    if let Some(template) = template {
+        for &(name, bytes) in template.files {
+            write_new(name, bytes)?;
+        }
+        write_new("main.tex", template.source.as_bytes())?;
+    } else {
+        write_new("main.tex", BLANK_DOCUMENT.as_bytes())?;
+        write_new("AGENTS.md", GUIDE.as_bytes())?;
     }
     let mut refs = vec![];
     for path in attachments {
-        refs.push(import(&root, path, "attachments")?);
+        refs.push(import(staged.path(), path, "attachments")?);
     }
-    let prompt=(!purpose.trim().is_empty()).then(||format!(
-        "## New {} Project\n\n**Template:** {}\n**File:** {}\n\n### What I want to create\n\n{}\n\n### Reference files\n{}\n\nKeep the existing preamble and fill the document body with complete, well-structured content. Review the attached files where relevant.",
-        template.name, template.document_class,template.main_file_name, purpose.trim(), refs.join("\n")));
+    if existing {
+        // Preserve the user's empty folder and its permissions.
+        for item in fs::read_dir(staged.path())? {
+            let item = item?;
+            rename_no_replace(&item.path(), &root.join(item.file_name()))?;
+        }
+    } else {
+        rename_no_replace(staged.path(), &root)?;
+        let _ = staged.keep();
+    }
+    let prompt = (!purpose.trim().is_empty()).then(|| {
+        let kind = template.map(|t| t.name).unwrap_or("Blank Document");
+        format!(
+            "## New {kind} Project\n\n**File:** main.tex\n\n### What I want to create\n\n{}\n\n\
+             ### Reference files\n{}\n\nReplace the sample text with the requested content. \
+             Preserve the preamble, layout, attribution, and supporting files. \
+             Review the attached files where relevant.",
+            purpose.trim(),
+            refs.join("\n")
+        )
+    });
     Ok((root, prompt))
 }
 
@@ -551,17 +524,79 @@ mod tests {
     #[test]
     fn project_wizard_preserves_files() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        assert_eq!(REGISTRY.templates.len(), 6);
-        for t in &REGISTRY.templates {
-            let (root, p) = create(tmp.path(), &t.id, t, &[], "")?;
-            assert_eq!(p, None);
-            assert!(read(&root, "main.tex")?.contains("\\mbox{}"));
-            assert_eq!(root.join("references.bib").exists(), t.has_bibliography);
-            assert!(t.preview().starts_with(b"%PDF"));
+        let mut ids = std::collections::HashSet::new();
+        let mut origins = std::collections::HashSet::new();
+        for t in TEMPLATES {
+            assert!(ids.insert(t.id) && CATEGORIES.contains(&t.category));
+            let origin = t
+                .source
+                .split_whitespace()
+                .find(|word| word.starts_with("https://www.overleaf.com/latex/templates/"))
+                .context("Missing template attribution")?;
+            assert!(origins.insert(origin), "Duplicate source for {}", t.id);
+            assert!(include_str!("../licenses/Templates.txt").contains(origin));
+            assert!(t.source.contains("CC BY 4.0"));
+            assert!(t.preview.starts_with(b"%PDF"));
+            let (root, prompt) = create(tmp.path(), t.id, Some(t), &[], "")?;
+            assert!(prompt.is_none());
+            assert_eq!(read(&root, "main.tex")?, t.source);
+            for &(name, data) in t.files {
+                assert_eq!(fs::read(root.join(name))?, data);
+            }
             atomic_write(&root.join("main.tex"), b"original")?;
-            assert!(create(tmp.path(), &t.id, t, &[], "Hello").is_err());
+            assert!(create(tmp.path(), t.id, Some(t), &[], "Hello").is_err());
             assert_eq!(read(&root, "main.tex")?, "original");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_attachment_leaves_the_name_available() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let existing = tmp.path().join("empty");
+        fs::create_dir(&existing)?;
+        let missing = tmp.path().join("missing.pdf");
+        for name in ["new", "empty"] {
+            assert!(
+                create(
+                    tmp.path(),
+                    name,
+                    TEMPLATES.first(),
+                    std::slice::from_ref(&missing),
+                    ""
+                )
+                .is_err()
+            );
+            assert!(!tmp.path().join("new").exists());
+            assert!(fs::read_dir(&existing)?.next().is_none());
+        }
+        let (ready, _) = create(tmp.path(), "empty", TEMPLATES.first(), &[], "")?;
+        assert!(ready.join("main.tex").is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn blank_and_guided_projects() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (root, _) = create(tmp.path(), "blank", None, &[], "")?;
+        assert_eq!(read(&root, "main.tex")?, BLANK_DOCUMENT);
+        assert_eq!(read(&root, "AGENTS.md")?, GUIDE);
+        let t = TEMPLATES.iter().find(|t| t.id == "thesis").unwrap();
+        let (guided, prompt) = create(
+            tmp.path(),
+            "guided",
+            Some(t),
+            &[root.join("main.tex")],
+            "Viết luận văn",
+        )?;
+        assert_eq!(read(&guided, "main.tex")?, t.source);
+        assert!(guided.join("chapters/Introduction.tex").is_file());
+        assert_eq!(read(&guided, "attachments/main.tex")?, BLANK_DOCUMENT);
+        let prompt = prompt.unwrap();
+        assert!(prompt.contains("Viết luận văn") && prompt.contains("main.tex"));
+        assert!(TEMPLATES.iter().any(|t| t.matches("ly lich khoa hoc")));
+        assert!(t.matches("university luận văn"));
+        assert!(!t.matches("thesis unrelated"));
         Ok(())
     }
     #[test]
