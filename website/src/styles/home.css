@@ -185,6 +185,12 @@
   border-block: 1px solid var(--line);
   background: var(--panel);
 }
+#download .sub a {
+  color: var(--link);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 #download .buttons {
   gap: 14px 36px;
 }
