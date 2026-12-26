@@ -39,6 +39,14 @@ test('the homepage and guides share one stable release and the same verified dow
     assert.doesNotMatch(html, /releases\/(?:download|tag)\/1\.0\.0-alpha\.1/, path);
 });
 
+test('users can find the security policy and report vulnerabilities privately', () => {
+  const security = 'https://github.com/hieunguyen1053/prism/security';
+  assert.ok(pages.get('/').includes(`href="${security}/policy"`));
+  for (const path of ['/docs/development/contributing', '/docs/reference/troubleshooting']) {
+    assert.ok(pages.get(path).includes(`href="${security}/advisories/new"`), path);
+  }
+});
+
 test('internal paths, fragments and images resolve in static output', () => {
   for (const [path, html] of pages) {
     assert.match(html, /<h1[ >]/, path);

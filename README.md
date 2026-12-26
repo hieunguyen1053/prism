@@ -65,7 +65,7 @@ For release packages, run `scripts/prism package` or `.\scripts\prism.ps1 packag
 
 ## Contributing
 
-We welcome reproducible [bug reports](https://github.com/hieunguyen1053/prism/issues), focused pull requests and documentation improvements. Read the [contributing guide](https://prism.logitropic.com/docs/development/contributing) and [AGENTS.md](AGENTS.md). User guides live in [docs/](https://github.com/hieunguyen1053/prism/tree/main/docs).
+We welcome reproducible [bug reports](https://github.com/hieunguyen1053/prism/issues), focused pull requests and documentation improvements. [Report security vulnerabilities privately](SECURITY.md). Read the [contributing guide](https://prism.logitropic.com/docs/development/contributing) and [AGENTS.md](AGENTS.md). User guides live in [docs/](https://github.com/hieunguyen1053/prism/tree/main/docs).
 
 [Sponsor Prism](https://github.com/sponsors/hieunguyen1053) to support cross-platform testing, releases and ongoing development.
 

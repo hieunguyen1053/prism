@@ -5,6 +5,10 @@ order: 4
 status: published
 ---
 
+## Report a security vulnerability
+
+[Send a private report on GitHub](https://github.com/hieunguyen1053/prism/security/advisories/new). Keep vulnerability details out of public issues and pull requests. See the [security policy](https://github.com/hieunguyen1053/prism/security/policy) for what to include.
+
 ## Report a problem
 
 Bug reports, focused pull requests, and reproducible build reports are welcome. Open an [issue](https://github.com/hieunguyen1053/prism/issues) before starting a large change so its scope can be discussed. Keep application UI, business logic, document readers and assistant tool execution in Rust and GPUI.

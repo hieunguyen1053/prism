@@ -11,10 +11,26 @@ test('choose a screenshot, open installation and copy a command', async ({ page,
   await expect(downloads.getByRole('link', { name: /^Download Prism for / })).toHaveCount(3);
   await downloads.getByRole('link', { name: 'Installation guide' }).click();
   await expect(page).toHaveURL(/\/docs\/getting-started\/installation$/);
-  await page.getByRole('button', { name: 'Copy', exact: true }).first().click();
+  await page.locator('.codebox').filter({ hasText: 'apt install' }).getByRole('button').click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain('apt install');
+});
+
+test('download help links to verification and the relevant first-run prompts', async ({ page }) => {
+  const help = page.locator('#download');
+  for (const [link, section, instruction] of [
+    ['Verify your download', 'verify-the-download', 'SHA256SUMS.txt'],
+    ['macOS Gatekeeper', 'macos', 'Open Anyway'],
+    ['Windows SmartScreen', 'windows', 'Run anyway'],
+  ]) {
+    await page.goto('/#download');
+    await help.getByRole('link', { name: link }).click();
+    await expect(page).toHaveURL('/docs/getting-started/installation#' + section);
+    await expect(page.locator('article h2#' + section)).toBeInViewport();
+    const article = page.getByRole('article');
+    await expect(article.getByText(instruction, { exact: true }).first()).toBeVisible();
+  }
 });
 
 test('search the production index from the keyboard', async ({ page }) => {

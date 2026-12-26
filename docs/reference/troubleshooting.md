@@ -5,6 +5,10 @@ order: 3
 status: published
 ---
 
+## Prism will not open after download
+
+The installers are unsigned. [Verify your download](/docs/getting-started/installation#verify-the-download), then follow the steps for [macOS Gatekeeper](/docs/getting-started/installation#macos), [Windows SmartScreen](/docs/getting-started/installation#windows) or [Ubuntu](/docs/getting-started/installation#ubuntu). Stop if your system reports malware or a damaged file.
+
 ## The PDF did not change
 
 Check that you opened the folder containing the main document. Save the edited file, confirm it is included in the main source and choose **Recompile**. Look for a build error. The last good PDF remains visible after a failure. If a package is missing, check network access and retry.
@@ -18,5 +22,7 @@ Leave draft mode and check the path and filename case. Inspect the first error i
 Confirm the provider, endpoint, protocol and selected model in [Integrations](/docs/assistant/providers). Try a short request without attachments. If that succeeds, add one source at a time. For a session-only credential, check whether your operating system credential store is available.
 
 ## Report a reproducible problem
+
+If you suspect a security vulnerability, [report it privately on GitHub](https://github.com/hieunguyen1053/prism/security/advisories/new).
 
 Try the same steps in [a minimal project](/docs/getting-started/first-project). Include the Prism version, OS, actions, expected result and first relevant error in a [GitHub issue](https://github.com/hieunguyen1053/prism/issues/new). Replace private manuscript text with a small example.

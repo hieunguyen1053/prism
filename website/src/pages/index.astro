@@ -190,8 +190,11 @@ const platforms = [
       <div class="wrap">
         <h2>Download Prism {releaseVersion}</h2>
         <p class="sub">
-          Choose the installer for your desktop. The installers are unsigned.
-          The macOS app has an ad hoc signature and has not been notarized.
+          The installers are unsigned. <a href={start + '#verify-the-download'}>Verify your download</a>{' '}
+          before opening it.
+          <br />
+          Can’t open Prism? See <a href={start + '#macos'}>macOS Gatekeeper</a> or{' '}
+          <a href={start + '#windows'}>Windows SmartScreen</a>.
         </p>
         <div class="platforms">
           {platforms.map(([Icon, os, detail, platform]) => (
