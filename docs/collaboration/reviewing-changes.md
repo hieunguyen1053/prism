@@ -2,7 +2,7 @@
 title: "Track manuscript changes"
 description: "Compare a saved draft with a known revision and resolve one change at a time."
 order: 6
-status: unreleased
+status: published
 ---
 
 ## Choose a baseline

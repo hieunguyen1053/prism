@@ -2,7 +2,7 @@
 title: "Insert a figure"
 description: "Preview a project image, choose placement and reference it from the text."
 order: 3
-status: unreleased
+status: published
 ---
 
 ## Choose an image

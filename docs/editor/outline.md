@@ -9,8 +9,6 @@ status: published
 
 **Outline** follows the cursor across the main LaTeX file and its included chapters. Click a title to jump to its source, or click its arrow to fold the branch. A folded branch stays closed and highlights its parent heading while you edit inside it.
 
-**Unreleased** · The redesigned outline on main includes filtering and a resizable pane.
-
 Use **Filter Outline** to hide figures, tables or equations. **Collapse All** switches to **Expand All** once every branch is closed. Drag the divider above Outline to resize it, or double-click the divider to restore its default height.
 
 ## Folding source

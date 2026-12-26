@@ -2,7 +2,7 @@
 title: "Sync with a remote"
 description: "Fetch incoming work and preview the changes you intend to publish."
 order: 7
-status: unreleased
+status: published
 ---
 
 ## Inspect the destination

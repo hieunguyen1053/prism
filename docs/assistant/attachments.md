@@ -13,6 +13,6 @@ Prism refreshes a compact project map for each chat turn. It helps the assistant
 
 ## Capture a table or equation
 
-**Unreleased** · Capture a PDF region with **Cmd+X** on macOS or **Ctrl+X** on Windows and Linux while the preview is focused, then drag across the table or equation. You can also drop or paste an image in Chat. Click the preview to enlarge it, choose **Image to Table** or **Image to Equation**, and edit the request. For equations, inspect the alignment and comments about uncertain symbols. Use **Replace…** or remove the attachment before sending. Choose a model with image input. The assistant returns code in read-only Chat for you to inspect.
+Capture a PDF region with **Cmd+X** on macOS or **Ctrl+X** on Windows and Linux while the preview is focused, then drag across the table or equation. You can also drop or paste an image in Chat. Click the preview to enlarge it, choose **Image to Table** or **Image to Equation**, and edit the request. For equations, inspect the alignment and comments about uncertain symbols. Use **Replace…** or remove the attachment before sending. Choose a model with image input. The assistant returns code in read-only Chat for you to inspect.
 
 For a table, check merged cells, units and decimal points against the original. For a formula, check superscripts, subscripts and the difference between visually similar symbols.

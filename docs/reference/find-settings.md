@@ -2,7 +2,7 @@
 title: "Find and change settings"
 description: "Search preferences, jump to a group and manage accounts in Integrations."
 order: 5
-status: unreleased
+status: published
 ---
 
 ## Find a setting

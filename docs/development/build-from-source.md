@@ -58,10 +58,10 @@ Open a sample project and choose **Recompile**. Check that the editor and PDF pr
 
 For a release package, run `scripts/prism package` on macOS or Linux, or `.\scripts\prism.ps1 package` on Windows. The package scripts verify the app and archive before placing output in `dist`.
 
-| Target | Output from main |
+| Target | Archive |
 | --- | --- |
 | macOS arm64 | `Prism-macOS-arm64.zip` |
 | Windows x64 | `Prism-Windows-x64.zip` |
 | Ubuntu x86_64 | `Prism-Linux-x86_64.tar.gz` |
 
-These archives differ from the [Alpha 1 installers](/docs/getting-started/installation). The desktop application runs natively. Building the documentation site is independent of the desktop build.
+CI also builds [desktop installers](/docs/getting-started/installation) from the verified packages. See [Testing and releases](/docs/development/testing#continuous-integration) for the extra tools and checks. Building the website is independent of the native desktop build.

@@ -12,6 +12,33 @@ const pages = new Map(
 );
 const sitemap = read('sitemap-0.xml');
 
+test('the homepage and guides share one stable release and the same verified downloads', () => {
+  const home = pages.get('/');
+  const install = pages.get('/docs/getting-started/installation');
+  const releases = 'https://github.com/hieunguyen1053/prism/releases';
+  const version = home.match(/\/releases\/tag\/v(\d+\.\d+\.\d+)"/)?.[1];
+  assert.ok(version, 'the release badge links to a stable version');
+  for (const page of [home, install, pages.get('/docs')]) {
+    assert.ok(page.includes(`href="${releases}/tag/v${version}"`));
+    assert.ok(page.includes(`Prism ${version}`));
+  }
+  const files = [
+    `Prism-${version}-macOS-arm64.dmg`,
+    `Prism-${version}-Windows-x64-Setup.exe`,
+    `Prism-${version}-Ubuntu-24.04-amd64.deb`,
+    'SHA256SUMS.txt',
+  ];
+  for (const html of [home, install]) {
+    const downloads = [...html.matchAll(/href="([^"]+\/releases\/download\/[^"]+)"/g)];
+    assert.deepEqual(
+      downloads.map((match) => match[1]).sort(),
+      files.map((file) => `${releases}/download/v${version}/${file}`).sort(),
+    );
+  }
+  for (const [path, html] of pages)
+    assert.doesNotMatch(html, /releases\/(?:download|tag)\/1\.0\.0-alpha\.1/, path);
+});
+
 test('internal paths, fragments and images resolve in static output', () => {
   for (const [path, html] of pages) {
     assert.match(html, /<h1[ >]/, path);

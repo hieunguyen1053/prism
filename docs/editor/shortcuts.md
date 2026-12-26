@@ -7,7 +7,7 @@ status: published
 
 ## Workspace commands
 
-These are the default shortcuts on **main**. Some commands and menu entries are unreleased.
+These shortcuts use the default keybindings.
 
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ These are the default shortcuts on **main**. Some commands and menu entries are 
 | Toggle comment | ⌘/ | Ctrl+/ |
 | Format LaTeX | ⇧⌘I | Ctrl+Shift+I |
 | Find reference | ⇧⌘C | Ctrl+Shift+C |
-| Reopen suggestions inside a citation (Unreleased) | Ctrl+Space | Ctrl+Space |
+| Reopen suggestions inside a citation | Ctrl+Space | Ctrl+Space |
 | Math symbols | ⇧⌘L | Ctrl+Shift+L |
 | Go to definition | F12 | F12 |
 | Rename symbol | F2 | F2 |
@@ -31,7 +31,7 @@ These are the default shortcuts on **main**. Some commands and menu entries are 
 
 ## Chat and Settings
 
-**Unreleased** · Type `/` at the start of a chat message to find [commands and skills](/docs/assistant/research-tools#choose-a-command-or-skill). Type `@` to search project files. Use the arrow keys to select an item and **Enter** or **Tab** to choose it.
+Type `/` at the start of a chat message to find [commands and skills](/docs/assistant/research-tools#choose-a-command-or-skill). Type `@` to search project files. Use the arrow keys to select an item and **Enter** or **Tab** to choose it.
 
 Inside [Settings](/docs/reference/find-settings), press **⌘F** or **Ctrl+F** to search. Press **Esc** to clear your search and return to the previous position. The [project picker](/docs/getting-started/project-picker#keyboard-shortcuts) also supports keyboard search and preview navigation.
 

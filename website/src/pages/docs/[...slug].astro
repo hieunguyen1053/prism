@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, PencilLine } from '@lucid
 import Base from '../../layouts/Base.astro';
 import Search from '../../components/Search.astro';
 import { navigation } from '../../navigation';
-import { repo, release } from '../../links';
+import { repo, release, releaseVersion } from '../../links';
 import '../../styles/docs.css';
 
 export async function getStaticPaths() {
@@ -68,7 +68,7 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
         {status === 'unreleased' && (
           <p class="availability">
             <strong>Unreleased</strong> This guide follows <a href={repo + '/tree/main'}>main</a>.
-            These features are newer than <a href={release}>Alpha 1</a>.
+            These features are newer than <a href={release}>Prism {releaseVersion}</a>.
           </p>
         )}
         <Content />

@@ -2,7 +2,7 @@
 title: "Zotero"
 description: "Search selected Zotero libraries while citing, link a read-only bibliography or give the assistant access to one project."
 order: 3
-status: unreleased
+status: published
 ---
 
 ## Start with project references
@@ -24,7 +24,7 @@ Type `\cite{` inside a TeX document. Use **↑** and **↓** to highlight a matc
 ## Connect your account
 
 1. From the project, open **Settings → Integrations**. Select **Zotero** under **References**.
-2. Choose **Connect with OAuth** and complete the browser sign-in, or paste a [Zotero API key](https://www.zotero.org/settings/keys) and choose **Validate**. Use a key with read access to the libraries you want to use. Prism does not need write access. If your build lacks OAuth credentials, use an API key.
+2. In Prism 1.0.0, paste a [Zotero API key](https://www.zotero.org/settings/keys) and choose **Validate**. Grant read access to the libraries you want to use. Prism does not need write access. **Connect with OAuth** requires separately configured Zotero consumer credentials.
 3. Check the account name and the project path. Credentials are kept in the [system credential store](/docs/reference/privacy#local-work) when available.
 
 ## Cite individual items
@@ -32,6 +32,9 @@ Type `\cite{` inside a TeX document. Use **↑** and **↓** to highlight a matc
 1. Under **Reference search**, choose **Advanced** and enable **Include Zotero**. Select **My Library**, one or more group libraries, or both. Use **Refresh** to reload the library list.
 2. Optionally choose a **Main bibliography**. With **Automatic**, Prism prefers an editable bibliography declared in the document, then the first editable project bibliography in path order. If it needs a new file, Prism creates `references.bib` or a numbered alternative when that name is reserved.
 3. Type `\cite{` and part of an author, a title or a year. Check **From your project** and **From Zotero**. You can also use **⇧⌘C** or **Ctrl+Shift+C**.
+
+   ![A citation suggestion from a Zotero group library inside a LaTeX document](/group-citation.webp)
+
 4. Choose an entry. Prism adds a new reference to the editable bibliography before inserting the key. A matching project entry can supply the existing key. If a key belongs to a different work, resolve the conflict and search again.
 5. Check the bibliography declaration and recompile. For example, use `\bibliography{references}` with BibTeX or `\addbibresource{references.bib}` in a biblatex preamble. Follow your template’s citation setup.
 

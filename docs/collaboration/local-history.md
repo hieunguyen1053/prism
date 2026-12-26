@@ -2,7 +2,7 @@
 title: "Local History and Timeline"
 description: "Compare autosaves and restore an earlier version of a file without a commit."
 order: 1
-status: unreleased
+status: published
 ---
 
 ## Open Timeline

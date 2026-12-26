@@ -2,7 +2,7 @@
 title: "LaTeX autocomplete"
 description: "Complete a command, environment or macro while editing source."
 order: 3
-status: unreleased
+status: published
 ---
 
 ## Complete a command

@@ -2,7 +2,7 @@
 title: "Export a final PDF"
 description: "Produce an up-to-date copy of a manuscript with images and final pagination."
 order: 4
-status: unreleased
+status: published
 ---
 
 ## Prepare a clean copy
@@ -15,5 +15,3 @@ status: unreleased
 ## If export is unavailable
 
 Prism needs a successful full build for the current source. Save outstanding edits, wait for compilation to finish and recompile normally. A visible PDF can belong to an earlier successful build.
-
-In Alpha 1, copy the PDF in the project folder after a successful compilation.

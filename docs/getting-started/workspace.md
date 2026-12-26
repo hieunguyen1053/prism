@@ -16,13 +16,11 @@ For multi-file documents, use **Open Folder** on the directory containing the ma
 - **Tools** opens project information, diagnostics and version controls in the right pane. Return to the PDF to see the typeset document.
 - **Chats** lists conversations. You can leave the composer unused throughout a writing session.
 
-**Unreleased** · Use the clock above the PDF for [Project History](/docs/collaboration/project-history). Open the **Review** tab in the Tools panel for comments and tracked changes, or choose **Tools → Advanced Git** in the menu bar to work with commits and branches.
+Use the clock above the PDF for [Project History](/docs/collaboration/project-history). Open the **Review** tab in the Tools panel for comments and tracked changes, or choose **Tools → Advanced Git** in the menu bar to work with commits and branches.
 
 ![Project Info alongside the active LaTeX source](/tools.webp)
 
 ## Find a command
-
-**Unreleased** · The desktop menus below are available on main.
 
 On macOS, Prism uses the system menu bar. On Windows and Linux, the menu bar appears at the top of each Prism window. Press **F10** on Windows or Linux to open it. Use **←** and **→** to switch menus, **↑** and **↓** to choose a command, **Enter** to run it and **Esc** to return to your work.
 

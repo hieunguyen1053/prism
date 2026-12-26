@@ -2,7 +2,7 @@
 title: "Version control with Git"
 description: "Initialize a repository, stage selected changes and record a milestone."
 order: 2
-status: unreleased
+status: published
 ---
 
 ## Open a repository

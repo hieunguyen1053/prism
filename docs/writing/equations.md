@@ -2,7 +2,7 @@
 title: "Equations and symbols"
 description: "Insert inline or displayed mathematics and keep equation labels usable across chapters."
 order: 1
-status: unreleased
+status: published
 ---
 
 ## Preview a formula
@@ -17,7 +17,7 @@ Use inline math for a short expression within a sentence. Use display math for a
 
 ## Number an equation
 
-For a numbered equation, keep a unique label inside its environment. The following works directly in LaTeX source, including the alpha.
+For a numbered equation, keep a unique label inside its environment. Use `\ref` to insert its number in the text.
 
 ```latex
 \begin{equation}

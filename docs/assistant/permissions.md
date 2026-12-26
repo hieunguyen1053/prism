@@ -17,7 +17,7 @@ On macOS and Linux, **Ask for approval** runs approved Bash commands in a read-o
 
 ## Allow Zotero tools for one project
 
-**Unreleased** · [Enable assistant access](/docs/research/zotero#give-the-assistant-access) separately for each project. The editor’s selected libraries determine what `ZoteroSearch` and `ZoteroGetItem` can read. These tools can send reference metadata and abstracts to your provider. `ZoteroImport` is unavailable in **Read only** and always presents a diff for approval in the other modes. While Zotero access is enabled, the assistant also asks before using ordinary file editing tools to change any `.bib` file. Declining leaves the file unchanged.
+[Enable assistant access](/docs/research/zotero#give-the-assistant-access) separately for each project. The editor’s selected libraries determine what `ZoteroSearch` and `ZoteroGetItem` can read. These tools can send reference metadata and abstracts to your provider. `ZoteroImport` is unavailable in **Read only** and always presents a diff for approval in the other modes. While Zotero access is enabled, the assistant also asks before using ordinary file editing tools to change any `.bib` file. Declining leaves the file unchanged.
 
 Prism protects linked bibliographies from ordinary editor and assistant file edits. An unsandboxed shell command or an external program can still change files on disk.
 

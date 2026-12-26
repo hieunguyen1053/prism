@@ -11,7 +11,7 @@ Prism stores project files on disk and uses SQLite for local application data. Y
 
 API keys and account tokens are stored in the operating system credential store. Prism uses Keychain on macOS, Credential Manager on Windows and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.
 
-**Unreleased** · [Project History](/docs/collaboration/project-history) keeps local copies of eligible sources and figures, including earlier versions of files you later remove. Turning off recording keeps existing copies. **Delete All Local History…** clears both file and project history for the open project. ZIP files you downloaded remain where you saved them.
+[Project History](/docs/collaboration/project-history) keeps local copies of eligible sources and figures, including earlier versions of files you later remove. Turning off recording keeps existing copies. **Delete All Local History…** clears both file and project history for the open project. ZIP files you downloaded remain where you saved them.
 
 ## Assistant requests
 
@@ -23,10 +23,10 @@ Use [permissions](/docs/assistant/permissions) to control actions and inspect at
 
 ## Collaboration and integrations
 
-- **Unreleased** · [GitHub Sync](/docs/collaboration/github-sync) sends earlier commits on the branch along with the selected changes. Deselecting an edit leaves older committed copies in that history.
+- [GitHub Sync](/docs/collaboration/github-sync) sends earlier commits on the branch along with the selected changes. Deselecting an edit leaves older committed copies in that history.
 - Commits and published discussion notes can retain text you removed from a document. Review both histories before sharing a project.
 - DOI lookup sends the identifier to the registry.
-- **Unreleased** · [Zotero](/docs/research/zotero) is optional. Enabling editor searches sends citation search terms to Zotero. Prism caches recent BibTeX entries locally by project, account and library. Linking and refreshing a library download its bibliographic records.
-- **Unreleased** · Giving the assistant Zotero access lets your AI provider receive matching metadata, abstracts and BibTeX from the selected libraries. Disabling access stops future tool requests. Existing chat content, local cache entries and project files can remain.
+- [Zotero](/docs/research/zotero) is optional. Enabling editor searches sends citation search terms to Zotero. Prism caches recent BibTeX entries locally by project, account and library. Linking and refreshing a library download its bibliographic records.
+- Giving the assistant Zotero access lets your AI provider receive matching metadata, abstracts and BibTeX from the selected libraries. Disabling access stops future tool requests. Existing chat content, local cache entries and project files can remain.
 - An [MCP client](/docs/assistant/mcp) can retain data it has already read. Review the saved snapshot before granting access.
 - Review logs and screenshots for project paths, private text and credentials before posting an issue.

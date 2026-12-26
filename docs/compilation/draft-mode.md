@@ -2,7 +2,7 @@
 title: "Draft preview"
 description: "Temporarily skip image rendering while editing a large project."
 order: 2
-status: unreleased
+status: published
 ---
 
 ## Build a draft

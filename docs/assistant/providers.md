@@ -5,7 +5,7 @@ order: 2
 status: published
 ---
 
-**Unreleased** · In **Settings → Integrations**, the **Active** label identifies the current chat provider. Opening a service page or fetching its model list leaves the selection unchanged.
+In **Settings → Integrations**, the **Active** label identifies the current chat provider. Opening a service page or fetching its model list leaves the selection unchanged.
 
 ## ChatGPT
 
