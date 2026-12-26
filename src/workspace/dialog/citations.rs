@@ -204,9 +204,16 @@ impl Workspace {
                 ed.set_selected_range(at..at, cx);
                 ed.replace(text[at..].to_owned(), w, cx);
             });
-            self.changed(&editor, w, cx);
+            self.changed_by(&editor, local_history::Source::Bibliography, w, cx);
         } else {
             bib::write_import(&self.root, path, before, &text)?;
+            self.record_history(
+                path,
+                before.map(String::as_str),
+                Some(&text),
+                local_history::Source::Bibliography,
+                cx,
+            );
             self.load_files(cx);
         }
         Ok(())
@@ -524,7 +531,18 @@ impl Workspace {
                 d.key("enter").await?;
                 ensure!(d.read(|s, _| s.active_tab().unwrap().syntax.text
                     == r"\cite{left, cached, right} after")?);
-                ensure!(fs::read_to_string(&path)?.matches(remote).count() == 1);
+                let imported = fs::read_to_string(&path)?;
+                ensure!(imported.matches(remote).count() == 1);
+                local_history::worker::flush()?;
+                let archive = local_history::Archive::new(&root);
+                let rows = archive.list("test.bib")?;
+                ensure!(
+                    rows.len() == 2
+                        && rows[0].source == local_history::Source::Bibliography
+                        && archive.content("test.bib", &rows[0].id)? == imported
+                        && archive.content("test.bib", &rows[1].id)? == local,
+                    "The closed bibliography must retain the original and the imported entry"
+                );
             }
         }
         fs::remove_file(path)?;

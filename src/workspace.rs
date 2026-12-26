@@ -19,12 +19,13 @@ mod selection;
 pub(crate) mod settings;
 mod sidebar;
 mod snippets;
+mod timeline;
 mod tools;
 
 mod insert;
 
 use crate::{
-    compiler, history, latex, pdf,
+    compiler, history, latex, local_history, pdf,
     project::{self, Entry, Kind, basename},
     storage::{Settings, Store},
     synctex::SyncMap,
@@ -67,6 +68,7 @@ enum Resize {
     Side,
     Editor,
     Outline,
+    Timeline,
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Popup {
@@ -76,6 +78,9 @@ enum Popup {
     ImageZoom,
     OpenEditor,
     OutlineFilter,
+    TimelineFilter,
+    TimelineActions,
+    TimelineEntry(timeline::Version),
     McpAccess,
     File(String),
     Zoom(bool),
@@ -100,6 +105,12 @@ enum Dialog {
     Search,
     Debug,
     GitTag(String),
+    HistoryCreate(String),
+    HistoryRename(timeline::Version),
+    HistoryDelete(timeline::Version),
+    HistoryClear,
+    HistoryRestore(String),
+    HistorySearch,
     Restore(String),
     Citations,
     Doi,
@@ -152,6 +163,7 @@ pub struct Workspace {
     document_outline: outline::Outline,
     outline: bool,
     outline_height: f32,
+    timeline: timeline::Timeline,
     collaboration: collaboration::State,
     resize: Option<Resize>,
     commands: actions::Commands,
@@ -240,6 +252,9 @@ impl Workspace {
         cx.subscribe_in(&search, w, |s, _, ev: &InputEvent, w, cx| {
             if matches!(ev, InputEvent::Change) {
                 s.search_index = 0;
+                if s.dialog == Some(Dialog::HistorySearch) {
+                    s.filter_history_search(cx);
+                }
             }
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 s.submit_dialog(w, cx)
@@ -304,6 +319,7 @@ impl Workspace {
             document_outline: Default::default(),
             outline: true,
             outline_height: 0.,
+            timeline: Default::default(),
             collaboration: collaboration::State::new(w, cx),
             resize: None,
             commands: actions::Commands::new(w, cx),
@@ -371,6 +387,7 @@ impl Workspace {
             if w.is_window_active() {
                 v.refresh_project(w, cx);
                 v.refresh_git_view(w, cx);
+                v.refresh_timeline(cx);
             }
         })
         .detach();
@@ -463,6 +480,9 @@ impl Workspace {
         }
         self.quitting = true;
         self.build.job = None;
+        if let Err(error) = local_history::worker::flush() {
+            self.error(error, cx);
+        }
         let settings = settings::current(cx).map(|(handle, _)| handle);
         if cx
             .windows()
@@ -484,6 +504,9 @@ impl Workspace {
         cx.notify()
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(Dialog::HistorySearch) {
+            self.close_history_search();
+        }
         if self.dialog == Some(Dialog::McpSetup) {
             self.cancel_pending_access(cx);
         }
@@ -526,6 +549,7 @@ impl Workspace {
                 set_input(&self.search, "", w, cx);
                 focus_input(&self.search, w, cx);
             }
+            Dialog::HistorySearch => self.start_history_search(w, cx),
             Dialog::Symbols => {
                 if !self.start_symbols(w, cx) {
                     return;
@@ -535,6 +559,9 @@ impl Workspace {
             | Dialog::DeleteChat(_)
             | Dialog::Debug
             | Dialog::Restore(_)
+            | Dialog::HistoryDelete(_)
+            | Dialog::HistoryClear
+            | Dialog::HistoryRestore(_)
             | Dialog::Delete(_)
             | Dialog::Conflict(_)
             | Dialog::FullAccess => self.focus.focus(w, cx),
@@ -542,6 +569,7 @@ impl Workspace {
                 let text = match &d {
                     Dialog::Rename(path) => basename(path).to_owned(),
                     Dialog::RenameChat(i) => self.chat.title(*i),
+                    Dialog::HistoryRename(item) => item.title.clone(),
                     _ => String::new(),
                 };
                 set_input(&self.entry, text.clone(), w, cx);
@@ -589,6 +617,8 @@ impl Workspace {
                     .move_by(if key == "up" { -1 } else { 1 });
             } else if self.dialog == Some(Dialog::Search) && matches!(key, "up" | "down") {
                 self.move_search(if key == "up" { -1 } else { 1 }, cx)
+            } else if self.dialog == Some(Dialog::HistorySearch) && matches!(key, "up" | "down") {
+                self.move_history_search(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Symbols) && matches!(key, "up" | "down") {
                 self.symbols.step(if key == "up" { -1 } else { 1 }, cx)
             } else if self.dialog == Some(Dialog::Debug) && cmd && m.shift && key == "d" {
@@ -655,12 +685,13 @@ impl Workspace {
         cx.notify()
     }
     fn divider(&self, kind: Resize, left: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let horizontal = kind == Resize::Outline;
+        let horizontal = matches!(kind, Resize::Outline | Resize::Timeline);
         div()
             .id(match kind {
                 Resize::Side => "split-side",
                 Resize::Editor => "split-right",
                 Resize::Outline => "split-outline",
+                Resize::Timeline => "split-timeline",
             })
             .absolute()
             .occlude()
@@ -686,6 +717,7 @@ impl Workspace {
                             Resize::Side => s.settings.sidebar = 0.,
                             Resize::Editor => s.settings.editor = 0.,
                             Resize::Outline => s.outline_height = 0.,
+                            Resize::Timeline => s.timeline.height = 0.,
                         };
                         s.save_settings(cx);
                     } else {
@@ -712,10 +744,16 @@ impl Workspace {
                     / pane_space(width, self.sidebar_width))
                 .clamp(0.05, 0.95)
             }
-            Resize::Outline => {
-                let h = f32::from(size.height);
-                self.outline_height =
-                    (h - 65. - f32::from(e.position.y)).clamp(80., (h - 200.).max(80.));
+            Resize::Outline | Resize::Timeline => {
+                let available = crate::menus::content_height(w);
+                let height = f32::from(size.height) - 65. - f32::from(e.position.y);
+                if kind == Resize::Timeline {
+                    self.timeline.height = height.clamp(80., self.timeline_max(available));
+                } else {
+                    let below = self.timeline_height(available);
+                    self.outline_height =
+                        (height - below).clamp(80., (available - below - 224.).max(80.));
+                }
             }
         }
         cx.notify()

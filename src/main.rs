@@ -8,6 +8,7 @@ mod exercise;
 mod github;
 mod history;
 mod latex;
+mod local_history;
 mod mcp;
 mod menus;
 mod net;

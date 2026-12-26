@@ -22,7 +22,7 @@ app=("${1:-target/debug/prism}")
 if [[ "${2:-}" == menu-bar ]]; then
   export PRISM_TEST_MENU_BAR=1
   touch "$dir/menu-activity"
-elif [[ "${2:-}" == chat || "${2:-}" == git || "${2:-}" == menu || "${2:-}" == mcp ]]; then
+elif [[ "${2:-}" == chat || "${2:-}" == git || "${2:-}" == menu || "${2:-}" == mcp || "${2:-}" == timeline ]]; then
   mkdir -p "$dir/projects"
   cp -R tests/fixtures/paper-standard "$dir/projects/sample"
   touch "$dir/${2}-activity"

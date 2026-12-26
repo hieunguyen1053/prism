@@ -21,6 +21,8 @@ impl Workspace {
                 Self::exercise_git(&mut d).await
             } else if dir.join("mcp-activity").is_file() {
                 Self::exercise_access(&mut d).await
+            } else if dir.join("timeline-activity").is_file() {
+                Self::exercise_timeline(&mut d).await
             } else if dir.join("chat-activity").is_file() {
                 Self::exercise_activity(&mut d).await
             } else if dir.join("outline-activity").is_file() {
@@ -473,6 +475,17 @@ impl Workspace {
             fs::read_to_string(&main)?.contains("\\title{Prism}"),
             "Assistant changed title"
         );
+        local_history::worker::flush()?;
+        let history = local_history::Archive::new(&root);
+        for path in ["main.tex", "note.txt"] {
+            ensure!(
+                history
+                    .list(path)?
+                    .first()
+                    .is_some_and(|entry| entry.source == local_history::Source::AiEdit),
+                "Each assistant write must appear in Local History"
+            );
+        }
         d.shot("answer")?;
         Self::exercise_composer(d).await?;
         ensure!(
@@ -485,6 +498,15 @@ impl Workspace {
         ensure!(fs::read_to_string(&main)? == original, "Undo applied title");
         d.key("cmd-n").await?;
         ensure!(!root.join("note.txt").exists(), "Undo created note");
+        local_history::worker::flush()?;
+        ensure!(
+            history
+                .list("main.tex")?
+                .first()
+                .is_some_and(|entry| entry.source == local_history::Source::AiReverted)
+                && !history.list("note.txt")?.is_empty(),
+            "Undo records the reverted file and preserves deleted contents"
+        );
         d.until("final successful compile", |s, _| s.build.job.is_none())
             .await?;
         ensure!(

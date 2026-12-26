@@ -230,7 +230,11 @@ impl Workspace {
             .disabled(self.collaboration.busy)
             .on_click(cx.listener(|s, _, w, cx| s.stage_work(Action::Initialize, w, cx)));
         let help = label(
-            "Create a local Git repository in this folder. You can keep writing without Git.",
+            if self.settings.local_history.enabled {
+                "Prism automatically saves file versions in Timeline. Set up Git for commits and branches."
+            } else {
+                "Automatic Local History is off in Settings → Editor. You can still open saved versions."
+            },
             13.,
             19.,
         )
@@ -243,9 +247,15 @@ impl Workspace {
                 .w_full()
                 .p(px(18.))
                 .gap(px(12.))
-                .child(title("Start version control"))
+                .child(title("Local History and Git"))
                 .child(help)
-                .child(row().child(initialize))
+                .child(
+                    row()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .child(initialize)
+                        .child(self.timeline_shortcut(p, cx)),
+                )
                 .child(self.github_setup(p, cx)),
         )
     }

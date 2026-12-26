@@ -15,16 +15,27 @@ pub(super) struct Tools {
     access: access::Access,
     versions: Vec<history::Revision>,
     history_request: u64,
-    compare_request: u64,
+    pub(super) compare_request: u64,
     more_commits: bool,
     limit: usize,
     pub compare: Option<Comparison>,
     counts: words::Counts,
     metrics_scroll: ScrollHandle,
 }
-pub(super) struct Comparison {
-    id: String,
-    pub(super) page: Option<history::Page>,
+pub(super) enum Comparison {
+    Git {
+        id: String,
+        page: Option<history::Page>,
+    },
+    Timeline(timeline::Preview),
+}
+impl Comparison {
+    pub(super) fn git_page(&self) -> Option<&history::Page> {
+        match self {
+            Self::Git { page, .. } => page.as_ref(),
+            Self::Timeline(_) => None,
+        }
+    }
 }
 impl Workspace {
     pub(super) fn show_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
@@ -105,8 +116,9 @@ impl Workspace {
             .tools
             .compare
             .as_ref()
-            .filter(|view| view.id == id)
-            .and_then(|view| view.page.as_ref()?.diff.restore.as_ref())
+            .and_then(Comparison::git_page)
+            .filter(|page| page.diff.id == id)
+            .and_then(|page| page.diff.restore.as_ref())
             .context("Preview this restore again.")?;
         let removed = plan.apply(&self.root)?;
         self.tools.compare = None;
@@ -127,7 +139,7 @@ impl Workspace {
     ) {
         self.tools.compare_request += 1;
         let request = self.tools.compare_request;
-        self.tools.compare = Some(Comparison {
+        self.tools.compare = Some(Comparison::Git {
             id: id.into(),
             page: None,
         });
@@ -140,11 +152,11 @@ impl Workspace {
                 if s.tools.compare_request != request {
                     return;
                 }
-                let Some(view) = s.tools.compare.as_mut() else {
+                let Some(Comparison::Git { page, .. }) = s.tools.compare.as_mut() else {
                     return;
                 };
                 match result {
-                    Ok(Some(page)) => view.page = Some(page),
+                    Ok(Some(loaded)) => *page = Some(loaded),
                     Ok(None) => {
                         s.tools.compare = None;
                         s.msg("No file changes", false, cx);
@@ -162,7 +174,10 @@ impl Workspace {
 
     pub(super) fn comparison(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let view = self.tools.compare.as_ref().unwrap();
-        let Some(page) = view.page.as_ref() else {
+        if let Comparison::Timeline(view) = view {
+            return self.timeline_preview(view, p, cx);
+        }
+        let Some(page) = view.git_page() else {
             return center()
                 .size_full()
                 .gap(px(12.))
@@ -334,15 +349,20 @@ impl Workspace {
             .flex_shrink_0();
         if self.tools.versions.is_empty() {
             list = list.child(
-                center().h(px(72.)).text_color(p.muted).child(
-                    button("go-to-git")
-                        .child(if self.root.join(".git").exists() {
-                            "No commits yet · Open Changes"
-                        } else {
-                            "Open Version to initialize Git"
-                        })
-                        .on_click(cx.listener(|s, _, w, cx| s.open_git_changes(w, cx))),
-                ),
+                center()
+                    .flex_col()
+                    .h(px(84.))
+                    .text_color(p.muted)
+                    .child(self.timeline_shortcut(p, cx))
+                    .child(
+                        button("go-to-git")
+                            .child(if self.root.join(".git").exists() {
+                                "No commits yet · Open Changes"
+                            } else {
+                                "Open Version to initialize Git"
+                            })
+                            .on_click(cx.listener(|s, _, w, cx| s.open_git_changes(w, cx))),
+                    ),
             );
         }
         for (i, v) in self.tools.versions.iter().enumerate() {
@@ -358,7 +378,7 @@ impl Workspace {
             };
             let (id, context) = (v.id.clone(), v.id.clone());
             let revision = v.clone();
-            let selected = self.tools.compare.as_ref().is_some_and(|d| d.id == id);
+            let selected = matches!(&self.tools.compare, Some(Comparison::Git {id: active, ..}) if *active == id);
             let mut line = col()
                 .id(("version", i))
                 .group("version")

@@ -197,6 +197,17 @@ impl Workspace {
             }
         }
         rename::apply_disk(&self.root, &open, &plan)?;
+        for (path, change) in &plan.edits {
+            if !open.contains_key(path) {
+                self.record_history(
+                    path,
+                    Some(&change.before),
+                    Some(&change.after),
+                    local_history::Source::Refactor,
+                    cx,
+                );
+            }
+        }
         for (editor, change) in updates {
             let cursor = editor.read(cx).cursor();
             let mut mapped = cursor;
@@ -215,7 +226,7 @@ impl Workspace {
                 s.replace(change.after.clone(), w, cx);
                 s.set_selected_range(mapped..mapped, cx)
             });
-            self.changed(&editor, w, cx)
+            self.changed_by(&editor, local_history::Source::Refactor, w, cx);
         }
         self.rename.last = (!self.rename.reversing).then_some(plan.clone());
         self.load_files(cx);
@@ -458,6 +469,17 @@ impl Workspace {
                 ensure!(d.read(|s, _| s.active_tab().unwrap().syntax.text
                     == source.replacen("abc", "newkey", 1))?);
                 ensure!(fs::read_to_string(&path)? == bib.replace("abc", "newkey"));
+                local_history::worker::flush()?;
+                let archive = local_history::Archive::new(&root);
+                let rows = archive.list("rename.bib")?;
+                ensure!(
+                    rows.len() == 2
+                        && rows[0].source == local_history::Source::Refactor
+                        && archive.content("rename.bib", &rows[0].id)?
+                            == bib.replace("abc", "newkey")
+                        && archive.content("rename.bib", &rows[1].id)? == bib,
+                    "Only a successful refactor should enter history, retaining CRLF"
+                );
                 d.change(|s, w, cx| s.open_rename(true, w, cx))?;
                 d.until("Revert preview", |s, _| s.rename.preview.is_some())
                     .await?;

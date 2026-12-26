@@ -242,8 +242,9 @@ impl Workspace {
         } else if self.outline_height == 0. {
             (height * 0.32).round()
         } else {
-            self.outline_height.min((height - 200.).max(80.))
-        };
+            self.outline_height
+        }
+        .min((height - 224. - self.timeline_height(height)).max(80.));
         let doc = &self.document_outline;
         let toggle = row()
             .id("toggle-outline")
