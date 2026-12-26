@@ -20,10 +20,9 @@ impl Command {
     // keyboard shortcuts and the command palette on the same preconditions.
     fn target(self, s: &Workspace, cx: &App) -> Option<Target> {
         let tab = s.active_tab();
-        let editable = s.chat.mode != ChatMode::Maximum
+        let editor = s.chat.mode != ChatMode::Maximum
             && s.tools.compare.is_none()
             && tab.is_some_and(|t| t.editor.is_some() && t.merge.is_none());
-        let editor = editable && s.visual.is_none();
         let kind = tab.map(|t| t.kind);
         let at_caret = |available| (editor && available).then_some(Target::Editor);
         let enabled = match self {
@@ -31,7 +30,6 @@ impl Command {
             Self::CancelBuild => s.build.job.is_some(),
             Self::Draft => s.build.job.is_none() && s.files.iter().any(|f| f.kind == Kind::Tex),
             Self::ExportPdf => s.can_export_final(),
-            Self::VisualEditor => editable && kind == Some(Kind::Tex),
             Self::NotePreview => editor && s.is_note(),
             Self::ConvertNote => return at_caret(s.is_note()),
             Self::NextProblem | Self::PreviousProblem => {
@@ -221,7 +219,8 @@ impl Workspace {
             Command::NextProblem | Command::PreviousProblem => {
                 self.step_problem(cmd == Command::PreviousProblem, w, cx)
             }
-            Command::Metrics | Command::Mcp => self.show_panel(Panel::Info, cx),
+            Command::Metrics => self.show_panel(Panel::Info, cx),
+            Command::Mcp => self.show_mcp_access(cx),
             Command::CitationHealth => self.show_panel(Panel::CitationHealth, cx),
             Command::History => self.show_panel(Panel::Version, cx),
             Command::Pdf => self.show_panel(Panel::Pdf, cx),
@@ -234,15 +233,11 @@ impl Workspace {
             Command::FocusEditor => {
                 self.tools.compare = None;
                 self.chat.mode = ChatMode::Minimal;
-                if self.visual.is_some() {
-                    self.toggle_visual(w, cx);
-                }
                 if let Some(editor) = self.active_editor() {
                     editor.update(cx, |e, cx| e.focus(w, cx));
                 }
             }
             Command::NewChat => self.new_chat(w, cx),
-            Command::VisualEditor => self.toggle_visual(w, cx),
             Command::NotePreview => self.toggle_note_preview(cx),
             Command::ConvertNote => self.convert_note(w, cx),
             Command::FocusChat => self.focus_chat(w, cx),
@@ -501,18 +496,9 @@ impl Workspace {
         }
         d.key("escape").await?;
         d.menu("View", "Focus Editor").await?;
-        d.menu("View", "Toggle Visual Editor").await?;
         ensure!(
-            d.read(|s, _| s.visual.is_some())?
-                && !d
-                    .cx
-                    .update(|w, cx| w.is_action_available(&menus::Table, cx))?,
-            "Source insertion is disabled in the visual editor"
-        );
-        d.menu("View", "Focus Editor").await?;
-        ensure!(
-            d.read(|s, _| s.visual.is_none())? && d.cx.update(|w, _| focus.is_focused(w))?,
-            "Return to the source editor"
+            d.cx.update(|w, cx| focus.is_focused(w) && w.is_action_available(&menus::Table, cx))?,
+            "Focus Editor restores source editing and insertion"
         );
         d.key("cmd-a").await?;
         ensure!(
@@ -532,6 +518,7 @@ impl Workspace {
             .map(|(title, _)| title)
             .context("Fixture title")?;
         let start = initial.find(title).context("Title selection")?;
+        let before = d.read(|s, _| s.build.seq)?;
         d.change(|_, _, cx| {
             editor.update(cx, |e, cx| {
                 e.set_selected_range(start..start + title.len(), cx)
@@ -544,16 +531,26 @@ impl Workspace {
         } else {
             d.menu("Insert", "Bold").await?;
         }
+        let bold = initial.replacen(title, &format!(r"\textbf{{{title}}}"), 1);
         ensure!(
-            d.read(|_, cx| editor.read(cx).text().to_string())?
-                == initial.replacen(title, &format!(r"\textbf{{{title}}}"), 1),
+            d.read(|_, cx| editor.read(cx).text().to_string())? == bold,
             "Insert at the selection"
         );
-        d.menu("Edit", "Undo").await?;
+        d.until("automatic PDF rebuild after source editing", |s, _| {
+            s.build.seq > before && s.build.job.is_none()
+        })
+        .await?;
         ensure!(
-            d.read(|_, cx| editor.read(cx).text().to_string())? == initial,
-            "Undo from menu"
+            d.read(|s, _| s.build.error.is_none() && !s.preview.data.is_empty())?,
+            "Source edits produce a PDF preview"
         );
+        for (action, expected) in [("Undo", &initial), ("Redo", &bold), ("Undo", &initial)] {
+            d.menu("Edit", action).await?;
+            ensure!(
+                d.read(|_, cx| editor.read(cx).text().to_string())? == *expected,
+                "{action} from menu"
+            );
+        }
         for label in ["Table…", "Figure…", "Inline Equation…", "Display Equation…"] {
             d.menu("Insert", label).await?;
             ensure!(
@@ -667,6 +664,16 @@ impl Workspace {
         ensure!(
             d.read(|s, cx| s.chat.draft(cx) == "Unsent draft")?,
             "Opening a wizard preserves the original project"
+        );
+        d.cx.update(|w, _| w.resize(size(px(800.), px(600.))))?;
+        d.until("narrow editor", |s, _| s.editor_width <= 360.)
+            .await?;
+        d.shot("source-narrow")?;
+        let tools_x = d.read(|s, _| s.sidebar_width + s.editor_width - 46.)?;
+        d.click(tools_x, menus::height() + 40.).await?;
+        ensure!(
+            d.read(|s, _| s.panel == Panel::Info)?,
+            "Tools remains accessible at minimum window width"
         );
         eprintln!("✓ menus, availability, focus, editing, PDF and compilation");
         Ok(())

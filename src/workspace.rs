@@ -77,6 +77,7 @@ enum Popup {
     ImageZoom,
     OpenEditor,
     OutlineFilter,
+    McpAccess,
     File(String),
     Zoom(bool),
     Model,
@@ -90,6 +91,7 @@ enum Popup {
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Dialog {
+    McpSetup,
     Insert,
     New(String, bool),
     Rename(String),
@@ -134,7 +136,6 @@ pub struct Workspace {
     focus: FocusHandle,
     image_focus: FocusHandle,
     insert: Option<insert::Insert>,
-    visual: Option<insert::visual::Visual>,
     note_preview: Option<EntityId>,
     _shortcuts: Subscription,
     files: Vec<Entry>,
@@ -283,7 +284,6 @@ impl Workspace {
             _shortcuts: shortcuts,
             image_focus: cx.focus_handle(),
             insert: None,
-            visual: None,
             note_preview: None,
             chat: Chat::new(&root, &store, prompt, w, cx),
             preview: Preview::new(w, cx),
@@ -484,6 +484,9 @@ impl Workspace {
         cx.notify()
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(Dialog::McpSetup) {
+            self.cancel_pending_access(cx);
+        }
         if matches!(self.dialog, Some(Dialog::Citations | Dialog::Doi)) {
             self.citations.clear();
         }
@@ -528,7 +531,8 @@ impl Workspace {
                     return;
                 }
             }
-            Dialog::DeleteChat(_)
+            Dialog::McpSetup
+            | Dialog::DeleteChat(_)
             | Dialog::Debug
             | Dialog::Restore(_)
             | Dialog::Delete(_)

@@ -19,6 +19,8 @@ impl Workspace {
                 Self::exercise_menus(&mut d).await
             } else if dir.join("git-activity").is_file() {
                 Self::exercise_git(&mut d).await
+            } else if dir.join("mcp-activity").is_file() {
+                Self::exercise_access(&mut d).await
             } else if dir.join("chat-activity").is_file() {
                 Self::exercise_activity(&mut d).await
             } else if dir.join("outline-activity").is_file() {
@@ -95,7 +97,6 @@ impl Workspace {
         Self::exercise_citations(d).await?;
         d.click(42., 72.).await?;
         Self::exercise_markdown(d).await?;
-        Self::exercise_visual(d).await?;
         Self::exercise_equation(d).await?;
         Self::exercise_figure(d).await?;
         Self::exercise_table(d).await?;
@@ -268,7 +269,7 @@ impl Workspace {
         Self::check_pane_borders(d)?;
         d.click(895., 42.).await?;
         ensure!(d.read(|s, _| s.panel == Panel::Info)?, "Tools");
-        Self::exercise_words(d).await?;
+        Self::exercise_summary(d).await?;
         d.shot("project-info")?;
         Self::exercise_health(d).await?;
         Self::check_chat_border(d)?;
