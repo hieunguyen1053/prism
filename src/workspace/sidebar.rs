@@ -359,11 +359,16 @@ impl Workspace {
                 )
                 .child(div().w(hairline(w)).h(px(18.)).bg(p.border_heavy))
                 .child(
-                    footer_button("project-git", "git-branch", "Git", self.panel == Panel::Git)
-                        .flex_none()
-                        .w(px(64.))
-                        .tooltip("Open project Git and discussions")
-                        .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(false, w, cx))),
+                    footer_button(
+                        "project-git",
+                        "git-branch",
+                        "Git",
+                        self.panel == Panel::Version,
+                    )
+                    .flex_none()
+                    .w(px(64.))
+                    .tooltip("Open Tools → Version")
+                    .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(false, w, cx))),
                 ),
         )
     }

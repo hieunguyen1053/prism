@@ -305,7 +305,14 @@ impl Workspace {
             "Dark theme should preserve white PDF paper"
         );
         d.shot("dark-preview")?;
+        ensure!(
+            !root.join(".prism").exists() && !root.join(".git").exists(),
+            "Opening, saving and compiling must not create repositories"
+        );
+        crate::vcs::fixture::init(&root, &["main.tex", "references.bib"])?;
         d.click(1359., 40.).await?;
+        d.until("Commit history loaded", |s, _| s.has_commit_history())
+            .await?;
         ensure!(
             d.read(|s, _| s.history_popover())?,
             "History must keep the PDF visible"

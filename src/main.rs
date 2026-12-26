@@ -5,6 +5,7 @@ mod compiler;
 mod conversation;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod github;
 mod history;
 mod latex;
 mod mcp;

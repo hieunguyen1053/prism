@@ -5,6 +5,184 @@ use crate::{
 };
 
 impl Workspace {
+    async fn exercise_version_tab(d: &mut Driver<'_, Self>, root: &Path) -> Result<()> {
+        ensure!(!root.join(".git").exists() && !root.join(".prism").exists());
+        let sidebar = d.read(|s, _| s.sidebar_width)?;
+        let git_y =
+            d.cx.update(|w, _| f32::from(w.viewport_size().height) - 33.)?;
+        d.click(sidebar - 44., git_y).await?;
+        ensure!(
+            d.read(|s, _| s.panel == Panel::Version && s.collaboration.uninitialized)?,
+            "The Git button opens Tools → Version without initializing Git"
+        );
+        d.shot("git-start")?;
+        fs::write(root.join(".gitignore"), "/main.pdf\n*.synctex.gz\n")?;
+        d.click(1011., 181.).await?;
+        d.until("Initialize project Git", |s, _| {
+            !s.collaboration.busy && s.collaboration.staging.changes.is_some()
+        })
+        .await?;
+        let repo = crate::vcs::repository(root)?;
+        repo.config()?.set_str("user.name", "Test Author")?;
+        repo.config()?
+            .set_str("user.email", "author@example.invalid")?;
+        repo.config()?.set_bool("commit.gpgsign", false)?;
+        d.shot("git-changes")?;
+        for (stage, y) in [(true, 319.), (false, 291.), (true, 291.)] {
+            d.click(1334., y).await?;
+            d.until("Stage or unstage all", |s, _| {
+                !s.collaboration.busy
+                    && s.collaboration
+                        .staging
+                        .changes
+                        .as_ref()
+                        .is_some_and(|data| {
+                            data.unstaged.is_empty() == stage && data.staged.is_empty() != stage
+                        })
+            })
+            .await?;
+            ensure!(repo.head().is_err(), "Staging must leave HEAD alone");
+        }
+        ensure!(repo.index()?.get_path(Path::new("main.pdf"), 0).is_none());
+        d.click(1030., 201.).await?;
+        d.type_text("First manuscript").await?;
+        d.shot("git-staged")?;
+        d.click(993., 243.).await?;
+        d.until("Commit staged files", |s, _| {
+            !s.collaboration.busy
+                && s.collaboration
+                    .staging
+                    .changes
+                    .as_ref()
+                    .is_some_and(|v| v.head.id.is_some())
+        })
+        .await?;
+        ensure!(repo.head()?.peel_to_commit()?.summary() == Some("First manuscript"));
+        ensure!(repo.remotes()?.is_empty());
+        ensure!(!root.join(".prism").exists());
+        let scratch = root.join("external.txt");
+        fs::write(&scratch, "New in another application\n")?;
+        d.until("Notice an external file on Changes", |s, _| {
+            s.collaboration
+                .staging
+                .changes
+                .as_ref()
+                .is_some_and(|v| v.unstaged.iter().any(|f| f.path == "external.txt"))
+        })
+        .await?;
+        let mut index = repo.index()?;
+        index.add_path(Path::new("external.txt"))?;
+        index.write()?;
+        d.until("Notice external staging without a file change", |s, _| {
+            s.collaboration
+                .staging
+                .changes
+                .as_ref()
+                .is_some_and(|v| v.staged.iter().any(|f| f.path == "external.txt"))
+        })
+        .await?;
+        index.remove_path(Path::new("external.txt"))?;
+        index.write()?;
+        fs::remove_file(&scratch)?;
+        d.until("Refresh the cleaned working tree", |s, _| {
+            s.collaboration
+                .staging
+                .changes
+                .as_ref()
+                .is_some_and(|v| v.staged.is_empty() && v.unstaged.is_empty())
+        })
+        .await?;
+        let ratio = d.change(|s, _, cx| {
+            cx.notify();
+            std::mem::replace(&mut s.settings.editor, 1.)
+        })?;
+        d.frame().await?;
+        d.shot("git-narrow")?;
+        d.change(|s, _, cx| {
+            s.settings.editor = ratio;
+            cx.notify();
+        })?;
+        d.frame().await?;
+        d.click(1145., 90.).await?;
+        ensure!(d.read(|s, _| s.collaboration.page == Page::History)?);
+        d.frame().await?;
+        d.shot("git-history")?;
+        d.click(1000., 41.).await?;
+        ensure!(
+            d.read(|s, _| s.panel == Panel::Info)?,
+            "Tools → Project Info"
+        );
+        d.click(1250., 41.).await?;
+        ensure!(
+            d.read(|s, _| s.panel == Panel::Version && s.collaboration.page == Page::History)?,
+            "Tools → Version keeps the same Git view"
+        );
+        d.click(sidebar - 44., git_y).await?;
+        ensure!(
+            d.read(|s, _| s.panel == Panel::Version && s.collaboration.page == Page::History)?,
+            "Repeated Git click stays on the same Version page"
+        );
+        let first = repo.head()?.peel_to_commit()?.id();
+        d.until("Show first commit", |s, _| s.has_commit_history())
+            .await?;
+        d.click(1020., 170.).await?;
+        d.until("Initial commit diff", |s, _| {
+            s.tools
+                .compare
+                .as_ref()
+                .is_some_and(|view| view.page.is_some())
+        })
+        .await?;
+        d.shot("git-commit-diff")?;
+        d.change(|s, w, cx| s.modal(Dialog::GitTag(first.to_string()), w, cx))?;
+        d.frame().await?;
+        d.type_text("submission").await?;
+        d.key("enter").await?;
+        ensure!(repo.refname_to_id("refs/tags/submission")? == first);
+        d.key("escape").await?;
+        let chapter = root.join("chapter.tex");
+        let before = fs::read(&chapter)?;
+        fs::write(&chapter, "Second revision.\n")?;
+        let second = fixture::commit(root, &["chapter.tex"])?;
+        let index = fs::read(repo.path().join("index"))?;
+        d.until("Ready to preview", |s, _| s.build.job.is_none())
+            .await?;
+        d.change(|s, _, cx| s.preview_restore(&first.to_string(), cx))?;
+        d.until("Preview restore", |s, _| {
+            s.tools
+                .compare
+                .as_ref()
+                .is_some_and(|view| view.page.is_some())
+        })
+        .await?;
+        d.shot("git-restore")?;
+        ensure!(fs::read_to_string(&chapter)? == "Second revision.\n");
+        d.change(|s, w, cx| s.modal(Dialog::Restore(first.to_string()), w, cx))?;
+        d.frame().await?;
+        d.shot("git-restore-confirm")?;
+        d.key("escape").await?;
+        ensure!(fs::read_to_string(&chapter)? == "Second revision.\n");
+        d.change(|s, w, cx| {
+            s.modal(Dialog::Restore(first.to_string()), w, cx);
+            s.submit_dialog(w, cx);
+        })?;
+        ensure!(repo.head()?.target() == Some(second) && fs::read(&chapter)? == before);
+        ensure!(fs::read(repo.path().join("index"))? == index);
+        fixture::commit(root, &["chapter.tex"])?;
+        eprintln!(
+            "✓ Native tag, preview, cancelled and confirmed restore with HEAD and index unchanged"
+        );
+        for (page, shot) in [(Page::Branches, "git-branches"), (Page::Sync, "git-setup")] {
+            d.change(|s, w, cx| s.switch_git(page, w, cx))?;
+            d.until("Local Git page", |s, _| !s.collaboration.busy)
+                .await?;
+            d.shot(shot)?;
+        }
+        Self::exercise_github_form(d).await?;
+        eprintln!("✓ Git → Tools → Version, initialize, stage, unstage, local commit and history");
+        Ok(())
+    }
+
     pub(in crate::workspace) async fn exercise_git(d: &mut Driver<'_, Self>) -> Result<()> {
         d.until("Initial PDF", |s, _| s.build.job.is_none()).await?;
         let root = sandbox()?.join("projects/sample");
@@ -12,7 +190,7 @@ impl Workspace {
         let original = "Kết quả ban đầu.\nCần thêm bằng chứng.\n";
         let quote = "Cần thêm bằng chứng.";
         fs::write(&file, original)?;
-        fixture::init(&root, &["main.tex", "chapter.tex", "references.bib"])?;
+        Self::exercise_version_tab(d, &root).await?;
         let staged = fs::read(root.join(".git/index"))?;
         let at = original.find(quote).unwrap();
         d.change(|s, w, cx| {
@@ -78,7 +256,7 @@ impl Workspace {
             d.cx.update(|w, _| f32::from(w.viewport_size().height) - 33.)?;
         d.click(sidebar - 44., git_y).await?;
         d.until("Reopen Git from the sidebar", |s, _| {
-            s.panel == Panel::Git
+            s.panel == Panel::Version
                 && !s.collaboration.busy
                 && s.collaboration.discussions.board.is_some()
         })
@@ -160,7 +338,7 @@ impl Workspace {
         fs::write(&other, format!("{references}\n% Verify author name.\n"))?;
         d.change(|s, w, cx| {
             s.refresh_project(w, cx);
-            s.switch_git(Page::Changes, w, cx);
+            s.switch_git(Page::Track, w, cx);
         })?;
         d.until("Three manuscript changes", |s, _| {
             !s.collaboration.busy
@@ -216,7 +394,7 @@ impl Workspace {
         ensure!(fs::read_to_string(&file)? == accepted);
         d.change(|s, w, cx| {
             s.collaboration.changes = changes::Changes::new(w, cx);
-            s.switch_git(Page::Changes, w, cx);
+            s.switch_git(Page::Track, w, cx);
         })?;
         d.until("Remaining decision after reopen", |s, _| {
             !s.collaboration.busy
@@ -388,7 +566,7 @@ impl Workspace {
                     })
         })
         .await?;
-        d.change(|s, w, cx| s.switch_git(Page::Changes, w, cx))?;
+        d.change(|s, w, cx| s.switch_git(Page::Track, w, cx))?;
         d.until("Review after pull", |s, _| {
             !s.collaboration.busy
                 && s.collaboration.changes.review.as_ref().is_some_and(|r| {
@@ -421,7 +599,7 @@ impl Workspace {
         control(d, 1).await?;
         counts(d, 0, 0).await?;
         ensure!(remote.head()?.target() == Some(local));
-        ensure!(remote.find_reference("refs/heads/prism-comments").is_err());
+        ensure!(remote.find_reference(crate::vcs::comments::NOTES).is_err());
         ensure!(remote.find_reference("refs/heads/main").is_err());
         d.shot("git-in-sync")?;
         let offline = home.join("offline");

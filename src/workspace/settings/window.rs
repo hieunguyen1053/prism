@@ -14,6 +14,7 @@ struct Request {
     project: Option<ProjectTarget>,
     tab: Option<usize>,
     message: Option<String>,
+    github: bool,
 }
 
 #[derive(Default)]
@@ -45,10 +46,41 @@ pub(crate) fn open_from_picker(store: Store, w: &mut Window, cx: &mut App) {
     show(store, Request::default(), w, cx)
 }
 
+pub(crate) fn open_github(store: Store, w: &mut Window, cx: &mut App) {
+    show(
+        store,
+        Request {
+            tab: Some(3),
+            github: true,
+            ..Default::default()
+        },
+        w,
+        cx,
+    );
+}
+
 impl Workspace {
     pub(crate) fn open_settings(
         &mut self,
         tab: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_preferences(tab, false, w, cx);
+    }
+
+    pub(in crate::workspace) fn open_github_settings(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_preferences(Some(3), true, w, cx);
+    }
+
+    fn show_preferences(
+        &mut self,
+        tab: Option<usize>,
+        github: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -60,6 +92,7 @@ impl Workspace {
                 view: cx.weak_entity(),
             }),
             tab,
+            github,
             message: self.settings_error.take(),
         };
         show(self.store.clone(), request, w, cx);
@@ -88,6 +121,7 @@ fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
     if let Some(pending) = &mut registry.pending {
         pending.project = request.project;
         pending.tab = request.tab.or(pending.tab);
+        pending.github = request.github;
         if request.message.is_some() {
             pending.message = request.message;
         }
@@ -266,6 +300,9 @@ impl SettingsWindow {
         }
         if let Some(tab) = request.tab {
             self.select_tab(tab, cx);
+        }
+        if request.github {
+            self.prefs.integrations_scroll.scroll_to_bottom();
         }
         cx.notify();
     }

@@ -62,7 +62,6 @@ impl Workspace {
         self.check_file_action(old)?;
         self.save_all(cx)?;
         let changes_root = inside(&self.build.root, old);
-        history::snapshot(&self.root, "[files] Before move")?;
         project::relocate(&self.root, old, new)?;
         let rename = |name: &str| {
             if inside(name, old) {
@@ -102,7 +101,6 @@ impl Workspace {
             self.start_preview(w, cx);
         }
         self.tools.compare = None;
-        self.record(&format!("[files] Moved {old} to {new}"), cx);
         cx.notify();
         Ok(())
     }
@@ -117,7 +115,6 @@ impl Workspace {
         if imported > 0 {
             self.open_dirs.insert(dir.to_string());
             self.load_files(cx);
-            self.record("[files] Imported files", cx);
             cx.notify();
         }
     }
@@ -165,7 +162,6 @@ impl Workspace {
                 if !folder {
                     self.open_tab(rel.clone(), w, cx);
                 }
-                self.record(&format!("[files] Created {rel}"), cx);
             }
             Dialog::Rename(old) => {
                 let dir = old.rsplit_once('/').map(|v| v.0).unwrap_or("");
@@ -177,7 +173,6 @@ impl Workspace {
                 self.check_file_action(&old)?;
                 self.save_all(cx)?;
                 let file = project::project_path(&self.root, &old)?;
-                history::snapshot(&self.root, "[files] Before delete")?;
                 trash::delete(&file)
                     .map_err(|e| anyhow::anyhow!("Could not move to the system Trash: {e}"))?;
                 self.load_files(cx);
@@ -186,20 +181,18 @@ impl Workspace {
                         self.remove_tab(i, w, cx);
                     }
                 }
-                self.record(&format!("[files] Deleted {old}"), cx);
                 self.dismiss(w, cx);
             }
             Dialog::Conflict(rel) => {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.rel == rel) {
-                    history::snapshot(&self.root, "[save] Before overwrite")?;
                     t.write(&self.root, true)?;
                     self.store.set(&self.recovery_key(&rel), &())?;
                 }
                 self.dismiss(w, cx)
             }
-            Dialog::Label(id) => {
-                history::label(&self.root, &id, name, false)?;
-                self.reload_history(cx);
+            Dialog::GitTag(id) => {
+                crate::vcs::branches::create_tag(&self.root, &id, name)?;
+                self.refresh_tags(w, cx);
                 self.dismiss(w, cx)
             }
             Dialog::Restore(id) => {
@@ -529,15 +522,15 @@ impl Workspace {
                 "Delete",
                 false,
             ),
-            Dialog::Label(_) => (
-                "Add label".into(),
-                "Give this version a label.",
+            Dialog::GitTag(_) => (
+                "Create Git tag".into(),
+                "Give this commit a local Git tag. Publish tags separately in Version → Branches.",
                 "Add",
                 true,
             ),
-            Dialog::Restore(_) => (
-                "Restore this version?".into(),
-                "Current changes will be saved in version history first.",
+            Dialog::Restore(id) => (
+                format!("Restore files from {}?", &id[..8]),
+                "Apply all previewed file changes, including deletions. HEAD and the staging area stay unchanged.",
                 "Restore",
                 false,
             ),
@@ -740,24 +733,23 @@ impl Workspace {
                 let (restore, tag, copy) = (id.clone(), id.clone(), id.clone());
                 menu = menu
                     .child(
-                        menu_item("restore-snapshot", "rotate-ccw", "Restore this version", p)
-                            .on_click(cx.listener(move |s, _, w, cx| {
-                                s.modal(Dialog::Restore(restore.clone()), w, cx)
-                            })),
+                        menu_item("restore-commit", "rotate-ccw", "Preview restore…", p).on_click(
+                            cx.listener(move |s, _, _, cx| s.preview_restore(&restore, cx)),
+                        ),
                     )
-                    .child(
-                        menu_item("label-snapshot", "plus", "Add label", p).on_click(cx.listener(
-                            move |s, _, w, cx| s.modal(Dialog::Label(tag.clone()), w, cx),
-                        )),
-                    )
+                    .child(menu_item("tag-commit", "plus", "Create tag…", p).on_click(
+                        cx.listener(move |s, _, w, cx| s.modal(Dialog::GitTag(tag.clone()), w, cx)),
+                    ))
                     .child(div().my(px(4.)).h(px(1.)).bg(p.border))
-                    .child(menu_item("copy-snapshot", "copy", "Copy SHA", p).on_click(
-                        cx.listener(move |s, _, _, cx| {
-                            s.menu = None;
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                            cx.notify();
-                        }),
-                    ));
+                    .child(
+                        menu_item("copy-commit", "copy", "Copy SHA", p).on_click(cx.listener(
+                            move |s, _, _, cx| {
+                                s.menu = None;
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                                cx.notify();
+                            },
+                        )),
+                    );
             }
             Popup::ImageZoom => {
                 count = pictures::SCALES.len();

@@ -1,16 +1,18 @@
-//! Project Git only. Never discover an ancestor repo or open app snapshots.
+//! Project Git only. Never discover an ancestor repository.
+pub mod branches;
 pub mod changes;
 pub mod comments;
 #[cfg(any(test, feature = "visual-tests"))]
 pub(crate) mod fixture;
-mod privacy;
-mod remote;
+pub mod local;
+pub(crate) mod privacy;
+pub(crate) mod remote;
 pub mod sync;
 use anyhow::{Context, Result, ensure};
 use git2::{Repository, RepositoryOpenFlags};
 use std::path::Path;
 
-fn repository(root: &Path) -> Result<Repository> {
+pub(crate) fn repository(root: &Path) -> Result<Repository> {
     let root = root.canonicalize()?;
     let dot = root.join(".git");
     ensure!(
@@ -34,7 +36,7 @@ fn repository(root: &Path) -> Result<Repository> {
             !path
                 .components()
                 .any(|c| c.as_os_str().eq_ignore_ascii_case(".prism")),
-            "Private history is separate from project Git."
+            "Open the project checkout, not a private repository."
         );
     }
     Ok(repo)

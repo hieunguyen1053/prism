@@ -1,3 +1,5 @@
+mod import;
+
 use super::{
     project::{self, CATEGORIES, REGISTRY},
     storage::{Settings, Store},
@@ -12,6 +14,7 @@ use std::{path::PathBuf, sync::Arc};
 enum Step {
     Picker,
     Mode,
+    GitHub,
     Gallery,
     Blank,
     Preview,
@@ -23,7 +26,7 @@ const PICKER_HEIGHT: f32 = 282.;
 const RECENT_ROW: f32 = 52.;
 const RECENT_VISIBLE: usize = 4;
 const WIZARD: (f32, f32) = (480., 640.);
-pub(super) const MODE: (f32, f32) = (PICKER_WIDTH, 346.);
+pub(super) const MODE: (f32, f32) = (PICKER_WIDTH, 402.);
 
 fn recent_height(count: usize) -> f32 {
     RECENT_ROW * count.min(RECENT_VISIBLE) as f32
@@ -77,6 +80,7 @@ pub struct Picker {
     show_refs: bool,
     show_location: bool,
     query: Entity<InputState>,
+    github: import::Import,
     name: Entity<InputState>,
     description: Entity<TextareaState>,
     category: Option<usize>,
@@ -136,7 +140,11 @@ impl Picker {
                 .global::<crate::workspace::settings::SettingsUpdate>()
                 .values;
             let theme_changed = v.settings.theme != settings.theme;
+            let account_changed = v.settings.github_user != settings.github_user;
             v.settings.clone_from(settings);
+            if account_changed {
+                v.refresh_repositories(w, cx);
+            }
             if theme_changed {
                 Palette::for_theme(&v.settings.theme, w).apply(w, cx);
                 cx.notify()
@@ -160,6 +168,7 @@ impl Picker {
             show_location: false,
             description,
             query,
+            github: import::Import::new(w, cx),
             name,
             category: None,
             selected: 0,
@@ -446,6 +455,7 @@ impl Picker {
         }
         ensure!(d.read(|s, _| s.step == Step::Mode)?, "New project chooser");
         Self::expect_size(d, MODE).await?;
+        Self::exercise_import(d).await?;
         d.click(326., 190. + top).await?;
         ensure!(
             d.read(|s, _| s.step == Step::Blank
@@ -487,6 +497,9 @@ impl Picker {
         Ok(())
     }
     fn go(&mut self, step: Step, w: &mut Window, cx: &mut Context<Self>) {
+        if self.github.cloning {
+            return;
+        }
         if matches!(step, Step::Preview | Step::Details) {
             if self.step == Step::Gallery {
                 self.blurred = backdrop(w);
@@ -496,6 +509,9 @@ impl Picker {
         }
         let from = self.dimensions();
         self.step = step;
+        if step == Step::GitHub {
+            self.refresh_repositories(w, cx);
+        }
         if self.dimensions() != from {
             self.fit_window(w);
         }
@@ -564,6 +580,7 @@ impl Picker {
         let prev = match self.step {
             Step::Preview => Step::Gallery,
             Step::Details => Step::Preview,
+            Step::GitHub => Step::Mode,
             _ => Step::Picker,
         };
         self.go(prev, w, cx)
@@ -845,7 +862,19 @@ impl Picker {
                     .pt(px(14.))
                     .pb(px(20.))
                     .child(label("How would you like to start?", 14., 20.).text_color(p.muted))
-                    .child(choices),
+                    .child(choices)
+                    .child(
+                        button("import-github")
+                            .w_full()
+                            .h(px(40.))
+                            .mt(px(12.))
+                            .bg(p.card)
+                            .border_1()
+                            .border_color(p.border)
+                            .child(icon("github", 16.))
+                            .child("Import from GitHub")
+                            .on_click(cx.listener(|s, _, w, cx| s.go(Step::GitHub, w, cx))),
+                    ),
             )
     }
 }
@@ -1470,6 +1499,7 @@ impl Render for Picker {
         let base = match self.step {
             Step::Picker => self.home(p, cx),
             Step::Mode => self.modes(p, cx),
+            Step::GitHub => self.import_panel(p, cx),
             Step::Blank => self.detail(p, w, cx),
             Step::Gallery | Step::Preview | Step::Details => self.gallery(p, w, cx),
         };

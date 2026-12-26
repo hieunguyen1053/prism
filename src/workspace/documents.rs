@@ -74,23 +74,6 @@ impl Workspace {
     pub(super) fn active_editor(&self) -> Option<Entity<EditorState>> {
         self.active_tab()?.editor.clone()
     }
-    pub(super) fn record(&mut self, reason: &str, cx: &mut Context<Self>) {
-        let root = self.root.clone();
-        let reason = reason.to_string();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { history::snapshot(&root, &reason) })
-                .await;
-            let _ = this.update(cx, |v, cx| match result {
-                Err(e) => v.error(e, cx),
-                Ok(Some(_)) if v.panel == Panel::Version || v.history_popover() => {
-                    v.reload_history(cx)
-                }
-                _ => {}
-            });
-        })
-        .detach();
-    }
     pub(super) fn open_tab(&mut self, rel: String, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(i) = self.tabs.iter().position(|t| t.rel == rel) {
             self.switch_tab(i, w, cx);
@@ -508,9 +491,8 @@ impl Workspace {
         if self.settings.auto_format {
             self.format(w, cx);
         }
-        match self.save_all(cx) {
-            Ok(()) => self.record("[manual] Manual save", cx),
-            Err(e) => self.error(e, cx),
+        if let Err(e) = self.save_all(cx) {
+            self.error(e, cx);
         }
     }
     pub(super) fn watch_project(
@@ -519,22 +501,50 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<notify::RecommendedWatcher> {
         use notify::{RecursiveMode, Watcher};
+        use std::sync::atomic::{AtomicBool, Ordering};
         let (sender, events) = async_channel::bounded(1);
+        let needs_scan = Arc::new(AtomicBool::new(false));
+        let changed_files = needs_scan.clone();
         let root = self.root.clone();
         let mut watcher =
             notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
-                let relevant = result.is_ok_and(|event| {
-                    !event.kind.is_access()
-                        && event.paths.iter().any(|path| {
-                            path.strip_prefix(&root).is_ok_and(|rel| {
-                                rel.iter().all(|part| {
-                                    !part.to_string_lossy().starts_with('.')
-                                        && part != "node_modules"
-                                })
-                            })
-                        })
-                });
-                if relevant {
+                let Ok(event) = result else { return };
+                if event.kind.is_access() {
+                    return;
+                }
+                let mut git = false;
+                let mut files = false;
+                for rel in event
+                    .paths
+                    .iter()
+                    .filter_map(|path| path.strip_prefix(&root).ok())
+                {
+                    if rel.starts_with(".git") {
+                        git |= [
+                            ".git",
+                            ".git/HEAD",
+                            ".git/index",
+                            ".git/index.lock",
+                            ".git/config",
+                            ".git/packed-refs",
+                            ".git/info/exclude",
+                        ]
+                        .into_iter()
+                        .any(|name| rel == Path::new(name))
+                            || rel.starts_with(".git/refs/heads")
+                            || rel.starts_with(".git/refs/tags");
+                    } else if rel == Path::new(".gitignore") {
+                        git = true;
+                    } else {
+                        files |= rel.iter().all(|part| {
+                            !part.to_string_lossy().starts_with('.') && part != "node_modules"
+                        });
+                    }
+                }
+                if files {
+                    changed_files.store(true, Ordering::Release);
+                }
+                if files || git {
                     let _ = sender.try_send(());
                 }
             })?;
@@ -547,17 +557,23 @@ impl Workspace {
                     .timer(Duration::from_millis(170))
                     .await;
                 let _ = events.try_recv();
-                let path = root.clone();
-                let result = cx
-                    .background_spawn(async move { project::scan(&path) })
-                    .await;
+                let entries = if needs_scan.swap(false, Ordering::AcqRel) {
+                    let path = root.clone();
+                    cx.background_spawn(async move { project::scan(&path) })
+                        .await
+                        .ok()
+                } else {
+                    None
+                };
                 if this
                     .update_in(cx, |s, w, cx| {
-                        if !s.quitting
-                            && let Ok(entries) = result
-                            && entries != s.files
-                        {
-                            s.update_files(entries, w, cx);
+                        if !s.quitting {
+                            if let Some(entries) = entries
+                                && entries != s.files
+                            {
+                                s.update_files(entries, w, cx);
+                            }
+                            s.refresh_git_view(w, cx);
                         }
                     })
                     .is_err()
@@ -778,9 +794,6 @@ impl Workspace {
         self.build.elapsed = None;
         let started = std::time::Instant::now();
         self.tools.compare = None;
-        if !draft {
-            self.record("[compile] Pre-compile", cx);
-        }
         self.build.seq += 1;
         let seq = self.build.seq;
         self.build.job = None;

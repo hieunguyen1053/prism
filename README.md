@@ -12,7 +12,7 @@ Prism brings LaTeX editing, compilation, PDF review, project history, and AI-ass
 ## Features
 
 - **Write and compile in one workspace.** Start from a project template or open an existing folder. Prism saves edits as you work, can compile automatically, and keeps the most recent successful PDF available when a new compile fails.
-- **Review changes with context.** Compare local snapshots, label versions, and restore a previous state. Assistant edits are presented for review before you keep or undo them.
+- **Review changes with context.** Review Git commits, tag milestones and preview a restore. Assistant edits are presented for review before you keep or undo them.
 - **Work with research material.** Read PDFs, images, Office and OpenDocument files, RTF, EPUB, and CSV. PDF page images can be included in assistant requests when the selected model supports image input.
 - **Choose how to connect an assistant.** Sign in with an eligible ChatGPT plan or use an OpenAI-compatible API with Responses or Chat Completions. Prism also supports Zotero integrations.
 - **Keep projects on your machine.** Project files, application settings, and local history stay on disk. Chat sends the conversation and relevant project context to your configured provider.
@@ -92,27 +92,51 @@ In a `.tex` file, choose **Insert → Table…** at the cursor or right-click wh
 - With **Compile as you type** enabled, Prism checks the document once per batch of accepted source edits. The assistant receives the result automatically. Open **LaTeX check** in chat to inspect errors and warnings. The arrow opens the first reported location in a project file. Use **Review request** to return to a pending approval.
 - Successful final builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
 
+### Manage versions with Git
+
+Click **Git** in the sidebar to open **Tools → Version**. Both entry points share the same view. Open the root folder of an existing checkout or choose **Initialize Git** to create a local repository on `main`. Opening, saving, compiling and reviewing assistant edits leave Git history alone. Prism uses your project's Git repository and ignores older private history folders.
+
+1. Save the files you want to include. Under **Changes**, click a file to review its diff. Use **+** to stage it and **−** to unstage it, or use **Stage all** and **Unstage all**. Git ignore rules apply to untracked files. Add generated PDFs and other build outputs to `.gitignore` if you want to keep them local.
+2. Enter a message and click **Commit** to record the staged content with your Git identity. Configure `user.name` and `user.email` in Git first. Edits made after staging remain in your working tree. You can work offline.
+3. Open **History** to inspect commits and compare each with its first parent. Right-click a commit to **Create tag…** or **Preview restore…**. A confirmed restore changes project files, including deletions, while keeping HEAD and the index intact. Review the result in **Changes** before committing it.
+4. Use **Branches** to create or switch local branches, fetch remote branches, set up tracking branches and delete merged local branches. Publish a tag separately from a branch push. Removing a tag in Prism affects only the local tag.
+5. Use **Sync → Push…** when you are ready to publish the committed history. Review the branch and destination before confirming. On the first push of a branch without tracking configuration, Prism also sets its upstream.
+
+### Connect GitHub
+
+Open **Settings → Integrations → GitHub** and select **Connect GitHub**. Enter the displayed code on GitHub in your browser, approve access and keep Settings open until your account appears. Prism saves the token in the system credential store. **Disconnect** removes the local credential and leaves your checkouts and remotes in place.
+
+- Choose **New Project → Import from GitHub**, search your personal and organization repositories, select one, choose a parent folder and click **Clone and open**. Prism creates a new folder and refuses to overwrite an existing checkout.
+- In an uninitialized project or **Version → Sync** with no remote, choose **Create on GitHub…**. Select an owner, name and visibility. The default is private. Prism creates an empty repository and adds `origin`. Stage, commit and push separately.
+- For an existing checkout, Prism reads the configured remote. HTTPS connections to GitHub.com can use the connected account. Other destinations use your Git credentials. Install Git on your PATH for cloning and remote operations.
+
+For builds without a bundled client ID, enter the public client ID of a [GitHub OAuth app with Device Flow enabled](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow) in Integrations. Maintainers can set `PRISM_GITHUB_CLIENT_ID` at build time, at launch or as a repository variable for the desktop and release workflows. Use only the public client ID. Prism requests `repo` and `read:org` for private repositories and organization discovery.
+
 ### Discuss a manuscript with Git
 
-Open the top-level folder of a Git checkout that has an initial commit. Select a passage, right-click and choose **Comment on selection**, or open **Git** in the sidebar. Type a comment and press **Enter** to post locally. Select a quotation to jump to it. You can reply, resolve or reopen a discussion. If the passage moved, use **Refresh**. If it was deleted or occurs in several indistinguishable places, select the intended text and choose **Reattach**.
+Make an initial commit, then select a passage and choose **Comment on selection**, or open **Version → Comments**. Type a comment and press **Enter** to post locally. Select a quotation to jump to it. You can reply, resolve or reopen a discussion. If the passage moved, use **Refresh**. If it was deleted or occurs in several indistinguishable places, select the intended text and choose **Reattach**.
 
-Discussion commits use a separate local ref, `refs/prism/comments`. They never stage a manuscript or use the private Versions history. **Fetch comments** merges discussion events from the configured remote. **Publish comments…** asks before pushing the discussion history to the remote branch `prism-comments`. This includes quoted text, Git display names, timestamps, replies and earlier versions of anchors. Treat them as shared content. If another author has published first, fetch their comments and review the result before publishing again. Remote operations require Git on your PATH.
+Prism groups discussions by their original commit in [Git Notes](https://git-scm.com/docs/git-notes) under `refs/notes/prism-comments`. Inspect a note with `git notes --ref=prism-comments show <commit>`. The default Git notes, staging area and manuscript history stay independent.
+
+If this checkout contains local comments from an earlier Prism build, choose **Import earlier comments** to copy missing discussions into Git Notes. This leaves the original comments untouched and does not publish anything.
+
+**Fetch comments** merges discussion events from the configured remote. **Publish comments…** asks before pushing the notes ref. This shares quoted text, Git display names, timestamps, replies and earlier anchors. If another author publishes first, fetch their comments and review the result before publishing again. Branch pushes and pulls leave comments alone.
 
 ### Review manuscript changes
 
-Go to **Git → Track changes** and compare saved files with a branch, tag, commit or revision such as `HEAD~1`. Choose **Recent** to pick a commit from the history. The review pins that commit until you compare again. Save any unsaved buffers first. Use the arrows or a file name to move between changes.
+Go to **Version → Track changes** and compare saved files with a branch, tag, commit or revision such as `HEAD~1`. Choose **Recent** to pick a commit from the history. The review pins that commit until you compare again. Save any unsaved buffers first. Use the arrows or a file name to move between changes.
 
 **Accept** remembers this exact change locally. **Reject** restores only the selected lines from the baseline. Rejecting an added file requires a separate confirmation to move it to Trash. Refresh after an external edit or a change to HEAD or the index. Neither action stages files or creates commits. Review covers visible UTF-8 manuscript sources up to 4 MiB per file and 64 MiB per comparison.
 
 ### Sync with Git or GitHub
 
-Open **Git → Sync** to inspect the current branch, local files and the last fetched commit. Prism uses your configured upstream or the current branch name on the default remote. **Fetch** checks for updates without changing your manuscript. Select a file under **Incoming** or **Outgoing** to preview committed text.
+Open **Version → Sync** to inspect the current branch, local files and the last fetched commit. Prism uses your configured upstream or the current branch name on the default remote. **Fetch** checks for updates without changing your manuscript. Select a file under **Incoming** or **Outgoing** to preview committed text.
 
 - **Pull…** asks before fast-forwarding the current branch. Save the editor, finish pending reviews and commit or set aside tracked changes first. If the branch advances during confirmation, review the new commits. Resolve divergent branches and conflicts with Git.
-- **Push…** asks before publishing the displayed branch and its committed history. Create commits in Git. Your working files, staged edits and discussions are separate. Use **Comments** to exchange discussion history explicitly.
+- **Push…** asks before publishing the displayed branch and its committed history. Your working files, staged edits, tags and discussions are separate. Use **Comments** to exchange discussion history explicitly.
 - Use a configured HTTPS or SSH remote with Git on your PATH. For HTTPS, sign in through Git Credential Manager on Windows, the Keychain helper on macOS or the libsecret helper on Linux. For SSH, configure your agent and verify the host in Git first. Absolute local remotes work offline.
 
-Prism keeps Versions in `.prism/history.git`. Keep `.prism/` and credentials out of Git. Publication checks reachable history for private paths and common credential patterns, including files removed in later commits. Always review the outgoing history yourself. Use Git directly for a custom pre-push hook, separate push destination, shallow repository, symbolic links, submodules or unsupported files.
+Keep old `.prism/` folders and credentials out of Git. Publication checks reachable history for private paths and common credential patterns, including files removed in later commits. Always review the outgoing history yourself. Use Git directly for signed commits, custom hooks, a separate push destination, shallow repository, symbolic links, submodules or unsupported files.
 
 ### Folding LaTeX source
 
@@ -133,7 +157,7 @@ Each session serves one connected client at a time. The snapshot includes saved 
 - The selected provider receives the conversation, attachments, project guidance from AGENTS.md, a bounded project map, and tool results. The map can include relative paths, file relationships, headings, labels, citation keys, and line numbers matching words in your request. Prism builds it locally without attaching the entire folder or saving the map in chat history.
 - The assistant receives current LaTeX diagnostics, including locations and nearby log lines, when it has source access. Prism ignores reports from an older source version.
 - On macOS and Linux, **Ask for approval** runs each approved Bash command in a read-only project sandbox. **Read only** disables shell commands and file edits. **Full access** allows edits and unsandboxed shell commands without individual prompts.
-- Local project history can retain content that has since been removed from a document. Review `.prism/history.git` before sharing a project.
+- Commits and published discussion notes can retain text you removed from a document. Review both histories before sharing a project.
 
 ## Build from source
 
@@ -176,6 +200,8 @@ For a release package, run `scripts/prism package` on macOS or Linux, or `.\scri
 On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
 
 Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
+
+Run `scripts/test-gui.sh target/debug/prism git` to exercise the sidebar shortcut, **Tools → Version**, staging, commits, tags, restore, comments and sync with a temporary local remote. The GitHub setup tests use sample account data.
 
 ## Continuous integration and releases
 

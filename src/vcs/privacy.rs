@@ -5,7 +5,7 @@ use git2::{Oid, Repository};
 use regex::bytes::Regex;
 use std::{collections::HashSet, sync::LazyLock};
 
-pub(super) fn credential(bytes: &[u8]) -> bool {
+pub(crate) fn credential(bytes: &[u8]) -> bool {
     static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"(?i-u)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",
@@ -73,7 +73,7 @@ fn public_component(name: &str) -> bool {
         .any(|end| name.ends_with(end))
 }
 
-pub(super) fn visible(path: &str) -> bool {
+pub(crate) fn visible(path: &str) -> bool {
     path.len() <= 2048 && path.trim_end_matches('/').split('/').all(public_component)
 }
 
@@ -151,7 +151,7 @@ pub(super) fn publication(repo: &Repository, head: Oid) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn checkout(repo: &Repository, head: Oid) -> Result<()> {
+pub(crate) fn checkout(repo: &Repository, head: Oid) -> Result<()> {
     Checked::default().inspect(
         repo,
         repo.find_commit(head)

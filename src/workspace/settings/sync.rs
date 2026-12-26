@@ -79,6 +79,9 @@ impl Workspace {
         if was.keymap != self.settings.keymap {
             self.editing = Default::default();
         }
+        if was.github_user != self.settings.github_user {
+            self.reset_github_form();
+        }
         if was.theme != self.settings.theme {
             self.p(w).apply(w, cx);
         }
@@ -187,11 +190,9 @@ impl Workspace {
             String::new()
         };
         let merged = zotero::merge(&existing, previous.as_ref(), &new)?;
-        history::snapshot(&self.root, "[files] Before Zotero sync")?;
         project::atomic_write(&file, merged.as_bytes())?;
         self.store.set(&key, &new)?;
         self.refresh_project(w, cx);
-        self.record("[files] Synced Zotero references", cx);
         Ok(format!(
             "Synced {} entries to {}.",
             new.entries.len(),
