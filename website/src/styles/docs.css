@@ -49,7 +49,7 @@
   display: none;
 }
 .sidebar summary svg {
-  color: var(--faint);
+  color: var(--muted);
 }
 .sidebar details:not([open]) svg {
   transform: rotate(-90deg);
@@ -57,7 +57,7 @@
 .sidebar nav a,
 .toc a {
   display: block;
-  color: var(--muted);
+  color: var(--secondary);
   padding: 7px 10px;
   line-height: 1.45;
 }
@@ -67,12 +67,12 @@
 }
 .sidebar nav a:hover,
 .sidebar summary:hover {
-  color: var(--link);
+  color: var(--accent);
 }
 .sidebar nav a[aria-current] {
   font-weight: 550;
-  color: var(--link);
-  background: var(--soft);
+  color: var(--accent);
+  background: var(--selected);
 }
 .browse {
   display: none;
@@ -92,8 +92,8 @@
 }
 .toc a[aria-current],
 .toc a:hover {
-  border-color: var(--accent);
-  color: var(--link);
+  border-color: var(--focus);
+  color: var(--accent);
 }
 .toc .nested {
   padding-left: 25px;
@@ -104,21 +104,21 @@
 }
 .crumbs,
 .edit {
-  color: var(--muted);
+  color: var(--secondary);
   font-size: 14px;
 }
 .crumbs span {
   opacity: 0.6;
 }
 .crumbs a {
-  color: var(--link);
+  color: var(--accent);
 }
 .prose {
   font-size: 16px;
   line-height: 1.78;
   overflow-wrap: anywhere;
   letter-spacing: -0.008em;
-  color: color-mix(in srgb, var(--text), var(--muted) 28%);
+  color: color-mix(in srgb, var(--text), var(--secondary) 28%);
 }
 .prose h1,
 .prose h2,
@@ -132,7 +132,7 @@
   margin: 18px 0 14px;
 }
 .prose .lede {
-  color: var(--muted);
+  color: var(--secondary);
   font-size: 19px;
   line-height: 1.55;
   letter-spacing: -0.018em;
@@ -141,13 +141,13 @@
   margin: 0 0 27px;
 }
 .prose .availability {
-  background: var(--soft);
+  background: var(--selected);
   padding: 14px 18px;
   border-radius: 10px;
   font-size: 14px;
 }
 .availability strong {
-  color: var(--link);
+  color: var(--accent);
   margin-right: 6px;
 }
 .prose h2 {
@@ -177,17 +177,17 @@
   margin: 8px 0;
 }
 .prose li::marker {
-  color: var(--muted);
+  color: var(--secondary);
 }
 .prose a {
-  color: var(--link);
+  color: var(--accent);
   font-weight: 500;
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--link), transparent 60%);
+  text-decoration-color: color-mix(in srgb, var(--accent), transparent 60%);
   text-underline-offset: 3px;
 }
 .prose a:hover {
-  text-decoration-color: var(--link);
+  text-decoration-color: var(--accent);
 }
 .prose img {
   border-radius: 12px;
@@ -227,6 +227,20 @@ kbd {
   font-weight: 600;
   background: var(--panel);
 }
+.prose code.color-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.color-value::before {
+  content: '';
+  width: 1em;
+  height: 1em;
+  border-radius: 3px;
+  background: var(--sample);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
+}
 .prose pre {
   padding: 18px 70px 18px 18px;
   border: 1px solid var(--line);
@@ -247,7 +261,7 @@ kbd {
   position: absolute;
   top: 10px;
   right: 10px;
-  background: var(--bg);
+  background: var(--app);
   padding: 4px 9px;
   font-size: 12px;
   font-weight: 550;
@@ -255,7 +269,7 @@ kbd {
   border-radius: 7px;
 }
 .codebox button:hover {
-  color: var(--link);
+  color: var(--accent);
 }
 .edit {
   width: fit-content;
@@ -276,7 +290,7 @@ kbd {
 }
 .pager span {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--secondary);
   font-weight: 400;
   margin-bottom: 5px;
 }
@@ -289,7 +303,7 @@ kbd {
 }
 .pager a:hover,
 #open-search:hover {
-  border-color: var(--accent);
+  border-color: var(--focus);
 }
 #open-search {
   background: var(--panel);
@@ -297,13 +311,13 @@ kbd {
   border-radius: 9px;
   height: 36px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--secondary);
   padding: 0 9px 0 12px;
   margin-right: 12px;
 }
 kbd {
   font-size: 11px;
-  background: var(--bg);
+  background: var(--app);
   border: 1px solid var(--line);
   padding: 1px 5px;
   border-radius: 4px;
@@ -311,7 +325,7 @@ kbd {
 }
 #search {
   margin: 12vh auto auto;
-  background: var(--bg);
+  background: var(--app);
   color: var(--text);
   border-radius: 16px;
   width: min(590px, 94vw);
@@ -338,7 +352,7 @@ body:has(dialog[open]) {
 }
 .matches {
   padding: 14px;
-  color: var(--muted);
+  color: var(--secondary);
   max-height: 60dvh;
   overflow: auto;
   font-size: 14px;
@@ -356,7 +370,7 @@ body:has(dialog[open]) {
 }
 .matches a:hover,
 .matches a:focus {
-  background: var(--soft);
+  background: var(--selected);
 }
 @media (max-width: 1150px) {
   .toc {
@@ -388,7 +402,7 @@ body:has(dialog[open]) {
   .sidebar {
     z-index: 3;
     top: 60px;
-    background: var(--bg);
+    background: var(--app);
     height: auto;
     max-height: calc(100dvh - 60px);
     border-right: none;
@@ -461,5 +475,16 @@ body:has(dialog[open]) {
   .pager a {
     font-size: 14px;
     padding: 11px;
+  }
+}
+@media (max-width: 365px) {
+  .prose table:has(.color-value) :is(th, td) {
+    padding-inline: 4px;
+  }
+  .prose code.color-value {
+    gap: 4px;
+    padding-inline: 0;
+    background: transparent;
+    border: none;
   }
 }

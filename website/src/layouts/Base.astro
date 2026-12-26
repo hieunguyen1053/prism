@@ -5,6 +5,16 @@ import '../styles/base.css';
 import { Menu, Sun, Moon, ArrowUpRight } from '@lucide/astro';
 import Github from '../components/Github.astro';
 import { repo, start, sponsor, build } from '../links';
+import palette from '../../../assets/palette.json';
+
+// Emit the native color roles as CSS when building the static site.
+function properties(colors: typeof palette.light) {
+  return Object.entries(colors)
+    .map(([role, color]) => `--${role}:${color};`)
+    .join('');
+}
+const themeCSS = `:root{${properties(palette.light)}}:root[data-theme=dark]{${properties(palette.dark)}}`;
+
 interface Props {
   title: string;
   description: string;
@@ -35,6 +45,7 @@ const canonical = new URL(
     <meta property="og:image:width" content="1400" />
     <meta property="og:image:height" content="900" />
     <meta name="twitter:card" content="summary_large_image" />
+    <style is:inline set:html={themeCSS}></style>
     <script is:inline>
       const theme =
         localStorage.getItem('prism-theme') ||

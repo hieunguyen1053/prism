@@ -12,6 +12,29 @@ const pages = new Map(
 );
 const sitemap = read('sitemap-0.xml');
 
+test('static pages and the design guide use the native light and dark colors', () => {
+  const palette = JSON.parse(readFileSync('../assets/palette.json', 'utf8'));
+  const guide = readFileSync('../docs/development/design-system.md', 'utf8');
+  assert.deepEqual(Object.keys(palette.light).sort(), Object.keys(palette.dark).sort());
+  for (const [role, light] of Object.entries(palette.light)) {
+    const dark = palette.dark[role];
+    for (const color of [light, dark]) {
+      assert.match(color, /^#[0-9a-f]{6}$/i);
+      for (const route of ['/', '/docs/development/design-system']) {
+        assert.ok(pages.get(route).includes(`--${role}:${color}`), `${route} is missing ${role}`);
+      }
+    }
+  }
+  const rows = [
+    ...guide.matchAll(/^\| `([\w-]+)` for [^|]+\| `(#[\da-f]+)` \| `(#[\da-f]+)` \|$/gm),
+  ];
+  assert.deepEqual(rows.map(([, role]) => role).sort(), Object.keys(palette.light).sort());
+  for (const [, role, light, dark] of rows) {
+    assert.equal(palette.light[role], light);
+    assert.equal(palette.dark[role], dark);
+  }
+});
+
 test('the homepage and guides share one stable release and the same verified downloads', () => {
   const home = pages.get('/');
   const install = pages.get('/docs/getting-started/installation');
