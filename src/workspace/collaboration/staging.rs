@@ -233,7 +233,7 @@ impl Workspace {
             if self.settings.local_history.enabled {
                 "Prism automatically saves file versions in Timeline. Set up Git for commits and branches."
             } else {
-                "Automatic Local History is off in Settings → Editor. You can still open saved versions."
+                "Automatic Local History is off in Settings → Files & History. You can still open saved versions."
             },
             13.,
             19.,

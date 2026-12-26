@@ -380,8 +380,10 @@ impl Workspace {
                 && settings::current(cx).is_some_and(|(h, _)| h == handle))?,
             "Repeated Settings must reuse the window"
         );
+        prefs.setting("Editor").await?;
+        prefs.shot("settings-editor")?;
         for size in [17, 14] {
-            prefs.click(912., 184.).await?;
+            prefs.setting("Editor font size").await?;
             prefs.key("cmd-a").await?;
             prefs.type_text(&size.to_string()).await?;
             prefs.key("enter").await?;
@@ -390,15 +392,15 @@ impl Workspace {
             })
             .await?;
         }
-        prefs.click(76., 65.).await?;
+        prefs.setting("Compilation & PDF").await?;
         ensure!(
-            prefs.read(|v, _| v.prefs.tab == 1)?,
-            "PDF Viewer settings tab"
+            prefs.read(|v, _| v.on_settings_page("Compilation & PDF"))?,
+            "Compilation and PDF settings page"
         );
-        prefs.click(950., 86.).await?;
+        prefs.setting("PDF Dark Mode").await?;
         d.until("PDF dark mode in project", |s, _| s.settings.invert_pdf)
             .await?;
-        prefs.click(950., 86.).await?;
+        prefs.setting("PDF Dark Mode").await?;
         d.until("PDF light mode in project", |s, _| !s.settings.invert_pdf)
             .await?;
         d.click(106., 70.).await?;
@@ -426,8 +428,8 @@ impl Workspace {
         let mut prefs = Driver::new(view, &mut settings_cx);
         prefs.frame().await?;
         ensure!(
-            prefs.read(|v, _| v.prefs.tab == 1)?,
-            "Keep selected settings tab"
+            prefs.read(|v, _| v.on_settings_page("Compilation & PDF"))?,
+            "Keep selected settings page"
         );
         prefs.dispatch_key("escape")?;
         d.until("Dismiss native Settings", |_, cx| {
@@ -593,7 +595,7 @@ impl Workspace {
             s.settings.chatgpt_model = "old-model".into();
             s.settings.chatgpt_seen = true;
             s.save_settings(cx);
-            s.open_settings(Some(3), w, cx);
+            s.open_provider_settings(w, cx);
         })?;
         d.until("Open Integrations", |_, cx| settings::current(cx).is_some())
             .await?;
@@ -611,7 +613,7 @@ impl Workspace {
             "Second window sync before sign out"
         );
         prefs.shot("legacy-login")?;
-        prefs.click(915., 282.).await?;
+        prefs.setting("logout").await?;
         prefs
             .until(
                 "local logout when the credential store has no record",
@@ -647,7 +649,9 @@ impl Workspace {
             cx.notify();
         })?;
         prefs.frame().await?;
-        prefs.click(916., 536.).await?;
+        prefs.key("escape").await?;
+        prefs.setting("OpenAI compatible").await?;
+        prefs.setting("fetch").await?;
         prefs
             .until("API model list", |s, cx| {
                 !s.prefs.busy && s.api_choices(cx).len() == 2 && s.settings.models.is_empty()

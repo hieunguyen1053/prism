@@ -91,6 +91,12 @@ impl Workspace {
         }
         self.open_collaboration(false, w, cx);
     }
+    pub(super) fn open_git_sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.collaboration.busy {
+            self.collaboration.page = Page::Sync;
+        }
+        self.open_collaboration(false, w, cx);
+    }
     pub(super) fn open_collaboration(
         &mut self,
         start: bool,

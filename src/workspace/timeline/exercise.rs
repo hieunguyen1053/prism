@@ -215,7 +215,7 @@ impl Workspace {
         prefs.frame().await?;
         prefs.frame().await?;
         prefs.shot("timeline-settings")?;
-        prefs.click(941., 312.).await?;
+        prefs.setting("Enable Local History").await?;
         d.until("disable Local History", |s, _| {
             !s.settings.local_history.enabled
         })
@@ -224,13 +224,13 @@ impl Workspace {
             archive.list("main.tex")? == versions,
             "Disabling recording preserves stored entries"
         );
-        prefs.click(941., 312.).await?;
+        prefs.setting("Enable Local History").await?;
         d.until("enable Local History", |s, _| {
             s.settings.local_history.enabled
         })
         .await?;
         for seconds in [0, 10] {
-            prefs.click(892., 494.).await?;
+            prefs.setting("Merge window (seconds)").await?;
             prefs.key("cmd-a").await?;
             prefs.type_text(&seconds.to_string()).await?;
             prefs.key("enter").await?;
@@ -239,14 +239,20 @@ impl Workspace {
             })
             .await?;
         }
-        for (y, n) in [(378., 128), (436., 25), (378., 256), (436., 50)] {
-            prefs.click(892., y).await?;
+        for (size, n) in [(true, 128), (false, 25), (true, 256), (false, 50)] {
+            prefs
+                .setting(if size {
+                    "Max file size (KB)"
+                } else {
+                    "Max entries"
+                })
+                .await?;
             prefs.key("cmd-a").await?;
             prefs.type_text(&n.to_string()).await?;
             prefs.key("enter").await?;
             d.until("apply history limits", |s, _| {
                 let options = &s.settings.local_history;
-                if y < 400. {
+                if size {
                     options.max_file_size_kb == n
                 } else {
                     options.max_entries == n
@@ -254,7 +260,7 @@ impl Workspace {
             })
             .await?;
         }
-        prefs.click(476., 601.).await?;
+        prefs.setting("Exclude").await?;
         prefs.type_text("main.tex").await?;
         d.until("apply exclusion", |s, _| {
             s.settings

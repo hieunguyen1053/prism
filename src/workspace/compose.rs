@@ -1030,7 +1030,7 @@ impl Workspace {
                     .child(
                         menu_item("chat-settings", "settings", "Manage connections", p).on_click(
                             cx.listener(|s, _, w, cx| {
-                                s.open_settings(Some(3), w, cx);
+                                s.open_provider_settings(w, cx);
                             }),
                         ),
                     );

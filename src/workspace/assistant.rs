@@ -152,7 +152,7 @@ impl Workspace {
         {
             self.chat.error="Connect ChatGPT or choose an API model in Settings → Integrations to send this message.".into();
             self.expand_chat(w, cx);
-            self.open_settings(Some(3), w, cx);
+            self.open_provider_settings(w, cx);
             return;
         }
         if !self.chat.current.id.is_empty()
