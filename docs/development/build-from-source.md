@@ -1,0 +1,67 @@
+---
+title: "Build from source"
+description: "Set up the native Rust and GPUI application on macOS, Windows or Linux."
+order: 1
+status: published
+---
+
+## Check prerequisites
+
+| Platform | Requirements |
+| --- | --- |
+| macOS | Apple Silicon, Xcode with Metal tools, Rust stable, and `uv` |
+| Windows | Windows 11 x64, Rust stable for MSVC, Visual Studio Build Tools with **Desktop development with C++**, LLVM/Clang with `libclang.dll`, and Developer PowerShell for Visual Studio |
+| Linux | Ubuntu 24.04 x86_64, Rust stable, C/C++ build tools, CMake, and the GPUI system libraries below |
+
+Install Git on all platforms. On macOS, open Xcode to finish installing its components and verify `xcrun --find metal`. On Windows, set `LIBCLANG_PATH` to the folder containing `libclang.dll` if it cannot be found.
+
+On Ubuntu 24.04, install the system packages used by CI.
+
+```sh
+sudo apt update
+sudo apt install build-essential cmake pkg-config curl git unzip \
+  libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev \
+  libxkbcommon-x11-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libvulkan1 libdbus-1-dev bubblewrap
+```
+
+The optional assistant Bash tool uses `bubblewrap`. Linux builds enable both GPUI's Wayland and X11 backends.
+
+## Get the source
+
+```sh
+git clone https://github.com/hieunguyen1053/prism.git
+cd prism
+```
+
+The first bootstrap downloads pinned helpers. Keep the checkout on a disk with enough room for Rust dependencies and native build artifacts. The wrappers keep build data in `target` and `.work` and handle disk maintenance.
+
+## Run the application
+
+```sh
+# macOS and Linux
+scripts/prism bootstrap
+scripts/prism check --locked
+scripts/prism run --locked
+```
+
+```powershell
+# Windows, from Developer PowerShell for Visual Studio
+.\scripts\prism.ps1 bootstrap
+.\scripts\prism.ps1 check --locked
+.\scripts\prism.ps1 run --locked
+```
+
+Open a sample project and choose **Recompile**. Check that the editor and PDF preview appear. GitHub sign-in in a custom build can use a [public OAuth client ID](/docs/collaboration/github#builds-without-a-client-id).
+
+## Package a build
+
+For a release package, run `scripts/prism package` on macOS or Linux, or `.\scripts\prism.ps1 package` on Windows. The package scripts verify the app and archive before placing output in `dist`.
+
+| Target | Output from main |
+| --- | --- |
+| macOS arm64 | `Prism-macOS-arm64.zip` |
+| Windows x64 | `Prism-Windows-x64.zip` |
+| Ubuntu x86_64 | `Prism-Linux-x86_64.tar.gz` |
+
+These archives differ from the [Alpha 1 installers](/docs/getting-started/installation). The desktop application runs natively. Building the documentation site is independent of the desktop build.

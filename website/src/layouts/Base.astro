@@ -1,0 +1,138 @@
+---
+import '@fontsource-variable/geist';
+import '@fontsource/geist-mono/latin-400.css';
+import '../styles/base.css';
+import { Menu, Sun, Moon, ArrowUpRight } from '@lucide/astro';
+import Github from '../components/Github.astro';
+import { repo, start, sponsor, build } from '../links';
+interface Props {
+  title: string;
+  description: string;
+  docs?: boolean;
+}
+const { title, description, docs = false } = Astro.props;
+const canonical = new URL(
+  Astro.url.pathname.replace(/^\/index\.html$/, '/').replace(/\.html$/, ''),
+  Astro.site,
+);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/png" href="/prism.png" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content={docs ? 'article' : 'website'} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL('/prism-desktop.png', Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      const theme =
+        localStorage.getItem('prism-theme') ||
+        (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.dataset.theme = theme;
+    </script>
+  </head>
+  <body class:list={{ manual: docs }}>
+    <a class="skip" href="#main">
+      Skip to content
+    </a>
+    <header class="bar">
+      <div class="navwrap">
+        <a href="/" class="brand">
+          <img src="/prism.png" width="32" height="32" alt="" />
+          Prism
+        </a>
+        <nav class="mainnav" id="mainnav" aria-label="Main">
+          <a href="/#features">Features</a>
+          <a href="/docs" class:list={{ current: docs }}>
+            Documentation
+          </a>
+          <a href={repo + '/blob/main/ROADMAP.md'}>
+            Roadmap <ArrowUpRight size={14} />
+          </a>
+          <a href="/#download">Download</a>
+        </nav>
+        <div class="actions">
+          <slot name="search" />
+          <a class="icon" href={repo} aria-label="Prism on GitHub">
+            <Github />
+          </a>
+          <button class="icon" type="button" id="theme" aria-label="Toggle light and dark mode">
+            <Sun class="light" size={19} />
+            <Moon size={18} class="dark" />
+          </button>
+          <button
+            type="button"
+            class="icon hamburger"
+            id="menubtn"
+            aria-expanded="false"
+            aria-controls="mainnav"
+            aria-label="Navigation"
+          >
+            <Menu size={21} />
+          </button>
+        </div>
+      </div>
+    </header>
+    <slot />
+    <footer>
+      <div class="wrap">
+        <div>
+          <a href="/" class="brand">
+            <img src="/prism.png" alt="" width="28" height="28" />
+            Prism
+          </a>
+          <p>Open-source software by Logitropic.</p>
+          <a href={repo + '/blob/main/LICENSE'}>AGPL-3.0-only</a>
+        </div>
+        <div>
+          <b>Product</b>
+          <a href={start}>Get started</a>
+          <a href="/docs">Documentation</a>
+          <a href={repo + '/releases'}>Releases</a>
+        </div>
+        <div>
+          <b>Developers</b>
+          <a href={repo}>GitHub</a>
+          <a href={build}>Build from source</a>
+          <a href={repo + '/blob/main/ROADMAP.md'}>Roadmap</a>
+        </div>
+        <div>
+          <b>Community</b>
+          <a href={repo + '/issues'}>Issues</a>
+          <a href="/docs/development/contributing">Contribute</a>
+          <a href={sponsor}>Sponsor</a>
+        </div>
+      </div>
+    </footer>
+    <script>
+      const root = document.documentElement;
+      document.querySelector('#theme')!.addEventListener('click', () => {
+        root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('prism-theme', root.dataset.theme);
+      });
+      const menu = document.querySelector('#menubtn')!;
+      function toggle(open: boolean) {
+        menu.setAttribute('aria-expanded', String(open));
+        document.querySelector('#mainnav')!.classList.toggle('open', open);
+      }
+      menu.addEventListener('click', () => toggle(menu.getAttribute('aria-expanded') !== 'true'));
+      document.addEventListener('click', (e) => {
+        if (!menu.contains(e.target as Node)) toggle(false);
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+          toggle(false);
+          (menu as HTMLElement).focus();
+        }
+      });
+    </script>
+  </body>
+</html>

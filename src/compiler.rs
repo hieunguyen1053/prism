@@ -239,10 +239,16 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let (tx, _rx) = async_channel::unbounded();
         let never = AtomicBool::new(false);
-        for template in &project::REGISTRY.templates {
-            let (root, _) = project::create(tmp.path(), &template.id, template, &[], "")?;
+        for template in project::TEMPLATES {
+            let (root, _) = project::create(tmp.path(), template.id, Some(template), &[], "")?;
             let result = compile(&root, "main.tex", &never, &tx, false)?;
             assert!(result.data.len() > 300);
+            assert_eq!(
+                crate::pdf::dimensions(&result.data)?,
+                crate::pdf::dimensions(template.preview)?,
+                "{}",
+                template.id
+            );
             let old = fs::read(root.join("main.pdf"))?;
             project::atomic_write(
                 &root.join("main.tex"),
