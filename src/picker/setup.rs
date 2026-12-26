@@ -68,13 +68,10 @@ impl Picker {
         cx: &mut Context<Self>,
     ) {
         let name = cx.new(|cx| {
-            InputState::new(w, cx)
-                .placeholder("Project name")
-                .default_value(project::random_name())
+            localized_input("input.project_name", w, cx).default_value(project::random_name())
         });
         let description = cx.new(|cx| {
-            TextareaState::new(w, cx)
-                .placeholder("Describe what you want to write")
+            localized_textarea("picker.description_hint", w, cx)
                 .rows(3)
                 .soft_wrap(true)
         });
@@ -221,7 +218,7 @@ impl Picker {
         } else if setup.rendering.is_some() {
             page = page.child(icon("loader", 24.).text_color(p.muted));
         } else {
-            page = page.child("Preview not available");
+            page = page.child(tr!("picker.preview"));
         }
         col()
             .flex_1()
@@ -261,9 +258,9 @@ impl Picker {
             .gap(px(if compact { 6. } else { 9. }))
             .py(px(if compact { 6. } else { 10. }))
             .overflow_y_scroll()
-            .child(title("Project name"))
+            .child(title(tr!("input.project_name")))
             .child(field(&setup.name, p).flex_shrink_0())
-            .child(title("Project location").mt(px(6.)))
+            .child(title(tr!("picker.location")).mt(px(6.)))
             .child(
                 row()
                     .id("choose-folder")
@@ -281,7 +278,7 @@ impl Picker {
                             .flex_1()
                             .truncate(),
                     )
-                    .child(label("Change", 13., 18.).text_color(rgb(BLUE)))
+                    .child(label(tr!("common.change"), 13., 18.).text_color(rgb(BLUE)))
                     .on_click(cx.listener(|_, _, w, cx| {
                         paths(true, false, w, cx, |s, paths, _, cx| {
                             if let Some(folder) = paths.into_iter().next() {
@@ -292,7 +289,7 @@ impl Picker {
                         });
                     })),
             )
-            .child(title("Instructions for AI (optional)").mt(px(6.)))
+            .child(title(tr!("picker.ai_prompt")).mt(px(6.)))
             .child(
                 col()
                     .w_full()
@@ -319,7 +316,7 @@ impl Picker {
                     .flex_shrink_0()
                     .bg(p.hover)
                     .child(icon("paperclip", 15.))
-                    .child("Attach reference files")
+                    .child(tr!("picker.references"))
                     .on_click(cx.listener(|_, _, w, cx| {
                         paths(false, true, w, cx, |s, files, _, cx| {
                             if let Some(setup) = &mut s.setup {
@@ -369,7 +366,7 @@ impl Picker {
                             .gap(px(6.))
                             .child(
                                 label(
-                                    template.map(|t| t.name).unwrap_or("Blank Document"),
+                                    template.map(Template::name).unwrap_or(tr!("picker.blank")),
                                     21.,
                                     28.,
                                 )
@@ -385,8 +382,8 @@ impl Picker {
                     .child(
                         label(
                             template
-                                .map(|t| t.description)
-                                .unwrap_or("Start with an empty LaTeX file"),
+                                .map(Template::description)
+                                .unwrap_or(tr!("picker.blank_note")),
                             13.,
                             19.,
                         )
@@ -423,7 +420,7 @@ impl Picker {
                             .h(px(40.))
                             .bg(p.btn)
                             .text_color(p.btn_text)
-                            .child("Create Project")
+                            .child(tr!("picker.create_project"))
                             .disabled(setup.name.read(cx).value().trim().is_empty())
                             .on_click(cx.listener(|s, _, w, cx| s.create(w, cx))),
                     ),

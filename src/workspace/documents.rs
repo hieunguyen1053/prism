@@ -48,11 +48,11 @@ impl Tab {
             fs::read_to_string(&dest).ok()
         } else {
             let existing = fs::read_to_string(&dest)
-                .with_context(|| format!("{} was moved or removed", self.rel))?;
+                .with_context(|| tr!("document.moved", file = self.rel))?;
             ensure!(
                 existing == self.saved || existing == text,
-                "{} has changed on disk",
-                self.rel
+                "{}",
+                tr!("document.changed", file = self.rel)
             );
             Some(existing)
         };
@@ -117,8 +117,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<Tab> {
         let path = project::project_path(&self.root, &rel)?;
-        ensure!(path.is_file(), "Missing file {rel}");
-        let kind = Kind::from_name(&rel).context("Unsupported file")?;
+        ensure!(path.is_file(), "{}", tr!("document.missing", rel = rel));
+        let kind = Kind::from_name(&rel).context(tr!("document.unsupported"))?;
         let mut image = None;
         let mut editor = None;
         let mut colors = None;
@@ -156,21 +156,28 @@ impl Workspace {
                     let content = std::rc::Rc::new(std::cell::OnceCell::new());
                     document = Some(content.clone());
                     cx.spawn(async move |this, cx| {
-                        let result = cx.background_spawn(async move {
-                            use crate::reader::{self, Document};
-                            let doc = Document::parse(&path, reader::bytes(&path)?)?;
-                            let Document::Markdown(mut text) = doc else {
-                                anyhow::bail!("File content does not match this document format");
-                            };
-                            if text.len() > reader::MAX_RESULT {
-                                text.truncate(text.floor_char_boundary(reader::MAX_RESULT));
-                                text.push_str("\n\n*Preview truncated. Use Read with offset and limit to continue.*");
-                            }
-                            Ok::<_,anyhow::Error>(text)
-                        }).await;
-                        let _ = content.set(result.unwrap_or_else(|e| format!("Preview unavailable. {e}")).into());
+                        let result = cx
+                            .background_spawn(async move {
+                                use crate::reader::{self, Document};
+                                let doc = Document::parse(&path, reader::bytes(&path)?)?;
+                                let Document::Markdown(mut text) = doc else {
+                                    anyhow::bail!("{}", tr!("document.format"));
+                                };
+                                if text.len() > reader::MAX_RESULT {
+                                    text.truncate(text.floor_char_boundary(reader::MAX_RESULT));
+                                    text.push_str(tr!("document.truncated"));
+                                }
+                                Ok::<_, anyhow::Error>(text)
+                            })
+                            .await;
+                        let _ = content.set(
+                            result
+                                .unwrap_or_else(|e| tr!("document.preview", e = e))
+                                .into(),
+                        );
                         let _ = this.update(cx, |_, cx| cx.notify());
-                    }).detach();
+                    })
+                    .detach();
                 }
                 Kind::Pdf => {
                     let mut preview = Preview::new(w, cx);
@@ -794,11 +801,13 @@ impl Workspace {
             .unwrap_or_default();
         ensure!(
             project::tex_root(&self.root, &self.files, active).as_deref() == Some(target),
-            "Return to {target} to verify compilation."
+            "{}",
+            tr!("document.return", target = target)
         );
         ensure!(
             !self.tabs.iter().any(|t| t.dirty),
-            "Unsaved changes. Save before recompiling {target}."
+            "{}",
+            tr!("document.unsaved", target = target)
         );
         self.begin_build(true, Some(reply), w, cx)
     }
@@ -813,11 +822,9 @@ impl Workspace {
             if self.settings.realtime {
                 self.compile(false, w, cx);
             }
-            let _ = reply.send(Err(anyhow::anyhow!(
-                "Draft preview is active. Recompile normally before validating the final PDF."
-            )));
+            let _ = reply.send(Err(anyhow::anyhow!("{}", tr!("document.draft"))));
         } else if !self.settings.realtime {
-            let _ = reply.send(Err(anyhow::anyhow!("Automatic compilation is off")));
+            let _ = reply.send(Err(anyhow::anyhow!("{}", tr!("document.auto_off"))));
         } else if let Err(err) = self.begin_build(false, Some(reply.clone()), w, cx) {
             let _ = reply.send(Err(err));
         }
@@ -847,11 +854,9 @@ impl Workspace {
             let active = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");
             project::tex_root(&self.root, &self.files, active)
         }
-        .context("No LaTeX file found in this project")?;
+        .context(tr!("document.no_tex"))?;
         if let Some(old) = self.build.agent_reply.take() {
-            let _ = old.send(Err(anyhow::anyhow!(
-                "Compilation superseded by a newer build"
-            )));
+            let _ = old.send(Err(anyhow::anyhow!("{}", tr!("document.superseded"))));
         }
         self.build.agent_reply = reply;
         self.build.report = None;
@@ -970,7 +975,7 @@ impl Workspace {
         self.build.seq += 1;
         self.build.report = None;
         if let Some(tx) = self.build.agent_reply.take() {
-            let _ = tx.send(Err(anyhow::anyhow!("Compilation cancelled")));
+            let _ = tx.send(Err(anyhow::anyhow!("{}", tr!("document.cancelled"))));
         }
         self.build.logs.push("Compilation cancelled".into());
         cx.notify()

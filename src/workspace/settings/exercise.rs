@@ -20,10 +20,10 @@ impl SettingsWindow {
     }
 
     pub(crate) fn on_settings_page(&self, id: &str) -> bool {
-        self.nav
-            .detail
-            .map_or_else(|| self.nav.page.name(), |service| service.name())
-            == id
+        self.nav.detail.map_or_else(
+            || crate::i18n::text_in("en", self.nav.page.key()),
+            |service| service.name("en"),
+        ) == id
     }
 }
 

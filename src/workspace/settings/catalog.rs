@@ -1,5 +1,6 @@
-//! Settings destinations are independent of their display names and order.
+//! Settings destinations are independent of their order and translated names.
 //! The tree, search results and ordinary pages all use this catalog.
+use crate::i18n::{search_key, text_in};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Destination {
@@ -21,6 +22,7 @@ pub(crate) enum Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Group {
     Appearance,
+    Language,
     Font,
     Editing,
     Keys,
@@ -47,6 +49,7 @@ pub(crate) enum Service {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Field {
     Theme,
+    Language,
     Font,
     NoWrap,
     Format,
@@ -77,20 +80,20 @@ impl Page {
         Self::Integrations,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
-            Self::General => "General",
-            Self::Editor => "Editor",
-            Self::Compilation => "Compilation & PDF",
-            Self::Files => "Files & History",
-            Self::Integrations => "Integrations",
+            Self::General => "settings.general",
+            Self::Editor => "settings.editor",
+            Self::Compilation => "settings.compilation_pdf",
+            Self::Files => "settings.files_history",
+            Self::Integrations => "settings.integrations",
         }
     }
 
     pub fn groups(self) -> &'static [Group] {
         use Group::*;
         match self {
-            Self::General => &[Appearance],
+            Self::General => &[Appearance, Language],
             Self::Editor => &[Font, Editing, Keys, Spelling],
             Self::Compilation => &[Compilation, Viewer, Navigation],
             Self::Files => &[Explorer, Patterns, History],
@@ -107,22 +110,23 @@ impl Group {
             .expect("group in Settings tree")
     }
 
-    pub fn name(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Appearance => "Appearance",
-            Self::Font => "Font & Layout",
-            Self::Editing => "Editing",
-            Self::Keys => "Keybindings",
-            Self::Spelling => "Spell Check",
-            Self::Compilation => "Compilation",
-            Self::Viewer => "PDF Viewer",
-            Self::Navigation => "Navigation",
-            Self::Explorer => "File Explorer",
-            Self::Patterns => "Exclusion Patterns",
-            Self::History => "Local History",
-            Self::Providers => "AI Providers",
-            Self::References => "References",
-            Self::VersionControl => "Version Control",
+            Self::Appearance => "settings.appearance",
+            Self::Language => "settings.language",
+            Self::Font => "settings.font_layout",
+            Self::Editing => "settings.editing",
+            Self::Keys => "settings.keys",
+            Self::Spelling => "settings.spell_check",
+            Self::Compilation => "settings.compilation",
+            Self::Viewer => "settings.pdf",
+            Self::Navigation => "settings.navigation",
+            Self::Explorer => "settings.explorer",
+            Self::Patterns => "settings.exclusions",
+            Self::History => "history.title",
+            Self::Providers => "settings.providers",
+            Self::References => "settings.references",
+            Self::VersionControl => "settings.version_control",
         }
     }
 
@@ -130,6 +134,7 @@ impl Group {
         use Field::*;
         match self {
             Self::Appearance => &[Theme],
+            Self::Language => &[Language],
             Self::Font => &[Font, NoWrap],
             Self::Editing => &[Format, Equations],
             Self::Keys => &[Keys],
@@ -148,21 +153,12 @@ impl Group {
 }
 
 impl Service {
-    pub fn name(self) -> &'static str {
+    pub fn name(self, locale: &str) -> &'static str {
         match self {
             Self::ChatGpt => "ChatGPT",
-            Self::Api => "OpenAI compatible",
+            Self::Api => text_in(locale, "settings.compatible"),
             Self::Zotero => "Zotero",
             Self::GitHub => "GitHub",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            Self::ChatGpt => "Use eligible requests included in your ChatGPT plan.",
-            Self::Api => "Use a separate API key and billing account.",
-            Self::Zotero => "Import and sync collections from your Zotero library.",
-            Self::GitHub => "Import repositories and publish projects using your GitHub account.",
         }
     }
 
@@ -180,105 +176,117 @@ impl Field {
         project || !matches!(self, Self::GitSync | Self::Git)
     }
 
-    pub(super) fn labels(self) -> (&'static str, &'static str) {
+    pub(super) fn labels(self, locale: &str) -> (&'static str, &'static str) {
         use Field::*;
-        match self {
-            Theme => (
-                "Interface theme",
-                "Choose Light, Dark, or System appearance.",
-            ),
-            Font => (
-                "Editor font size",
-                "Set the editor text size between 10 and 24.",
-            ),
-            NoWrap => (
-                "No word wrap",
-                "Keep long source lines on one line and scroll horizontally.",
-            ),
-            Format => (
-                "Auto-formatting",
-                "Indent each LaTeX command automatically as you type.",
-            ),
-            Equations => (
-                "Equation previews",
-                "Preview an equation when you hover over it.",
-            ),
-            Keys => ("Editor keymap", "Apply to the source editor only."),
-            Spelling => (
-                "Check spelling",
-                "Use the system dictionary for LaTeX prose. Right-click an underlined word for suggestions.",
-            ),
-            Compile => (
-                "Compile as you type",
-                "Recompile the document automatically after edits.",
-            ),
-            DarkPdf => ("PDF Dark Mode", "Invert the colors of the PDF preview."),
-            Zoom => (
-                "PDF Zoom Shortcuts",
-                "Zoom the PDF with keyboard shortcuts when the viewer is focused.",
-            ),
-            Hide => (
-                "Hide matching files",
-                "Hide files and folders that match the patterns below.",
-            ),
-            Patterns => ("Patterns", "One glob pattern per line."),
-            Record => (
-                "Enable Local History",
-                "Keep saved versions of text files on this device. Find them in Files → Timeline.",
-            ),
-            Size => (
-                "Max file size (KB)",
-                "Skip text files larger than this limit.",
-            ),
-            Entries => (
-                "Max entries",
-                "Keep the newest versions of each file, including named entries.",
-            ),
-            MergeWindow => (
-                "Merge window (seconds)",
-                "Group nearby saves from the same source. Use 0 to keep each save.",
-            ),
-            Exclude => (
-                "Exclude",
-                "One glob per line, such as drafts/** or *.private.tex.",
-            ),
-            Account(service) => (service.name(), service.description()),
-            GitSync => (
-                "Git Sync",
-                "Compare, pull and push changes with a remote repository.",
-            ),
-            Git => (
-                "Advanced Git",
-                "Manage changes, commits, branches and remotes in Tools → Version.",
-            ),
-        }
+        let (name, note) = match self {
+            Theme => ("settings.theme", "settings.theme_note"),
+            Language => ("settings.ui_language", "settings.language_note"),
+            Font => ("settings.font", "settings.font_note"),
+            NoWrap => ("settings.nowrap", "settings.nowrap_note"),
+            Format => ("settings.format", "settings.format_note"),
+            Equations => ("settings.equations", "settings.equations_note"),
+            Keys => ("settings.keymap", "settings.keys_note"),
+            Spelling => ("settings.spelling", "settings.spelling_note"),
+            Compile => ("settings.compile", "settings.compile_note"),
+            DarkPdf => ("settings.dark_pdf", "settings.dark_pdf_note"),
+            Zoom => ("settings.zoom", "settings.zoom_note"),
+            Hide => ("settings.hide", "settings.hide_note"),
+            Patterns => ("settings.patterns", "settings.patterns_note"),
+            Record => ("history.enable", "history.note"),
+            Size => ("history.max_size", "history.size_note"),
+            Entries => ("history.max_entries", "history.entries_note"),
+            MergeWindow => ("history.window", "history.window_note"),
+            Exclude => ("history.exclude", "history.exclude_note"),
+            Account(service) => {
+                let note = match service {
+                    Service::ChatGpt => "settings.plan_note",
+                    Service::Api => "settings.api_note",
+                    Service::Zotero => "hub.zotero_note",
+                    Service::GitHub => "github.note",
+                };
+                return (service.name(locale), text_in(locale, note));
+            }
+            GitSync => ("settings.git_sync", "hub.note"),
+            Git => ("settings.advanced_git", "hub.advanced_note"),
+        };
+        (text_in(locale, name), text_in(locale, note))
     }
 
     // Search only static UI text, never account data, secrets or live field values.
-    pub(super) fn matches(self, group: Group, query: &str) -> bool {
+    pub(super) fn matches(self, group: Group, query: &str, locale: &str) -> bool {
         if query.is_empty() {
             return true;
         }
-        let extra = match self {
-            Self::Account(Service::ChatGpt) => {
-                "Sign in Sign out Continue with ChatGPT Saved accounts Add account Enable plan Refresh Model Usage"
-            }
-            Self::Account(Service::Api) => {
-                "Connection Protocol Base URL API key Forget key Model Fetch Use API Responses Chat Completions"
-            }
-            Self::Account(Service::Zotero) => {
-                "Collections API key OAuth Validate Import Sync Disconnect"
-            }
-            Self::Account(Service::GitHub) => "Sign in OAuth client ID Disconnect Copy code",
-            Self::Theme => "Light Dark System",
-            Self::Keys => "Default Vim Emacs",
-            Self::Patterns => "Reset",
-            _ => "",
+        let extra: &[&str] = match self {
+            Self::Account(Service::ChatGpt) => &[
+                "settings.sign_in",
+                "settings.sign_out",
+                "settings.account_select",
+                "settings.enable_plan",
+                "settings.refresh",
+                "settings.plan",
+                "chat.model",
+                "chat.usage",
+                "settings.account_add",
+            ],
+            Self::Account(Service::Api) => &[
+                "settings.connection",
+                "settings.protocol",
+                "settings.base",
+                "settings.forget",
+                "settings.key_note",
+                "input.model",
+                "input.api_key",
+                "chat.model",
+                "settings.fetch",
+                "settings.use_api",
+            ],
+            Self::Account(Service::Zotero) => &[
+                "settings.collections",
+                "settings.import",
+                "git.sync",
+                "input.zotero_key",
+                "settings.oauth",
+                "settings.validate",
+                "github.disconnect",
+            ],
+            Self::Account(Service::GitHub) => &[
+                "import.github",
+                "input.github_client",
+                "github.disconnect",
+                "github.client",
+                "github.copy",
+            ],
+            Self::Theme => &["settings.light", "settings.dark", "settings.system"],
+            Self::Keys => &["chat.default"],
+            Self::Patterns => &["settings.reset"],
+            _ => &[],
         };
-        let (name, note) = self.labels();
-        let terms = [group.page().name(), group.name(), name, note, extra]
-            .join(" ")
-            .to_lowercase();
+        let mut terms = match self {
+            Self::Keys => "Vim Emacs",
+            Self::Account(Service::Api) => "Responses Chat Completions",
+            _ => "",
+        }
+        .to_owned();
+        for lang in [locale, "en"] {
+            let (name, note) = self.labels(lang);
+            for term in [
+                text_in(lang, group.page().key()),
+                text_in(lang, group.key()),
+                name,
+                note,
+            ]
+            .into_iter()
+            .chain(extra.iter().map(|key| text_in(lang, key)))
+            {
+                terms.push(' ');
+                terms.push_str(term);
+            }
+            if locale == "en" {
+                break;
+            }
+        }
+        let terms = search_key(&terms);
         query.split_whitespace().all(|word| terms.contains(word))
     }
 }
@@ -319,14 +327,16 @@ mod tests {
     }
 
     #[test]
-    fn search_matches_across_groups_settings_and_service_actions() {
-        assert!(Field::Record.matches(Group::History, "files history"));
-        assert!(Field::Keys.matches(Group::Keys, "vim"));
-        assert!(Field::Account(Service::Api).matches(Group::Providers, "base url"));
-        assert!(Field::Account(Service::Zotero).matches(Group::References, "zotero oauth"));
-        assert!(Field::Account(Service::Api).matches(Group::Providers, "forget key"));
-        assert!(Field::Account(Service::ChatGpt).matches(Group::Providers, "sign out"));
-        assert!(Field::Account(Service::Zotero).matches(Group::References, "collections"));
-        assert!(!Field::Theme.matches(Group::Appearance, "api key"));
+    fn search_uses_translated_and_english_groups_and_fields() {
+        assert!(Field::Language.matches(Group::Language, "ngon ngu", "vi"));
+        assert!(Field::Language.matches(Group::Language, "language", "vi"));
+        assert!(Field::Record.matches(Group::History, "files history", "vi"));
+        assert!(Field::Keys.matches(Group::Keys, "vim", "ja"));
+        assert!(Field::Account(Service::Api).matches(Group::Providers, "base url", "vi"));
+        assert!(Field::Account(Service::Zotero).matches(Group::References, "zotero oauth", "vi"));
+        assert!(Field::Account(Service::Api).matches(Group::Providers, "forget key", "en"));
+        assert!(Field::Account(Service::ChatGpt).matches(Group::Providers, "sign out", "en"));
+        assert!(Field::Account(Service::Zotero).matches(Group::References, "collections", "vi"));
+        assert!(!Field::Theme.matches(Group::Appearance, "api key", "en"));
     }
 }

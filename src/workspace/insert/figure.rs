@@ -22,10 +22,7 @@ impl Figure {
     }
 
     fn latex(&self, info: &ContextInfo, cx: &App) -> Result<String> {
-        let asset = self
-            .asset
-            .as_ref()
-            .context("Select an image to preview the LaTeX.")?;
+        let asset = self.asset.as_ref().context(tr!("figure.select"))?;
         info.source(
             &asset.rel,
             &value(&self.width, cx),
@@ -43,11 +40,12 @@ impl Figure {
         let current = workspace.figure_info();
         ensure!(
             self.info.main == current.main && self.latex(&current, cx)? == source,
-            "The figure preview changed. Review it and try again."
+            "{}",
+            tr!("figure.review")
         );
         self.asset
             .as_ref()
-            .context("Choose an image first.")?
+            .context(tr!("figure.choose"))?
             .commit(&workspace.root)
     }
 
@@ -82,13 +80,9 @@ impl Figure {
         }
         if !found {
             choices = choices.child(
-                label(
-                    "No images in this project yet. Choose a file or drop one into the preview.",
-                    13.,
-                    19.,
-                )
-                .p(px(10.))
-                .text_color(p.muted),
+                label(tr!("figure.empty"), 13., 19.)
+                    .p(px(10.))
+                    .text_color(p.muted),
             );
         }
         let preview = center()
@@ -105,7 +99,7 @@ impl Figure {
                 if let [path] = paths.0.as_slice() {
                     s.choose_figure(path.clone(), cx);
                 } else {
-                    s.error("Drop one image at a time.", cx);
+                    s.error(tr!("figure.drop"), cx);
                 }
             }));
         let preview = if let Some(asset) = &self.asset {
@@ -118,9 +112,9 @@ impl Figure {
             preview.child(
                 label(
                     if self.pending {
-                        "Loading preview…"
+                        tr!("figure.loading")
                     } else {
-                        "Drop a PNG, JPEG or PDF here"
+                        tr!("figure.hint")
                     },
                     13.,
                     19.,
@@ -129,11 +123,12 @@ impl Figure {
             )
         };
         let note = if self.info.graphicx {
-            format!("graphicx loaded in {}", self.info.main)
+            tr!("figure.loaded", file = self.info.main)
         } else {
-            format!(
-                "Add \\usepackage{{graphicx}} to the preamble of {}",
-                self.info.main
+            tr!(
+                "figure.package",
+                package = r"\usepackage{graphicx}",
+                file = self.info.main
             )
         };
         col()
@@ -146,7 +141,7 @@ impl Figure {
                         col().w(px(240.)).gap(px(8.)).child(choices).child(
                             button("browse-figure")
                                 .bg(p.hover)
-                                .child("Choose image…")
+                                .child(tr!("figure.browse"))
                                 .on_click(cx.listener(|_, _, w, cx| {
                                     paths(false, false, w, cx, |s, files, _, cx| {
                                         s.choose_figure(files[0].clone(), cx)
@@ -165,9 +160,9 @@ impl Figure {
                         format!(
                             "{} {}",
                             if asset.external {
-                                "Copy on insert →"
+                                tr!("figure.copy")
                             } else {
-                                "Reuse"
+                                tr!("figure.reuse")
                             },
                             asset.rel
                         ),
@@ -180,9 +175,9 @@ impl Figure {
             .child(
                 row()
                     .gap(px(8.))
-                    .child(label("Width (%)", 13., 18.))
+                    .child(label(tr!("figure.width_label"), 13., 18.))
                     .child(div().w(px(94.)).child(field(&self.width, p)))
-                    .child(label("Placement", 13., 18.).ml(px(12.)))
+                    .child(label(tr!("input.placement"), 13., 18.).ml(px(12.)))
                     .child(spacer().child(field(&self.place, p))),
             )
             .child(
@@ -219,10 +214,10 @@ impl Workspace {
     pub(in crate::workspace) fn new_figure(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let figure = Figure {
             info: self.figure_info(),
-            width: edit_field("Width", "80", w, cx),
-            place: edit_field("Placement", "htbp", w, cx),
-            caption: edit_field("Caption", "", w, cx),
-            label: edit_field("Label (optional)", "", w, cx),
+            width: edit_field("input.width", "80", w, cx),
+            place: edit_field("input.placement", "htbp", w, cx),
+            caption: edit_field("input.caption", "", w, cx),
+            label: edit_field("input.label", "", w, cx),
             asset: None,
             request: 0,
             error: None,

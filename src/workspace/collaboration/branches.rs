@@ -15,7 +15,7 @@ impl Manager {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         Self {
             data: None,
-            name: input("New branch name", w, cx),
+            name: input("input.branch", w, cx),
             confirm: None,
         }
     }
@@ -36,19 +36,13 @@ pub(super) enum Action {
 impl Action {
     fn question(&self) -> Option<String> {
         match self {
-            Self::Delete(b) => Some(format!(
-                "Delete local branch {}? The remote is unchanged.",
-                b.name
-            )),
-            Self::Remove(t) => Some(format!(
-                "Delete the local tag {}? The remote is unchanged.",
-                t.name
-            )),
-            Self::Publish(r, t) => Some(format!(
-                "Publish tag {} at {} and its history to {}?",
-                t.name,
-                &t.commit.to_string()[..8],
-                r.destination(true)
+            Self::Delete(b) => Some(tr!("branch.delete", name = b.name)),
+            Self::Remove(t) => Some(tr!("branch.remove", name = t.name)),
+            Self::Publish(r, t) => Some(tr!(
+                "branch.publish",
+                tag = t.name,
+                commit = &t.commit.to_string()[..8],
+                remote = r.destination(true)
             )),
             _ => None,
         }
@@ -67,7 +61,7 @@ impl Workspace {
         let switched = if let Action::Switch(branch) = &action {
             (|| {
                 self.ready_for_checkout()?;
-                let head = &data.as_ref().context("Refresh branches.")?.head;
+                let head = &data.as_ref().context(tr!("branch.refresh"))?.head;
                 let removed = git::switch(&self.root, head, branch)?;
                 self.after_checkout(&removed, w, cx);
                 Ok::<_, anyhow::Error>(())
@@ -76,9 +70,9 @@ impl Workspace {
             Ok(())
         };
         self.collaboration.working(match action {
-            Action::Fetch(_) => "Fetching branches…",
-            Action::Publish(..) => "Publishing tag…",
-            _ => "Reading branches and tags…",
+            Action::Fetch(_) => tr!("branch.fetching"),
+            Action::Publish(..) => tr!("branch.publishing"),
+            _ => tr!("branch.reading"),
         });
         let root = self.root.clone();
         cx.notify();
@@ -87,40 +81,42 @@ impl Workspace {
             let (action, result, updated) = cx
                 .background_spawn(async move {
                     let result = (|| -> Result<&'static str> {
-                        let head = || data.as_ref().map(|v| &v.head).context("Refresh branches.");
+                        let head = || {
+                            data.as_ref()
+                                .map(|v| &v.head)
+                                .context(tr!("branch.refresh"))
+                        };
                         match &action {
                             Action::Refresh => Ok(""),
                             Action::Switch(_) => {
                                 switched?;
-                                Ok("Switched branch.")
+                                Ok(tr!("branch.switched"))
                             }
                             Action::Create(name) => {
                                 git::create(&root, head()?, name.trim(), None)?;
-                                Ok("Created local branch. Select Switch to work on it.")
+                                Ok(tr!("branch.created"))
                             }
                             Action::Track(source) => {
-                                let (_, name) = source
-                                    .name
-                                    .split_once('/')
-                                    .context("Invalid remote branch.")?;
+                                let (_, name) =
+                                    source.name.split_once('/').context(tr!("branch.invalid"))?;
                                 git::create(&root, head()?, name, Some(source))?;
-                                Ok("Created a local tracking branch.")
+                                Ok(tr!("branch.tracking"))
                             }
                             Action::Delete(branch) => {
                                 git::delete(&root, head()?, branch)?;
-                                Ok("Deleted local branch.")
+                                Ok(tr!("branch.deleted"))
                             }
                             Action::Fetch(remote) => {
                                 git::fetch(&root, remote, account.as_ref())?;
-                                Ok("Updated remote branches.")
+                                Ok(tr!("branch.fetched"))
                             }
                             Action::Publish(remote, tag) => {
                                 git::push_tag(&root, remote, tag, account.as_ref())?;
-                                Ok("Published tag.")
+                                Ok(tr!("branch.published"))
                             }
                             Action::Remove(tag) => {
                                 git::delete_tag(&root, tag)?;
-                                Ok("Deleted local tag.")
+                                Ok(tr!("branch.removed"))
                             }
                         }
                     })();
@@ -178,39 +174,40 @@ impl Workspace {
         if let Some(action) = &state.confirm
             && let Some(question) = action.question()
         {
-            panel =
-                panel.child(
-                    col()
-                        .m(px(12.))
-                        .p(px(10.))
-                        .gap(px(6.))
-                        .rounded(px(10.))
-                        .bg(p.code)
-                        .child(label(question, 13., 18.).whitespace_normal())
-                        .child(
-                            row()
-                                .gap(px(6.))
-                                .child(button("cancel-branch").child("Cancel").on_click(
-                                    cx.listener(|s, _, _, cx| {
+            panel = panel.child(
+                col()
+                    .m(px(12.))
+                    .p(px(10.))
+                    .gap(px(6.))
+                    .rounded(px(10.))
+                    .bg(p.code)
+                    .child(label(question, 13., 18.).whitespace_normal())
+                    .child(
+                        row()
+                            .gap(px(6.))
+                            .child(
+                                button("cancel-branch")
+                                    .child(tr!("common.cancel"))
+                                    .on_click(cx.listener(|s, _, _, cx| {
                                         s.collaboration.branches.confirm = None;
                                         cx.notify();
-                                    }),
-                                ))
-                                .child(
-                                    button("accept-branch")
-                                        .child("Confirm")
-                                        .bg(p.active)
-                                        .px(px(8.))
-                                        .on_click(cx.listener(|s, _, w, cx| {
-                                            if let Some(action) =
-                                                s.collaboration.branches.confirm.take()
-                                            {
-                                                s.branch_work(action, w, cx)
-                                            }
-                                        })),
-                                ),
-                        ),
-                );
+                                    })),
+                            )
+                            .child(
+                                button("accept-branch")
+                                    .child(tr!("common.confirm"))
+                                    .bg(p.active)
+                                    .px(px(8.))
+                                    .on_click(cx.listener(|s, _, w, cx| {
+                                        if let Some(action) =
+                                            s.collaboration.branches.confirm.take()
+                                        {
+                                            s.branch_work(action, w, cx)
+                                        }
+                                    })),
+                            ),
+                    ),
+            );
         }
         let mut body = col()
             .id("branch-list")
@@ -219,7 +216,7 @@ impl Workspace {
             .flex_1()
             .gap(px(8.))
             .p(px(14.))
-            .child(title("Local branches"))
+            .child(title(tr!("branch.local")))
             .child(
                 row()
                     .gap(px(6.))
@@ -227,7 +224,7 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().child(field(&state.name, p)))
                     .child(
                         button("new-branch")
-                            .child("Create")
+                            .child(tr!("common.create"))
                             .bg(p.active)
                             .h(px(32.))
                             .px(px(10.))
@@ -239,30 +236,27 @@ impl Workspace {
                     ),
             );
         if data.head.id.is_none() {
-            body = body.child(
-                label("Create an initial commit in Changes.", 12., 17.).text_color(p.secondary),
-            );
+            body = body.child(label(tr!("branch.initial"), 12., 17.).text_color(p.secondary));
         }
         for remote in [false, true] {
             if remote {
                 let mut bar = row()
                     .gap(px(6.))
                     .pt(px(6.))
-                    .child(title("Remote branches"))
+                    .child(title(tr!("branch.remote")))
                     .child(spacer());
                 if let Some(remote) = &data.remote {
                     bar = bar.child(control(
                         "fetch-branches",
                         0,
-                        "Fetch",
+                        tr!("git.fetch"),
                         Action::Fetch(remote.clone()),
                     ));
                 }
                 body = body.child(bar);
                 if data.remote.is_none() {
-                    body = body.child(
-                        label("Connect a remote in Sync.", 12., 17.).text_color(p.secondary),
-                    );
+                    body =
+                        body.child(label(tr!("branch.connect"), 12., 17.).text_color(p.secondary));
                 }
             }
             for (i, b) in data
@@ -295,19 +289,21 @@ impl Workspace {
                             }),
                     );
                 if current {
-                    line = line.child(label("Current", 12., 17.).text_color(p.secondary));
+                    line =
+                        line.child(label(tr!("branch.current"), 12., 17.).text_color(p.secondary));
                 } else if remote {
                     if data
                         .branches
                         .iter()
                         .any(|local| local.upstream.as_ref() == Some(&b.name))
                     {
-                        line = line.child(label("Tracked", 12., 17.).text_color(p.secondary));
+                        line = line
+                            .child(label(tr!("branch.tracked"), 12., 17.).text_color(p.secondary));
                     } else {
                         line = line.child(control(
                             "track-branch",
                             i,
-                            "Track",
+                            tr!("branch.track"),
                             Action::Track(b.clone()),
                         ));
                     }
@@ -316,20 +312,23 @@ impl Workspace {
                         .child(control(
                             "switch-branch",
                             i,
-                            "Switch",
+                            tr!("branch.switch"),
                             Action::Switch(b.clone()),
                         ))
                         .child(control(
                             "delete-branch",
                             i,
-                            "Delete…",
+                            tr!("common.delete"),
                             Action::Delete(b.clone()),
                         ));
                 }
                 body = body.child(line);
             }
         }
-        let mut header = row().pt(px(6.)).child(title("Tags")).child(spacer());
+        let mut header = row()
+            .pt(px(6.))
+            .child(title(tr!("branch.tags")))
+            .child(spacer());
         if let Some(id) = data.head.id {
             header = header.child(
                 button("tag-head")
@@ -337,7 +336,7 @@ impl Workspace {
                     .h(px(28.))
                     .text_size(px(12.))
                     .bg(p.hover)
-                    .child("Tag HEAD…")
+                    .child(tr!("branch.tag"))
                     .disabled(busy)
                     .on_click(cx.listener(move |s, _, w, cx| {
                         s.modal(Dialog::GitTag(id.to_string()), w, cx)
@@ -365,14 +364,14 @@ impl Workspace {
                 line = line.child(control(
                     "push-tag",
                     i,
-                    "Push…",
+                    tr!("git.push"),
                     Action::Publish(remote.clone(), t.clone()),
                 ));
             }
             line = line.child(control(
                 "delete-tag",
                 i,
-                "Delete…",
+                tr!("common.delete"),
                 Action::Remove(t.clone()),
             ));
             body = body.child(line);

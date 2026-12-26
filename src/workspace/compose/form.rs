@@ -44,7 +44,7 @@ impl Workspace {
             .questions
             .iter()
             .map(|q| {
-                let custom = input("Type here", w, cx);
+                let custom = input("input.answer", w, cx);
                 cx.subscribe(&custom, |_, _, _: &InputEvent, cx| cx.notify())
                     .detach();
                 Draft {
@@ -158,7 +158,7 @@ impl Workspace {
                 .child(
                     icon_btn("previous-question", "chevron-left", p)
                         .size(px(24.))
-                        .tooltip("Previous question")
+                        .tooltip(tr!("chat.previous"))
                         .disabled(page == 0)
                         .on_click(cx.listener(|s, _, w, cx| {
                             if let Some(form) = &mut s.chat.form {
@@ -167,7 +167,14 @@ impl Workspace {
                             }
                         })),
                 )
-                .child(label(format!("{} of {count}", page + 1), 12., 18.).text_color(p.secondary));
+                .child(
+                    label(
+                        tr!("editor.match", index = page + 1, total = count),
+                        12.,
+                        18.,
+                    )
+                    .text_color(p.secondary),
+                );
         }
         let mut body = col()
             .id(("question-options", page))
@@ -194,7 +201,7 @@ impl Workspace {
                 .child(label(name.to_owned(), 14., 20.).font_weight(FontWeight::MEDIUM))
                 .when(recommended, |r| {
                     r.child(
-                        label("Recommended", 11., 16.)
+                        label(tr!("picker.recommended"), 11., 16.)
                             .text_color(p.secondary)
                             .bg(p.hover)
                             .rounded(px(6.))
@@ -248,7 +255,7 @@ impl Workspace {
                 button("skip-question")
                     .h(px(30.))
                     .text_color(p.secondary)
-                    .child("Skip")
+                    .child(tr!("chat.skip"))
                     .on_click(cx.listener(|s, _, w, cx| s.advance_question(true, w, cx))),
             )
             .child(
@@ -257,7 +264,11 @@ impl Workspace {
                     .h(px(30.))
                     .px(px(14.))
                     .disabled(form.answer(page, cx).is_none())
-                    .child(if page + 1 == count { "Submit" } else { "Next" })
+                    .child(if page + 1 == count {
+                        tr!("chat.submit")
+                    } else {
+                        tr!("common.next")
+                    })
                     .on_click(cx.listener(|s, _, w, cx| s.advance_question(false, w, cx))),
             );
         #[cfg(feature = "visual-tests")]

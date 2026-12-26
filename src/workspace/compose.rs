@@ -19,9 +19,34 @@ use gpui_component::{
 };
 use std::{cell::Cell, collections::HashMap, rc::Rc, time::Instant};
 
+fn display_skill(name: &str) -> &str {
+    crate::conversation::research::ACTIONS
+        .iter()
+        .find(|action| action.title() == name)
+        .map_or(name, |action| action.display_name())
+}
+
+fn attachment_label(label: &str) -> String {
+    match label.strip_prefix("Skill · ") {
+        Some(name) => tr!("chat.skill", name = display_skill(name)),
+        None => label.to_owned(),
+    }
+}
+
+// The agent returns a stable diagnostic. A translated button label must
+// never decide whether to show the action for a plan limit.
+pub(super) fn chat_error(provider: &Provider, error: &str) -> (String, bool) {
+    let limit = *provider == Provider::ChatGPT && error.contains(crate::agent::PLAN_LIMIT);
+    if limit {
+        let notice = tr!("chat.usage_limit", action = tr!("chat.usage"));
+        (error.replace(crate::agent::PLAN_LIMIT, &notice), true)
+    } else {
+        (error.to_owned(), false)
+    }
+}
+
 const MAX_CHAT_WIDTH: f32 = 960.;
 const CHAT_THREAD_MAX_WIDTH: f32 = 800.;
-const CHAT_PLACEHOLDER: &str = "Work with Prism";
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ChatMode {
@@ -175,8 +200,7 @@ impl Chat {
         cx: &mut Context<Workspace>,
     ) -> Self {
         let input = cx.new(|cx| {
-            TextareaState::new(w, cx)
-                .placeholder(CHAT_PLACEHOLDER)
+            localized_textarea("input.chat", w, cx)
                 .soft_wrap(true)
                 .auto_grow(1, 7)
         });
@@ -379,7 +403,7 @@ impl Workspace {
     }
     pub(super) fn new_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.chat.busy() {
-            self.msg("Stop the current reply first.", false, cx);
+            self.msg(tr!("chat.stop_first"), false, cx);
             return;
         }
         self.chat.clear(w, cx);
@@ -390,7 +414,7 @@ impl Workspace {
             return;
         };
         if self.chat.busy() {
-            self.msg("Stop the current reply first.", false, cx);
+            self.msg(tr!("chat.stop_first"), false, cx);
             return;
         }
         match Conversation::load(&session.id, &self.root, &self.store) {
@@ -423,8 +447,12 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        ensure!(!self.chat.busy(), "Stop the current reply first.");
-        let session = self.chat.sessions.get(i).context("No such session")?;
+        ensure!(!self.chat.busy(), "{}", tr!("chat.stop_first"));
+        let session = self
+            .chat
+            .sessions
+            .get(i)
+            .context(tr!("chat.missing_session"))?;
         Conversation::delete(&session.id, &self.root, &self.store)?;
         if self.chat.current.id == session.id {
             self.chat.clear(w, cx);
@@ -437,7 +465,7 @@ impl Workspace {
             return center()
                 .flex_1()
                 .text_color(p.muted)
-                .child("No conversations yet");
+                .child(tr!("chat.empty"));
         }
         let mut list = col()
             .id("chats-list")
@@ -497,16 +525,12 @@ impl Workspace {
 
     fn can_prepare(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.chat.busy() {
-            self.msg("Finish the current reply first.", false, cx);
+            self.msg(tr!("chat.finish_first"), false, cx);
             return false;
         }
         if self.chat.pins.iter().any(|p| p.instruction.is_some()) {
             self.expand_chat(w, cx);
-            self.msg(
-                "Remove the previous request attachment or send it first.",
-                false,
-                cx,
-            );
+            self.msg(tr!("chat.remove_first"), false, cx);
             return false;
         }
         true
@@ -556,12 +580,7 @@ impl Workspace {
             .sum::<usize>();
         if used + pin.image_bytes() > crate::reader::MAX_IMAGES {
             if pin.inline.is_empty() {
-                self.error(
-                    anyhow::anyhow!(
-                        "Images exceed 24 MB. Remove an attachment or send separately."
-                    ),
-                    cx,
-                );
+                self.error(anyhow::anyhow!("{}", tr!("chat.images")), cx);
                 return;
             }
             // A PDF can always be opened by its project path or file reference.
@@ -639,7 +658,7 @@ impl Workspace {
     pub(super) fn prompt(&mut self, suggest: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.expand_chat(w, cx);
         if self.chat.pins.iter().any(|pin| pin.instruction.is_some()) {
-            self.msg("Send or remove the prepared request first.", false, cx);
+            self.msg(tr!("chat.prepared"), false, cx);
             return;
         }
         if !suggest.is_empty() {
@@ -802,7 +821,7 @@ impl Workspace {
                             handled = true;
                         }
                         ClipboardEntry::Image(img) => {
-                            self.pin_image("Pasted image".into(), img.bytes.clone(), cx);
+                            self.pin_image(tr!("chat.pasted").into(), img.bytes.clone(), cx);
                             handled = true;
                         }
                         _ => {}
@@ -849,28 +868,30 @@ impl Workspace {
     }
 }
 
-const EFFORT: [(&str, &str); 5] = [
-    ("low", "Low"),
-    ("medium", "Medium"),
-    ("high", "High"),
-    ("xhigh", "Extra High"),
-    ("default", "Default"),
-];
+fn efforts() -> [(&'static str, &'static str); 5] {
+    [
+        ("low", tr!("chat.low")),
+        ("medium", tr!("chat.medium")),
+        ("high", tr!("chat.high")),
+        ("xhigh", tr!("chat.extra")),
+        ("default", tr!("chat.default")),
+    ]
+}
 fn permission_label(mode: conversation::PermissionMode) -> &'static str {
     match mode {
-        conversation::PermissionMode::ReadOnly => "Read only",
-        conversation::PermissionMode::AskForApproval => "Ask for approval",
-        conversation::PermissionMode::FullAccess => "Full access",
+        conversation::PermissionMode::ReadOnly => tr!("chat.readonly"),
+        conversation::PermissionMode::AskForApproval => tr!("chat.ask"),
+        conversation::PermissionMode::FullAccess => tr!("chat.full"),
     }
 }
 fn permission_description(mode: conversation::PermissionMode) -> &'static str {
     match mode {
-        conversation::PermissionMode::ReadOnly => "Read project files and build. No file changes.",
+        conversation::PermissionMode::ReadOnly => tr!("chat.readonly_note"),
         conversation::PermissionMode::AskForApproval => {
-            "Approve file edits and commands one at a time."
+            tr!("chat.ask_note")
         }
         conversation::PermissionMode::FullAccess => {
-            "Run commands with access to files and the internet."
+            tr!("chat.full_note")
         }
     }
 }
@@ -889,11 +910,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.chat.busy() {
-            self.msg(
-                "Stop the current reply before changing permissions.",
-                false,
-                cx,
-            );
+            self.msg(tr!("chat.permission_busy"), false, cx);
             return;
         }
         if mode == conversation::PermissionMode::FullAccess
@@ -934,11 +951,13 @@ impl Workspace {
         if let Popup::Chat(i) = kind {
             let i = *i;
             menu = menu
-                .child(menu_item("rename-chat", "pencil", "Rename", p).on_click(
-                    cx.listener(move |s, _, w, cx| s.modal(Dialog::RenameChat(i), w, cx)),
-                ))
                 .child(
-                    menu_item("delete-chat", "trash", "Delete", p)
+                    menu_item("rename-chat", "pencil", tr!("common.rename"), p).on_click(
+                        cx.listener(move |s, _, w, cx| s.modal(Dialog::RenameChat(i), w, cx)),
+                    ),
+                )
+                .child(
+                    menu_item("delete-chat", "trash", tr!("common.remove"), p)
                         .text_color(rgb(0xdc2626))
                         .on_click(
                             cx.listener(move |s, _, w, cx| s.modal(Dialog::DeleteChat(i), w, cx)),
@@ -951,7 +970,7 @@ impl Workspace {
             Popup::Model => {
                 let models = self.chat.models(&self.settings);
                 menu = menu.child(
-                    label("Model", 12., 20.)
+                    label(tr!("chat.model"), 12., 20.)
                         .font_weight(FontWeight::MEDIUM)
                         .px(px(10.))
                         .pt(px(4.)),
@@ -962,7 +981,7 @@ impl Workspace {
                     .overflow_y_scroll();
                 if models.is_empty() {
                     list = list.child(
-                        label("No models available", 12., 18.)
+                        label(tr!("chat.no_models"), 12., 18.)
                             .text_color(p.muted)
                             .px(px(10.))
                             .py(px(8.)),
@@ -981,9 +1000,9 @@ impl Workspace {
                                     .size(px(22.))
                                     .when(starred, |s| s.text_color(rgb(0xeab308)))
                                     .tooltip(if starred {
-                                        "Remove favorite"
+                                        tr!("chat.remove_favorite")
                                     } else {
-                                        "Add favorite"
+                                        tr!("chat.favorite")
                                     })
                                     .on_click(cx.listener(move |s, _, _, cx| {
                                         cx.stop_propagation();
@@ -1014,9 +1033,9 @@ impl Workspace {
                     .child(
                         label(
                             if self.settings.provider == Provider::ChatGPT {
-                                "ChatGPT models"
+                                tr!("chat.plans")
                             } else {
-                                "API models"
+                                tr!("chat.models")
                             },
                             11.,
                             18.,
@@ -1028,22 +1047,21 @@ impl Workspace {
                     .child(list)
                     .child(div().my(px(4.)).h(px(1.)).bg(p.border))
                     .child(
-                        menu_item("chat-settings", "settings", "Manage connections", p).on_click(
-                            cx.listener(|s, _, w, cx| {
+                        menu_item("chat-settings", "settings", tr!("chat.connections"), p)
+                            .on_click(cx.listener(|s, _, w, cx| {
                                 s.open_provider_settings(w, cx);
-                            }),
-                        ),
+                            })),
                     );
                 (menu, 4 + models.len().min(7), 260.)
             }
             Popup::Effort => {
                 menu = menu.child(
-                    label("Reasoning effort", 12., 20.)
+                    label(tr!("chat.effort"), 12., 20.)
                         .font_weight(FontWeight::MEDIUM)
                         .px(px(10.))
                         .pt(px(4.)),
                 );
-                for (id, name) in EFFORT {
+                for (id, name) in efforts() {
                     let active = self.settings.effort == id;
                     menu = menu.child(
                         menu_item(id, "", name, p)
@@ -1062,21 +1080,25 @@ impl Workspace {
             }
             Popup::Permission => {
                 menu = menu.child(
-                    label("Permissions", 12., 20.)
+                    label(tr!("chat.permissions"), 12., 20.)
                         .font_weight(FontWeight::MEDIUM)
                         .px(px(10.))
                         .pt(px(4.)),
                 );
                 for (index, (mode, title, symbol)) in [
-                    (conversation::PermissionMode::ReadOnly, "Read only", "eye"),
+                    (
+                        conversation::PermissionMode::ReadOnly,
+                        tr!("chat.readonly"),
+                        "eye",
+                    ),
                     (
                         conversation::PermissionMode::AskForApproval,
-                        "Ask for approval",
+                        tr!("chat.ask"),
                         "shield-check",
                     ),
                     (
                         conversation::PermissionMode::FullAccess,
-                        "Full access",
+                        tr!("chat.full"),
                         "globe",
                     ),
                 ]
@@ -1157,13 +1179,13 @@ impl Workspace {
                             .text_color(p.muted),
                         )
                         .child(
-                            label(pin.label.clone(), 12., 16.)
+                            label(attachment_label(&pin.label), 12., 16.)
                                 .truncate()
                                 .id(("pin-label", i))
                                 .when(pin.image.is_some(), |label| {
                                     label
                                         .cursor_pointer()
-                                        .tooltip(tip("Preview this image"))
+                                        .tooltip(tip(tr!("chat.preview")))
                                         .on_click(cx.listener(move |s, _, _, cx| {
                                             s.chat.preview_image(i);
                                             cx.notify();
@@ -1178,7 +1200,7 @@ impl Workspace {
                 );
             }
             if self.chat.pending_pins > 0 {
-                chips = chips.child(label("Reading attachments…", 12., 26.).text_color(p.muted));
+                chips = chips.child(label(tr!("chat.attachments"), 12., 26.).text_color(p.muted));
             }
             card = card.child(
                 col()
@@ -1189,17 +1211,17 @@ impl Workspace {
                     .children(self.sources_bar(p, cx)),
             );
         }
-        let effort = EFFORT
+        let effort = efforts()
             .iter()
             .find(|(id, _)| *id == self.settings.effort)
             .map(|(_, label)| *label)
-            .unwrap_or("High");
+            .unwrap_or(tr!("chat.high"));
         let used = self.chat.current.tokens;
         let limit = self.chat.current.limit;
         let usage = if limit > 0 {
-            format!("{used} / {limit} tokens")
+            tr!("chat.tokens", used = used, limit = limit)
         } else {
-            format!("{used} tokens used")
+            crate::i18n::count("noun.tokens", used as usize)
         };
         let percent = if limit > 0 {
             format!("{}%", (used as f64 * 100. / limit as f64).round() as u64)
@@ -1221,7 +1243,7 @@ impl Workspace {
             model
         };
         let model_name = if visible_model.is_empty() {
-            "Choose model"
+            tr!("chat.choose")
         } else {
             visible_model
         };
@@ -1254,7 +1276,7 @@ impl Workspace {
                     .gap(px(6.))
                     .text_color(p.secondary)
                     .when(model_menu_open, |s| s.bg(p.active))
-                    .tooltip("Select model")
+                    .tooltip(tr!("chat.select"))
                     .child(
                         label(model_name, 12., 16.)
                             .truncate()
@@ -1271,7 +1293,7 @@ impl Workspace {
                     .gap(px(4.))
                     .text_color(p.secondary)
                     .when(effort_menu_open, |s| s.bg(p.active))
-                    .tooltip(format!("Reasoning effort · {effort}"))
+                    .tooltip(tr!("chat.effort_label", effort = effort))
                     .child(label(effort, 12., 16.))
                     .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
                         s.menu(Popup::Effort, e.position(), cx)
@@ -1285,9 +1307,9 @@ impl Workspace {
                     .text_color(p.secondary)
                     .when(permission_menu_open, |s| s.bg(p.active))
                     .tooltip(if mode == self.chat.permission_mode {
-                        "Change permissions"
+                        tr!("chat.change_permissions")
                     } else {
-                        "This request has fewer permissions than the chat default"
+                        tr!("chat.limited")
                     })
                     .child(icon(permission_icon(mode), 14.))
                     .when(self.editor_width >= 560., |d| {
@@ -1307,14 +1329,14 @@ impl Workspace {
                     .when(self.editor_width < 350., |s| s.child(icon("gauge", 14.)))
                     .when(self.editor_width >= 350., |s| {
                         s.child(if self.editor_width > 500. {
-                            "Using ChatGPT plan"
+                            tr!("chat.plan")
                         } else {
                             "ChatGPT"
                         })
                     })
-                    .tooltip("Manage usage")
+                    .tooltip(tr!("chat.usage"))
                     .when(self.editor_width > 574., |d| {
-                        d.child(label("Manage usage", 11., 15.).text_color(rgb(BLUE)))
+                        d.child(label(tr!("chat.usage"), 11., 15.).text_color(rgb(BLUE)))
                     })
                     .on_click(|_, _, cx| cx.open_url(crate::auth::USAGE)),
             );
@@ -1323,7 +1345,7 @@ impl Workspace {
             .child(
                 icon_btn("research-workflows", "sparkles", p)
                     .size(px(27.))
-                    .tooltip("Research skills")
+                    .tooltip(tr!("chat.research"))
                     .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
                         s.menu(Popup::Research, e.position(), cx)
                     })),
@@ -1365,7 +1387,11 @@ impl Workspace {
                     } else {
                         p.btn_text
                     })
-                    .tooltip(if busy { "Stop" } else { "Send" })
+                    .tooltip(if busy {
+                        tr!("chat.stop")
+                    } else {
+                        tr!("chat.send")
+                    })
                     .when(empty && !busy, |s| s.cursor_default())
                     .when(busy, |s| {
                         s.child(
@@ -1401,9 +1427,9 @@ impl Workspace {
         card = card
             .when(resume, |card| {
                 let (glyph, caption) = if self.chat.form.is_some() {
-                    ("message-circle", "Answer questions")
+                    ("message-circle", tr!("chat.answer"))
                 } else {
-                    ("shield-check", "Review request")
+                    ("shield-check", tr!("chat.review_request"))
                 };
                 card.child(
                     row().w_full().p(px(6.)).child(
@@ -1546,9 +1572,9 @@ impl Workspace {
             for (i, choice) in options.iter().enumerate() {
                 if !has_commands && last_kind != Some(choice.kind) {
                     let heading = match choice.kind {
-                        CompletionKind::File => "Files",
-                        CompletionKind::Skill => "Skills",
-                        CompletionKind::Command => "Commands",
+                        CompletionKind::File => tr!("command.files"),
+                        CompletionKind::Skill => tr!("chat.skills"),
+                        CompletionKind::Command => tr!("chat.commands"),
                     };
                     list = list.child(
                         label(heading, 11., 16.)
@@ -1564,24 +1590,33 @@ impl Workspace {
                     CompletionKind::Skill => "sparkles",
                 };
                 list = list.child(
-                    menu_item(("complete", i), symbol, choice.label.clone(), p)
-                        .when(i == self.chat.suggest_index, |d| d.bg(p.active))
-                        .when(!choice.desc.is_empty(), |d| {
-                            d.child(
-                                label(choice.desc.clone(), 12., 17.)
-                                    .text_color(p.muted)
-                                    .truncate()
-                                    .max_w(relative(0.6)),
-                            )
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |s, _, w, cx| {
-                                s.select_completion(i, w, cx);
-                                w.prevent_default();
-                                cx.stop_propagation()
-                            }),
-                        ),
+                    menu_item(
+                        ("complete", i),
+                        symbol,
+                        if choice.kind == CompletionKind::Skill {
+                            display_skill(&choice.label).to_owned()
+                        } else {
+                            choice.label.clone()
+                        },
+                        p,
+                    )
+                    .when(i == self.chat.suggest_index, |d| d.bg(p.active))
+                    .when(!choice.desc.is_empty(), |d| {
+                        d.child(
+                            label(choice.desc.clone(), 12., 17.)
+                                .text_color(p.muted)
+                                .truncate()
+                                .max_w(relative(0.6)),
+                        )
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |s, _, w, cx| {
+                            s.select_completion(i, w, cx);
+                            w.prevent_default();
+                            cx.stop_propagation()
+                        }),
+                    ),
                 );
             }
             input_card = input_card.child(list);
@@ -1660,14 +1695,14 @@ impl Workspace {
                 .cursor_pointer()
                 .text_color(p.muted)
                 .accessibility_label(if full {
-                    "Reduce chat"
+                    tr!("chat.reduce")
                 } else {
-                    "Collapse chat drawer"
+                    tr!("chat.collapse")
                 })
                 .tooltip(if full {
-                    "Reduce chat"
+                    tr!("chat.reduce")
                 } else {
-                    "Collapse chat drawer"
+                    tr!("chat.collapse")
                 })
                 .on_click(cx.listener(|s, _, w, cx| {
                     s.collapse_chat(w, cx);
@@ -1675,14 +1710,14 @@ impl Workspace {
                 })),
             )
             .when(full, |d| {
-                d.child(label("Chat", 12., 16.).text_color(p.muted))
+                d.child(label(tr!("chat.title"), 12., 16.).text_color(p.muted))
                     .child(div().size(px(28.)))
             })
             .when(!full, |d| {
                 d.child(
                     icon_btn("maximize-chat", "maximize-2", p)
                         .size(px(28.))
-                        .tooltip("Open full chat mode")
+                        .tooltip(tr!("chat.expand"))
                         .on_click(cx.listener(|s, _, w, cx| s.expand_chat(w, cx))),
                 )
             })
@@ -1691,6 +1726,7 @@ impl Workspace {
         let chat = &self.chat;
         let mut panel = col().flex_1().w_full();
         if !chat.error.is_empty() {
+            let (description, show_usage) = chat_error(&self.settings.provider, &chat.error);
             panel = panel.child(
                 row()
                     .gap(px(4.))
@@ -1700,23 +1736,19 @@ impl Workspace {
                     .py(px(6.))
                     .bg(rgba(0xef444418))
                     .text_color(rgb(if p.dark { 0xfca5a5 } else { 0xb91c1c }))
-                    .child(label(chat.error.clone(), 12., 17.).flex_1().line_clamp(6))
-                    .when(
-                        self.settings.provider == Provider::ChatGPT
-                            && chat.error.contains("Manage usage"),
-                        |d| {
-                            d.child(
-                                button("plan-limit")
-                                    .h(px(28.))
-                                    .px(px(10.))
-                                    .text_size(px(12.))
-                                    .bg(p.btn)
-                                    .text_color(p.btn_text)
-                                    .child("Manage usage")
-                                    .on_click(|_, _, cx| cx.open_url(crate::auth::USAGE)),
-                            )
-                        },
-                    )
+                    .child(label(description, 12., 17.).flex_1().line_clamp(6))
+                    .when(show_usage, |d| {
+                        d.child(
+                            button("plan-limit")
+                                .h(px(28.))
+                                .px(px(10.))
+                                .text_size(px(12.))
+                                .bg(p.btn)
+                                .text_color(p.btn_text)
+                                .child(tr!("chat.usage"))
+                                .on_click(|_, _, cx| cx.open_url(crate::auth::USAGE)),
+                        )
+                    })
                     .child(icon_btn("clear-chat-error", "x", p).size(px(20.)).on_click(
                         cx.listener(|s, _, _, cx| {
                             s.chat.error.clear();
@@ -1767,7 +1799,9 @@ impl Workspace {
                                     },
                                     12.,
                                 ))
-                                .child(label(context.label.clone(), 12., 18.).truncate()),
+                                .child(
+                                    label(attachment_label(&context.label), 12., 18.).truncate(),
+                                ),
                         );
                     }
                     body = body.bubble(
@@ -1815,7 +1849,7 @@ impl Workspace {
                         MessageFooter::new().content_inset(false).child(
                             icon_btn(("copy-reply", i), "copy", p)
                                 .size(px(24.))
-                                .tooltip("Copy")
+                                .tooltip(tr!("menu.copy"))
                                 .on_click(move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(reply.clone()))
                                 }),
@@ -1829,8 +1863,18 @@ impl Workspace {
                 }
                 Role::Status => {
                     message = message.content(
-                        MessageContent::new()
-                            .child(label(m.text.clone(), 13., 18.).text_color(p.muted)),
+                        MessageContent::new().child(
+                            label(
+                                if m.text == "Stopped" {
+                                    tr!("chat.stopped").to_owned()
+                                } else {
+                                    m.text.clone()
+                                },
+                                13.,
+                                18.,
+                            )
+                            .text_color(p.muted),
+                        ),
                     );
                 }
             }

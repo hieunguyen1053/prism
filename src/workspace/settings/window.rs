@@ -152,7 +152,7 @@ fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
     }
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {
-            title: Some("Prism Settings".into()),
+            title: Some(tr!("settings.title").into()),
             appears_transparent: false,
             traffic_light_position: None,
         }),
@@ -185,7 +185,7 @@ fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
         if let Err(error) = task.await {
             cx.update(|cx| {
                 let pending = cx.default_global::<Registry>().pending.take();
-                let message = format!("Could not open Settings. {error:#}");
+                let message = tr!("settings.window_error", error = format!("{error:#}"));
                 if let Some(target) = pending.and_then(|r| r.project) {
                     let _ = target.view.update(cx, |s, cx| s.error(message, cx));
                 } else {
@@ -246,7 +246,7 @@ impl SettingsWindow {
             cx.default_global::<Registry>().nav = std::mem::take(&mut view.nav);
         })
         .detach();
-        let search = input("Search settings…", w, cx);
+        let search = input("settings.search", w, cx);
         cx.subscribe(&search, |s, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 s.results_scroll.set_offset(Point::default());
@@ -257,7 +257,7 @@ impl SettingsWindow {
         .detach();
         if standalone && let Err(e) = auth::upgrade_account(&store, &mut settings) {
             prefs.begin_status(Service::ChatGpt);
-            prefs.fail(format!("Could not restore ChatGPT. {e:#}"));
+            prefs.fail(tr!("settings.plan_error", error = format!("{e:#}")));
         }
         prefs.confirm_login = settings.provider == Provider::ChatGPT
             && settings.chatgpt_account.is_some()
@@ -267,6 +267,12 @@ impl SettingsWindow {
         Palette::for_theme(&settings.theme, w).apply(w, cx);
         cx.observe_global_in::<SettingsUpdate>(w, Self::sync_settings)
             .detach();
+        cx.observe_global_in::<Language>(w, |s, w, cx| {
+            w.set_window_title(tr!("settings.title"));
+            s.prefs.theme_select.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach();
         cx.observe_window_appearance(w, |s, w, cx| {
             s.p(w).apply(w, cx);
             cx.notify();
@@ -288,7 +294,10 @@ impl SettingsWindow {
                     s.finish_welcome(cx);
                 } else if key == "escape" {
                     let select = s.prefs.theme_select.read(cx).focus_handle(cx);
-                    if select.is_focused(w) && !s.prefs.theme_focus.is_focused(w) {
+                    let language = s.prefs.language_select.read(cx).focus_handle(cx);
+                    if (select.is_focused(w) && !s.prefs.theme_focus.is_focused(w))
+                        || (language.is_focused(w) && !s.prefs.language_focus.is_focused(w))
+                    {
                         return;
                     }
                     if s.menu.take().is_some() || s.clear_search(w, cx) {
@@ -330,7 +339,7 @@ impl SettingsWindow {
                 self.prefs.cancel.store(true, Ordering::Relaxed);
                 self.prefs.cancel = Default::default();
                 self.prefs.busy = false;
-                self.prefs.status = "Project changed. Zotero operation cancelled.".into();
+                self.prefs.status = tr!("settings.cancelled_sync").into();
             }
             self.project = request.project.clone();
         }

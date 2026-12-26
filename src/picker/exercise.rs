@@ -75,7 +75,7 @@ impl Picker {
         // The last category wraps onto a second line at the minimum size.
         d.click(440., 152. + top).await?;
         ensure!(
-            d.read(|s, _| s.category == Some("Vietnamese"))?,
+            d.read(|s, _| s.category == Some("template.vietnamese"))?,
             "Category filter"
         );
         d.click(292., 260. + top).await?;
@@ -91,7 +91,7 @@ impl Picker {
         ensure!(
             d.read(|s, _| s.setup.is_none()
                 && s.step == Step::Gallery
-                && s.category == Some("Vietnamese"))?,
+                && s.category == Some("template.vietnamese"))?,
             "Return to the filtered gallery after resizing"
         );
         d.click(317., 125. + top).await?;
@@ -237,14 +237,15 @@ impl Picker {
                 "No build commands in Settings"
             );
         }
-        prefs.click(925., 124. + top).await?;
+        prefs.setting("Interface theme").await?;
         prefs.key("escape").await?;
         ensure!(
             d.read(|_, cx| settings::current(cx).is_some())?,
             "Escape should close the theme menu before closing the window"
         );
-        prefs.click(925., 124. + top).await?;
-        prefs.click(875., 188. + top).await?;
+        prefs.setting("Interface theme").await?;
+        prefs.key("down").await?;
+        prefs.key("enter").await?;
         d.until("Apply Dark theme to the project chooser", |s, _| {
             s.settings.theme == "Dark"
         })
@@ -253,8 +254,9 @@ impl Picker {
         Self::check_brand(d, true)?;
         d.shot("picker-dark")?;
         prefs.shot("settings-dark")?;
-        prefs.click(925., 124. + top).await?;
-        prefs.click(875., 156. + top).await?;
+        prefs.setting("Interface theme").await?;
+        prefs.key("up").await?;
+        prefs.key("enter").await?;
         d.until("Apply Light theme to the project chooser", |s, _| {
             s.settings.theme == "Light"
         })

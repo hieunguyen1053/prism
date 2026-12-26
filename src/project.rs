@@ -11,7 +11,7 @@ use tempfile::NamedTempFile;
 use walkdir::WalkDir;
 
 mod templates;
-pub use templates::{CATEGORIES, TEMPLATES, Template, search_key};
+pub use templates::{CATEGORIES, TEMPLATES, Template};
 
 /// A new, compilable document is independent of the gallery and its order.
 pub const BLANK_DOCUMENT: &str = r"\documentclass[12pt]{article}
@@ -52,7 +52,8 @@ pub fn create(
     let name = name.trim();
     ensure!(
         !name.is_empty() && !name.contains(['/', ':', '\\', '\0']) && !name.starts_with('.'),
-        "Choose a valid project name"
+        "{}",
+        tr!("project.name_error")
     );
     fs::create_dir_all(parent)?;
     let parent = parent.canonicalize()?;
@@ -60,11 +61,13 @@ pub fn create(
     let existing = root.try_exists()?;
     ensure!(
         !root.is_symlink() && (!existing || root.is_dir()),
-        "Invalid project location"
+        "{}",
+        tr!("project.location_error")
     );
     ensure!(
         !existing || fs::read_dir(&root)?.next().is_none(),
-        "A project already exists here. Choose another name or open the existing folder."
+        "{}",
+        tr!("project.exists")
     );
     // Prepare the complete project first. A missing attachment must not leave
     // a partial manuscript at the chosen name or prevent the user from retrying.
@@ -99,7 +102,7 @@ pub fn create(
         let _ = staged.keep();
     }
     let prompt = (!purpose.trim().is_empty()).then(|| {
-        let kind = template.map(|t| t.name).unwrap_or("Blank Document");
+        let kind = template.map(Template::name).unwrap_or("Blank Document");
         format!(
             "## New {kind} Project\n\n**File:** main.tex\n\n### What I want to create\n\n{}\n\n\
              ### Reference files\n{}\n\nReplace the sample text with the requested content. \

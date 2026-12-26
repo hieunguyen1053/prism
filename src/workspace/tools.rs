@@ -5,7 +5,6 @@ mod problems;
 mod words;
 
 use super::*;
-use chrono::{DateTime, Local};
 use similar::ChangeTag;
 #[derive(Default)]
 pub(super) struct Tools {
@@ -119,16 +118,12 @@ impl Workspace {
             .and_then(Comparison::git_page)
             .filter(|page| page.diff.id == id)
             .and_then(|page| page.diff.restore.as_ref())
-            .context("Preview this restore again.")?;
+            .context(tr!("history.preview_restore"))?;
         let removed = plan.apply(&self.root)?;
         self.tools.compare = None;
         self.after_checkout(&removed, w, cx);
         self.reload_history(cx);
-        self.msg(
-            "Restored files as local changes. Review them in Version → Changes.",
-            false,
-            cx,
-        );
+        self.msg(tr!("tools.restored"), false, cx);
         Ok(())
     }
     fn load_comparison(
@@ -159,7 +154,7 @@ impl Workspace {
                     Ok(Some(loaded)) => *page = Some(loaded),
                     Ok(None) => {
                         s.tools.compare = None;
-                        s.msg("No file changes", false, cx);
+                        s.msg(tr!("tools.empty"), false, cx);
                     }
                     Err(error) => {
                         s.tools.compare = None;
@@ -181,10 +176,10 @@ impl Workspace {
             return center()
                 .size_full()
                 .gap(px(12.))
-                .child(label("Loading Git diff…", 13., 18.).text_color(p.secondary))
+                .child(label(tr!("tools.loading"), 13., 18.).text_color(p.secondary))
                 .child(
                     button("cancel-git-diff")
-                        .child("Cancel")
+                        .child(tr!("common.cancel"))
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.tools.compare = None;
                             cx.notify();
@@ -224,7 +219,11 @@ impl Workspace {
                 control(
                     "restore-version",
                     "rotate-ccw",
-                    if restoring { "Apply…" } else { "Restore…" },
+                    if restoring {
+                        tr!("tools.apply")
+                    } else {
+                        tr!("history.restore_button")
+                    },
                 )
                 .on_click(cx.listener(move |s, _, w, cx| {
                     if restoring {
@@ -234,7 +233,7 @@ impl Workspace {
                     }
                 })),
             )
-            .child(control("tag-version", "tag", "Tag").on_click(
+            .child(control("tag-version", "tag", tr!("tools.tag")).on_click(
                 cx.listener(move |s, _, w, cx| s.modal(Dialog::GitTag(tag_id.clone()), w, cx)),
             ))
             .child(
@@ -357,25 +356,16 @@ impl Workspace {
                     .child(
                         button("go-to-git")
                             .child(if self.root.join(".git").exists() {
-                                "No commits yet · Open Changes"
+                                tr!("tools.no_commits")
                             } else {
-                                "Open Version to initialize Git"
+                                tr!("tools.setup")
                             })
                             .on_click(cx.listener(|s, _, w, cx| s.open_git_changes(w, cx))),
                     ),
             );
         }
         for (i, v) in self.tools.versions.iter().enumerate() {
-            let delta = chrono::Utc::now().timestamp() - v.when;
-            let date = match delta {
-                ..60 => "Just now".into(),
-                60..3600 => format!("{}m ago", delta / 60),
-                3600..86400 => format!("{}h ago", delta / 3600),
-                86400..604800 => format!("{}d ago", delta / 86400),
-                _ => DateTime::from_timestamp(v.when, 0)
-                    .map(|d| d.with_timezone(&Local).format("%b %-d").to_string())
-                    .unwrap_or_default(),
-            };
+            let date = crate::i18n::ago(v.when);
             let (id, context) = (v.id.clone(), v.id.clone());
             let revision = v.clone();
             let selected = matches!(&self.tools.compare, Some(Comparison::Git {id: active, ..}) if *active == id);
@@ -458,7 +448,7 @@ impl Workspace {
                 s.child(spacer()).child(
                     button("load-more")
                         .text_size(px(12.))
-                        .child("Load more")
+                        .child(tr!("tools.more"))
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.tools.limit += 50;
                             s.reload_history(cx)
@@ -499,7 +489,7 @@ impl Workspace {
                 .pt(px(24.))
                 .overflow_y_scroll()
                 .gap(px(16.))
-                .child(label("Summary", 20., 28.).flex_shrink_0())
+                .child(label(tr!("tools.summary"), 20., 28.).flex_shrink_0())
                 .child(self.summary_cards(width, p))
                 .child(self.access_panel(width, p, cx)),
         )
@@ -523,24 +513,33 @@ impl Workspace {
             .when(narrow, |s| s.px(px(6.)).gap(px(2.)))
             .border_b_1()
             .border_color(p.border);
-        for (i, (which, name)) in [
-            (Panel::Info, "Project Info"),
-            (Panel::CitationHealth, "Citation Health"),
-            (Panel::Version, "Version"),
-            (Panel::Log, "Problems"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        let panels = [
+            (Panel::Info, tr!("command.metrics")),
+            (Panel::CitationHealth, tr!("command.citation_health")),
+            (Panel::Version, tr!("tools.version")),
+            (Panel::Log, tr!("tools.problems")),
+        ];
+        let compact = narrow
+            || panels
+                .iter()
+                .map(|(_, label)| label_width(*label, UI_FONT_SIZE, w))
+                .sum::<f32>()
+                + 48.
+                > width;
+        for (i, (which, name)) in panels.into_iter().enumerate() {
             let selected = which == self.panel;
             let caption = match which {
-                Panel::Info if narrow => "Info",
-                Panel::CitationHealth if narrow => "Citations",
+                Panel::Info if compact => tr!("problems.info"),
+                Panel::CitationHealth if compact => tr!("tools.citations"),
                 _ => name,
             };
             bar = bar.child(
                 center()
                     .id(("panel", i))
+                    .role(Role::Tab)
+                    .aria_label(name)
+                    .aria_selected(selected)
+                    .min_w_0()
                     .flex_auto()
                     .h(px(50.))
                     .border_b_2()
@@ -551,9 +550,10 @@ impl Workspace {
                     .child(
                         title(caption)
                             .text_center()
-                            .when(narrow, |s| s.text_size(px(12.))),
+                            .truncate()
+                            .when(compact, |s| s.text_size(px(12.))),
                     )
-                    .when(caption != name, |v| v.tooltip(tip(name)))
+                    .when(compact || caption != name, |v| v.tooltip(tip(name)))
                     .on_click(cx.listener(move |v, _, w, cx| {
                         if which == Panel::Version {
                             v.open_collaboration(false, w, cx)

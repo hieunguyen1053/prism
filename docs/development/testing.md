@@ -33,6 +33,12 @@ Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `
 
 Use the modes supported by the current checkout’s `scripts/test-gui.sh`. Check both themes when changing a visual component. For a compilation change, include a failing document and verify that the last successful PDF survives.
 
+## Check interface translations
+
+Keep each UI label in the 19 JSON files under `locales/`. Use a stable key and keep menu actions, project identifiers, LaTeX commands and saved preference values independent of their translated labels.
+
+Run `scripts/prism test --locked i18n::tests` to check catalog coverage, parameters, plural rules and command names. Use `scripts/test-gui.sh target/debug/prism language` to test the editor, PDF preview and saved language in the native app.
+
 ## Disk maintenance
 
 Use `scripts/disk-maintenance.sh status` to check usage and `scripts/disk-maintenance.sh dry-run` to preview cleanup. Run `scripts/disk-maintenance.sh auto` after each stage. Defer cleanup during builds. Verify that a recorded process has exited before removing a stale lock. Preserve `dist/` and never clean other projects or global caches.

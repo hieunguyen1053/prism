@@ -9,6 +9,18 @@ mod staging;
 mod sync;
 use super::*;
 
+pub(super) fn file_status(kind: &str) -> &str {
+    match kind {
+        "Added" => tr!("version.added"),
+        "Deleted" => tr!("history.removed"),
+        "Modified" => tr!("changes.modified"),
+        "Untracked" => tr!("git.untracked"),
+        "Edited" => tr!("activity.edited"),
+        "Removed" => tr!("version.removed_file"),
+        _ => kind,
+    }
+}
+
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Page {
     #[default]
@@ -148,12 +160,12 @@ impl Workspace {
 
     fn git_navigation(&self, width: f32, p: Palette, cx: &mut Context<Self>) -> Div {
         let pages = [
-            (Page::Changes, "Changes"),
-            (Page::History, "History"),
-            (Page::Branches, "Branches"),
-            (Page::Comments, "Comments"),
-            (Page::Track, "Track changes"),
-            (Page::Sync, "Sync"),
+            (Page::Changes, tr!("git.changes")),
+            (Page::History, tr!("git.history")),
+            (Page::Branches, tr!("git.branches")),
+            (Page::Comments, tr!("comments.title")),
+            (Page::Track, tr!("git.track")),
+            (Page::Sync, tr!("git.sync")),
         ];
         let columns = if width >= 650. {
             6
@@ -191,7 +203,7 @@ impl Workspace {
             .child(
                 icon_btn("git-refresh", "refresh-cw", p)
                     .size(px(28.))
-                    .tooltip("Refresh Git")
+                    .tooltip(tr!("git.refresh_label"))
                     .on_click(cx.listener(|s, _, w, cx| s.switch_git(s.collaboration.page, w, cx))),
             )
     }

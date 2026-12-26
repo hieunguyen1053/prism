@@ -1,3 +1,12 @@
+rust_i18n::i18n!("locales", fallback = "en");
+
+// A plain label borrows embedded text. Interpolation creates one owned
+// message so translators can place variables in the right order.
+macro_rules! tr {
+    ($key:expr) => { crate::i18n::text($key) };
+    ($key:literal, $($args:tt)+) => { rust_i18n::t!($key, $($args)+).into_owned() };
+}
+
 mod agent;
 mod auth;
 mod bibliography;
@@ -7,6 +16,7 @@ mod conversation;
 mod exercise;
 mod github;
 mod history;
+mod i18n;
 mod latex;
 mod local_history;
 mod mcp;
@@ -34,6 +44,18 @@ use storage::{Settings, Store};
 use ui::*;
 
 use menus::{CloseWindow, ShowSettings};
+
+const GEIST: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/geist-300.ttf"),
+    include_bytes!("../assets/fonts/geist-400.ttf"),
+    include_bytes!("../assets/fonts/geist-500.ttf"),
+    include_bytes!("../assets/fonts/geist-600.ttf"),
+    include_bytes!("../assets/fonts/geist-700.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-Italic.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-BoldItalic.ttf"),
+];
 
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
@@ -66,15 +88,16 @@ fn main() {
     });
     app.run(move |cx| {
         cx.text_system()
-            .add_fonts(vec![
-                Cow::Borrowed(include_bytes!("../assets/fonts/geist-300.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/geist-400.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/geist-500.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/geist-600.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/geist-700.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/inter.ttf").as_slice()),
-            ])
+            .add_fonts(
+                GEIST
+                    .iter()
+                    .copied()
+                    .chain([include_bytes!("../assets/fonts/inter.ttf").as_slice()])
+                    .map(Cow::Borrowed)
+                    .collect(),
+            )
             .expect("Unable to load embedded fonts");
+        store.get::<Settings>("preferences").language.init(cx);
         gpui_component::init(cx);
         menus::init(store.clone(), cx);
         let mut paths = std::env::args_os()
@@ -237,7 +260,31 @@ fn open(store: Store, start: Start, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::finder_path;
+    use super::{GEIST, finder_path};
+    pub(crate) fn vietnamese_alphabet() -> String {
+        // 29 letters + 5 tones for each of the 12 vowels, in both cases.
+        let lower = "aàáạảãăằắặẳẵâầấậẩẫbcdđeèéẹẻẽêềếệểễghiìíịỉĩklmnoòóọỏõôồốộổỗơờớợởỡpqrstuùúụủũưừứựửữvxyỳýỵỷỹ";
+        format!("{lower}{}", lower.to_uppercase())
+    }
+    #[test]
+    fn editor_and_ui_fonts_cover_vietnamese() {
+        use unicode_normalization::UnicodeNormalization;
+        let letters = vietnamese_alphabet();
+        assert_eq!(
+            letters
+                .chars()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            178
+        );
+        for (index, bytes) in GEIST.iter().enumerate() {
+            let face = ttf_parser::Face::parse(bytes, 0).unwrap();
+            for ch in letters.chars().chain(letters.nfd()) {
+                assert!(face.glyph_index(ch).is_some(), "font {index} lacks {ch:?}");
+            }
+        }
+    }
+
     #[test]
     fn finder_urls_are_local_latex_files_or_folders() -> anyhow::Result<()> {
         let temp = tempfile::tempdir()?;

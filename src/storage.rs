@@ -90,6 +90,7 @@ pub enum Keymap {
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    pub language: crate::i18n::Language,
     pub theme: String,
     pub keymap: Keymap,
     pub font_size: u8,
@@ -131,6 +132,7 @@ impl Default for Settings {
             api_session_only: false,
             chatgpt_session_only: false,
             plan_disabled: false,
+            language: Default::default(),
             theme: "Light".into(),
             keymap: Keymap::Default,
             font_size: 14,

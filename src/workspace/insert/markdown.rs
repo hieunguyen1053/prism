@@ -26,8 +26,7 @@ impl Conversion {
             .converted
             .as_ref()
             .map_err(|e| anyhow::anyhow!("{e}"))?;
-        self.target()
-            .context("Open a TeX file and place the caret where the selection should go.")?;
+        self.target().context(tr!("markdown.open"))?;
         Ok(source.clone())
     }
 
@@ -39,11 +38,11 @@ impl Conversion {
             .overflow_y_scroll();
         for (index, target) in self.targets.iter().enumerate() {
             let mode = if target.editor.is_none() {
-                "end of document"
+                tr!("markdown.end")
             } else if target.range.is_empty() {
-                "insert at caret"
+                tr!("markdown.caret")
             } else {
-                "replace selected text"
+                tr!("markdown.replace")
             };
             list = list.child(
                 menu_item(
@@ -53,7 +52,12 @@ impl Conversion {
                     } else {
                         "file-text"
                     },
-                    format!("{} · line {} · {mode}", target.rel, target.line),
+                    tr!(
+                        "markdown.location",
+                        file = target.rel,
+                        line = target.line,
+                        mode = mode
+                    ),
                     p,
                 )
                 .when(index == self.index, |s| s.bg(p.active))
@@ -69,9 +73,9 @@ impl Conversion {
         col()
             .gap(px(8.))
             .flex_shrink_0()
-            .child(label("Destination", 13., 18.).text_color(p.muted))
+            .child(label(tr!("markdown.destination"), 13., 18.).text_color(p.muted))
             .child(list)
-            .child(label("LaTeX preview · The note stays unchanged", 13., 18.).text_color(p.muted))
+            .child(label(tr!("markdown.note"), 13., 18.).text_color(p.muted))
     }
 }
 
@@ -121,15 +125,19 @@ impl Workspace {
                 .border_1()
                 .border_color(p.border)
                 .when(open, |b| b.bg(p.active))
-                .child(if open { "Hide preview" } else { "Preview" })
+                .child(if open {
+                    tr!("markdown.hide")
+                } else {
+                    tr!("common.preview")
+                })
                 .on_click(cx.listener(|s, _, _, cx| s.toggle_note_preview(cx))),
         )
         .child(
             button("note-to-tex")
                 .h(px(30.))
                 .text_size(px(12.))
-                .child("To LaTeX…")
-                .tooltip("Preview the selected Markdown in a TeX document")
+                .child(tr!("markdown.latex"))
+                .tooltip(tr!("markdown.show"))
                 .on_click(cx.listener(|s, _, w, cx| s.convert_note(w, cx))),
         )
     }
@@ -145,7 +153,7 @@ impl Workspace {
                     .border_t_1()
                     .border_color(p.border)
                     .child(
-                        label("Markdown preview", 12., 18.)
+                        label(tr!("markdown.title"), 12., 18.)
                             .px(px(18.))
                             .py(px(8.))
                             .text_color(p.muted),
@@ -244,11 +252,12 @@ impl Workspace {
                     tab.rel == target.rel
                         && tab.editor.as_ref().is_some_and(|ed| ed.entity_id() == id)
                 })
-                .context("Destination closed. Reopen the preview.")?
+                .context(tr!("markdown.closed"))?
         } else {
             ensure!(
                 !self.tabs.iter().any(|t| t.rel == target.rel),
-                "Destination changed. Reopen the preview."
+                "{}",
+                tr!("markdown.changed")
             );
             let tab = self.read_tab(target.rel.clone(), false, w, cx)?;
             ensure!(
@@ -257,7 +266,8 @@ impl Workspace {
                         .editor
                         .as_ref()
                         .is_some_and(|ed| ed.read(cx).text() == &target.source),
-                "Destination changed. Open the file and review its current text."
+                "{}",
+                tr!("markdown.updated")
             );
             self.tabs.push(tab);
             self.tabs.len() - 1
@@ -266,7 +276,8 @@ impl Workspace {
         ensure!(
             input.text() == &target.source
                 && (target.editor.is_none() || input.selected_range() == target.range),
-            "The target text or insertion point changed. Reopen the preview."
+            "{}",
+            tr!("markdown.moved")
         );
         self.switch_tab(idx, w, cx);
         Ok(target.range.clone())

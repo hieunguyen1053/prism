@@ -86,3 +86,11 @@ vietnamese-cv — Lý lịch khoa học
 Duc A. Hoang
 https://www.overleaf.com/latex/templates/ly-lich-khoa-hoc/tgxzgkzdsbpk
 Restored sample publications from the published PDF as editable lists instead of requiring Biber.
+
+Test fixture (source distribution only)
+---------------------------------------
+tests/fixtures/paper-vietnamese — Vietnamese adaptation of Example latex paper
+Eduardo Balbinot
+https://www.overleaf.com/latex/templates/example-latex-paper/ykwtcmwwdwcq
+Added Vietnamese Babel settings, a sample study of rainfall, a table and
+an equation. Replaced the external bibliography with an illustrative entry.

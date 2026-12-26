@@ -13,8 +13,8 @@ pub(super) struct Import {
 
 impl Import {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let input_field = input("Enter a DOI or a doi.org link", w, cx);
-        let key = input("BibTeX key", w, cx);
+        let input_field = input("input.doi", w, cx);
+        let key = input("input.bib_key", w, cx);
         cx.subscribe(&input_field, |s, _, event: &InputEvent, cx| {
             if s.dialog != Some(Dialog::Doi) {
                 return;
@@ -145,10 +145,11 @@ impl Workspace {
             .doi
             .proposal
             .as_ref()
-            .context("Look up the DOI first.")?;
+            .context(tr!("doi.lookup_first"))?;
         ensure!(
             doi::normalize(&value(&picker.doi.input, cx))? == proposal.id,
-            "Look up the changed DOI."
+            "{}",
+            tr!("doi.changed")
         );
         proposal.record(value(&picker.doi.key, cx).trim())
     }
@@ -168,7 +169,7 @@ impl Workspace {
             }
             Ok(()) => {
                 self.dismiss(w, cx);
-                self.msg(format!("Added reference to {path}"), false, cx);
+                self.msg(tr!("doi.added", path = path), false, cx);
             }
         }
         cx.notify()
@@ -186,17 +187,10 @@ impl Workspace {
             .w(px(608.))
             .p(px(18.))
             .gap(px(10.))
-            .child(row().child(title("Import from DOI")).child(spacer()).child(
+            .child(row().child(title(tr!("doi.title"))).child(spacer()).child(
                 icon_btn("close-doi", "x", p).on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
             ))
-            .child(
-                label(
-                    "When you look up a DOI, only the identifier is shared with the registry.",
-                    13.,
-                    18.,
-                )
-                .text_color(p.secondary),
-            )
+            .child(label(tr!("doi.note"), 13., 18.).text_color(p.secondary))
             .child(
                 row()
                     .gap(px(8.))
@@ -207,9 +201,9 @@ impl Workspace {
                             .px(px(12.))
                             .bg(p.active)
                             .child(if form.loading.is_some() {
-                                "Looking up…"
+                                tr!("doi.looking")
                             } else {
-                                "Look up"
+                                tr!("doi.lookup")
                             })
                             .on_click(cx.listener(|s, _, w, cx| s.fetch_doi(w, cx))),
                     ),
@@ -223,7 +217,7 @@ impl Workspace {
             card = card.child(
                 row()
                     .gap(px(10.))
-                    .child(label("BibTeX key", 13., 18.).text_color(p.secondary))
+                    .child(label(tr!("input.bib_key"), 13., 18.).text_color(p.secondary))
                     .child(spacer().child(field(&form.key, p))),
             );
             match self.doi_record(cx) {
@@ -250,7 +244,7 @@ impl Workspace {
                             let name = if picker.files.contains_key(&path) {
                                 path.clone()
                             } else {
-                                format!("{path} (new file)")
+                                tr!("doi.new", path = path)
                             };
                             files = files.child(
                                 row()
@@ -265,16 +259,14 @@ impl Workspace {
                                     .child(icon("file-text", 14.))
                                     .child(label(name, 14., 18.).truncate())
                                     .child(spacer())
-                                    .child(
-                                        label("Add to bibliography", 13., 18.).text_color(p.focus),
-                                    )
+                                    .child(label(tr!("doi.add"), 13., 18.).text_color(p.focus))
                                     .on_click(
                                         cx.listener(move |s, _, w, cx| s.apply_doi(&path, w, cx)),
                                     ),
                             );
                         }
                         card = card
-                            .child(label("Choose a destination", 13., 18.).text_color(p.secondary))
+                            .child(label(tr!("doi.destination"), 13., 18.).text_color(p.secondary))
                             .child(files);
                     }
                 }

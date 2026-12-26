@@ -139,7 +139,7 @@ impl Workspace {
                         let message = match other {
                             Err(e) => e.to_string(),
                             Ok(Definition::Matches(name, _)) => {
-                                format!("No project definition found for {name}.")
+                                tr!("editor.no_definition", name = name)
                             }
                             _ => unreachable!(),
                         };

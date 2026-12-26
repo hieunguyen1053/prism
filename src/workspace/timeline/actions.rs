@@ -19,8 +19,8 @@ impl Workspace {
     ) -> gpui_component::button::Button {
         button("open-local-history")
             .icon(icon("rotate-ccw-clock", 14.))
-            .label("Open Local History")
-            .tooltip("Show saved versions in Files → Timeline")
+            .label(tr!("history.open"))
+            .tooltip(tr!("history.timeline_help"))
             .text_size(px(13.))
             .text_color(p.secondary)
             .h(px(32.))
@@ -62,22 +62,23 @@ impl Workspace {
                 let tab = self
                     .active_tab()
                     .filter(|t| t.rel == path && t.editor.is_some())
-                    .context("Select a text file.")?;
+                    .context(tr!("history.select"))?;
                 let text = tab.disk_text();
                 let options = self.settings.local_history.clone();
                 ensure!(
                     options.allows(&path)? && text.len() <= options.max_bytes(),
-                    "This file is too large or excluded by Local History settings."
+                    "{}",
+                    tr!("history.too_large")
                 );
                 self.show_timeline(cx);
                 (
                     worker::submit(move || archive.create(&options, &path, &text, &name)),
-                    "Local history entry created",
+                    tr!("history.created"),
                 )
             }
             Dialog::HistoryRename(item) => (
                 worker::submit(move || archive.rename(&item.rel, &item.id, &name)),
-                "Local history entry renamed",
+                tr!("history.renamed"),
             ),
             Dialog::HistoryDelete(item) => {
                 if self.timeline.selected.as_ref() == Some(&item) {
@@ -89,7 +90,7 @@ impl Workspace {
                 }
                 (
                     worker::submit(move || archive.delete(&item.rel, &item.id)),
-                    "Local history entry deleted",
+                    tr!("history.deleted"),
                 )
             }
             Dialog::HistoryClear => {
@@ -99,7 +100,7 @@ impl Workspace {
                 }
                 (
                     worker::submit(move || archive.clear_project()),
-                    "Local history deleted for this project",
+                    tr!("history.cleared"),
                 )
             }
             Dialog::HistoryRestore(path) => return self.restore_history(&path, w, cx),
@@ -120,8 +121,8 @@ impl Workspace {
         let t = &self.timeline;
         if filter {
             for (git, name, checked) in [
-                (false, "Local History", !t.hide_local),
-                (true, "Git History", !t.hide_git),
+                (false, tr!("history.title"), !t.hide_local),
+                (true, tr!("history.git"), !t.hide_git),
             ] {
                 if git && !t.has_git {
                     continue;
@@ -147,16 +148,16 @@ impl Workspace {
         } else {
             menu = menu
                 .child(
-                    menu_item("create-history", "plus", "Create Local History Entry…", p)
+                    menu_item("create-history", "plus", tr!("command.create_entry"), p)
                         .disabled(!self.can_create_history())
                         .on_click(cx.listener(|s, _, w, cx| s.create_history(w, cx))),
                 )
                 .child(
-                    menu_item("find-history", "search", "Find Entry to Restore…", p)
+                    menu_item("find-history", "search", tr!("command.find_entry"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::HistorySearch, w, cx))),
                 )
                 .child(
-                    menu_item("refresh-history", "refresh-cw", "Refresh Timeline", p).on_click(
+                    menu_item("refresh-history", "refresh-cw", tr!("history.refresh"), p).on_click(
                         cx.listener(|s, _, _, cx| {
                             s.menu = None;
                             s.refresh_timeline(cx);
@@ -166,11 +167,11 @@ impl Workspace {
                 )
                 .child(div().h(px(1.)).my(px(4.)).bg(p.border))
                 .child(
-                    menu_item("history-settings", "settings", "Local History Settings", p)
+                    menu_item("history-settings", "settings", tr!("history.settings"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.open_history_settings(w, cx))),
                 )
                 .child(
-                    menu_item("clear-history", "trash", "Delete All Local History…", p)
+                    menu_item("clear-history", "trash", tr!("history.clear"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::HistoryClear, w, cx))),
                 );
         }
@@ -208,10 +209,10 @@ impl Workspace {
             .filter(|v| *v != item && v.rel == item.rel)
             .cloned();
         for (name, icon, mode) in [
-            ("Open Contents", "file-text", Some(Mode::Contents)),
-            ("Compare with File", "git-compare", Some(Mode::File)),
+            (tr!("history.contents"), "file-text", Some(Mode::Contents)),
+            (tr!("history.compare"), "git-compare", Some(Mode::File)),
             (
-                "Compare with Previous",
+                tr!("history.previous"),
                 "arrow-left",
                 previous.map(Mode::With),
             ),
@@ -235,7 +236,7 @@ impl Workspace {
                 menu_item(
                     "compare-selected",
                     "arrow-left-right",
-                    "Compare with Selected",
+                    tr!("history.selected"),
                     p,
                 )
                 .on_click(cx.listener(move |s, _, w, cx| {
@@ -248,7 +249,7 @@ impl Workspace {
         let marked = self.timeline.selected.as_ref() == Some(item);
         menu = menu
             .child(
-                menu_item("choose-history", "", "Select for Compare", p)
+                menu_item("choose-history", "", tr!("history.mark"), p)
                     .icon(icon("check", 14.).when(!marked, |i| i.opacity(0.)))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.menu = None;
@@ -258,7 +259,7 @@ impl Workspace {
             )
             .child(div().h(px(1.)).my(px(4.)).bg(p.border))
             .child(
-                menu_item("timeline-restore", "rotate-ccw", "Restore Contents…", p).on_click(
+                menu_item("timeline-restore", "rotate-ccw", tr!("history.restore"), p).on_click(
                     cx.listener(move |s, _, w, cx| {
                         s.open_version(restore.clone(), Mode::Restore, w, cx)
                     }),
@@ -269,14 +270,18 @@ impl Workspace {
             let (rename, delete) = (item.clone(), item.clone());
             menu = menu
                 .child(
-                    menu_item("rename-history", "pencil", "Rename…", p).on_click(cx.listener(
-                        move |s, _, w, cx| s.modal(Dialog::HistoryRename(rename.clone()), w, cx),
-                    )),
+                    menu_item("rename-history", "pencil", tr!("history.rename"), p).on_click(
+                        cx.listener(move |s, _, w, cx| {
+                            s.modal(Dialog::HistoryRename(rename.clone()), w, cx)
+                        }),
+                    ),
                 )
                 .child(
-                    menu_item("delete-history", "trash", "Delete…", p).on_click(cx.listener(
-                        move |s, _, w, cx| s.modal(Dialog::HistoryDelete(delete.clone()), w, cx),
-                    )),
+                    menu_item("delete-history", "trash", tr!("common.delete"), p).on_click(
+                        cx.listener(move |s, _, w, cx| {
+                            s.modal(Dialog::HistoryDelete(delete.clone()), w, cx)
+                        }),
+                    ),
                 );
         }
         dialog::position_menu(menu, count, 232., at, w)

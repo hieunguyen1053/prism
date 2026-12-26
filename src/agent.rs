@@ -20,6 +20,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use async_channel::{Receiver, Sender};
 pub(crate) use interaction::{InputRequest, StepStatus};
+pub(crate) use model::LIMIT as PLAN_LIMIT;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,

@@ -41,9 +41,9 @@ impl Equation {
         let mut content = col().gap(px(8.)).flex_shrink_0().child(
             label(
                 if self.template.display {
-                    "Display math"
+                    tr!("command.display_math")
                 } else {
-                    "Inline math"
+                    tr!("command.inline_math")
                 },
                 13.,
                 18.,
@@ -96,7 +96,7 @@ impl Equation {
         } else if let Some(error) = &self.diagnostic {
             preview.child(label(error.clone(), 13., 19.).text_color(p.text))
         } else {
-            preview.child(label("Rendering…", 13., 19.).text_color(p.muted))
+            preview.child(label(tr!("equation.rendering"), 13., 19.).text_color(p.muted))
         })
     }
 
@@ -152,10 +152,9 @@ impl Workspace {
             .iter()
             .map(|r| {
                 let field = cx.new(|cx| {
-                    TextareaState::new(w, cx)
+                    localized_textarea("input.expression", w, cx)
                         .soft_wrap(true)
                         .auto_grow(2, 6)
-                        .placeholder("Type a LaTeX expression")
                 });
                 field.update(cx, |s, cx| {
                     s.set_value(template.original[r.clone()].to_string(), w, cx)
@@ -206,7 +205,7 @@ impl Workspace {
         eq.diagnostic = None;
         cx.notify();
         if latex::parse_math(&preview).is_none() {
-            eq.diagnostic = Some("Enter an expression for a preview.".into());
+            eq.diagnostic = Some(tr!("equation.enter").into());
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -222,13 +221,13 @@ impl Workspace {
             let image = cx
                 .background_spawn(async move { pdf::formula(&preview) })
                 .await;
-            let _=this.update(cx,|s,cx|{
-                if let Some(eq)=s.equation_mut() && eq.id()==id {
+            let _ = this.update(cx, |s, cx| {
+                if let Some(eq) = s.equation_mut()
+                    && eq.id() == id
+                {
                     match image {
-                        Ok(img)=>eq.rendered=Some((source,img)),
-                        Err(e)=>eq.diagnostic=Some(format!(
-                            "{e}. Check braces and commands. The preview uses amsmath and amssymb."
-                        )),
+                        Ok(img) => eq.rendered = Some((source, img)),
+                        Err(e) => eq.diagnostic = Some(tr!("equation.invalid", e = e)),
                     }
                     cx.notify();
                 }

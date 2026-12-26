@@ -2,14 +2,6 @@ use super::*;
 use gpui_component::Disableable;
 use std::collections::BTreeMap;
 
-const FILTERS: [(&str, &str); 5] = [
-    ("", "All"),
-    ("error", "Errors"),
-    ("warning", "Warnings"),
-    ("box", "Boxes"),
-    ("info", "Info"),
-];
-
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     path: String,
@@ -28,6 +20,8 @@ pub(super) struct Problems {
 
 struct Item {
     key: Key,
+    title: String,
+    note: Option<String>,
     source: &'static str,
     column: Option<usize>,
     context: String,
@@ -55,7 +49,27 @@ impl Item {
                 .unwrap_or(msg)
                 .trim();
         }
+        let title = message
+            .strip_prefix("Missing character: ")
+            .and_then(|s| s.split_once(" in font "))
+            .map(|(glyph, font)| {
+                // Give a detached accent a visible base in the title only.
+                // The diagnostic and the original log stay unchanged.
+                let base = if glyph.starts_with(unicode_normalization::char::is_combining_mark) {
+                    "◌"
+                } else {
+                    ""
+                };
+                tr!(
+                    "problems.glyph_title",
+                    glyph = format!("{base}{glyph}"),
+                    font = font
+                )
+            })
+            .unwrap_or_else(|| message.into());
         Self {
+            title,
+            note: compiler::missing_character(message).then(|| tr!("problems.glyph").to_owned()),
             key: Key {
                 path,
                 line: d.line,
@@ -85,13 +99,17 @@ impl Item {
                 .collect::<String>();
             Some((column, context))
         });
+        let (title, note) = p.message.parts_in(&rust_i18n::locale());
         Self {
+            title,
+            note,
             key: Key {
                 path: path.into(),
                 line: Some(p.line),
                 start: Some(p.range.start),
                 severity,
-                message: p.message.clone(),
+                // Keep selection, deduplication and AI prompts language independent.
+                message: p.message.text_in("en"),
             },
             column: line.as_ref().map(|x| x.0),
             context: line.map(|x| x.1).unwrap_or_default(),
@@ -246,6 +264,20 @@ impl Workspace {
         self.tools.problems.scroll.scroll_to_item(i);
     }
 
+    pub(in crate::workspace) fn show_missing_character(&mut self, cx: &mut Context<Self>) {
+        self.show_panel(Panel::Log, cx);
+        self.choose_filter("warning", cx);
+        if let Some((index, item)) = self
+            .listed_problems()
+            .into_iter()
+            .enumerate()
+            .find(|(_, item)| compiler::missing_character(&item.key.message))
+        {
+            self.tools.problems.selected = Some(item.key);
+            self.tools.problems.scroll.scroll_to_item(index);
+        }
+    }
+
     fn choose_filter(&mut self, filter: &'static str, cx: &mut Context<Self>) {
         self.tools.problems.filter = filter;
         self.tools.problems.selected = None;
@@ -256,8 +288,15 @@ impl Workspace {
     pub(super) fn log_view(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let state = &self.tools.problems;
         let items = self.listed_problems();
-        let mut filters = row().w_full().gap(px(2.)).flex_shrink_0();
-        for (i, (key, name)) in FILTERS.into_iter().enumerate() {
+        let mut filters = row().w_full().flex_wrap().gap(px(2.)).flex_shrink_0();
+        let tabs = [
+            ("", tr!("symbol.all")),
+            ("error", tr!("problems.errors")),
+            ("warning", tr!("problems.warnings")),
+            ("box", tr!("problems.box_type")),
+            ("info", tr!("problems.info")),
+        ];
+        for (i, (key, name)) in tabs.into_iter().enumerate() {
             let selected = state.filter == key;
             filters = filters.child(
                 center()
@@ -278,21 +317,26 @@ impl Workspace {
             );
         }
         let heading = row()
+            .flex_wrap()
             .flex_shrink_0()
             .gap(px(4.))
             .child(
-                label(format!("{} findings", items.len()), 13., 18.)
-                    .font_weight(FontWeight::MEDIUM),
+                label(
+                    format!("{} ({})", tr!("tools.problems"), items.len()),
+                    13.,
+                    18.,
+                )
+                .font_weight(FontWeight::MEDIUM),
             )
             .child(
                 icon_btn("previous-problem", "chevron-up", p)
-                    .tooltip("Previous finding (Shift+F8)")
+                    .tooltip(format!("{} (Shift+F8)", tr!("problems.previous")))
                     .disabled(items.is_empty())
                     .on_click(cx.listener(|s, _, w, cx| s.step_problem(true, w, cx))),
             )
             .child(
                 icon_btn("next-problem", "chevron-down", p)
-                    .tooltip("Next finding (F8)")
+                    .tooltip(format!("{} (F8)", tr!("problems.next")))
                     .disabled(items.is_empty())
                     .on_click(cx.listener(|s, _, w, cx| s.step_problem(false, w, cx))),
             )
@@ -302,7 +346,7 @@ impl Workspace {
                     .px(px(8.))
                     .h(px(28.))
                     .text_size(px(12.))
-                    .child("Raw log")
+                    .child(tr!("problems.raw"))
                     .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::Debug, w, cx))),
             )
             .child(
@@ -312,7 +356,7 @@ impl Workspace {
                     .px(px(10.))
                     .h(px(28.))
                     .text_size(px(12.))
-                    .child("Fix all with AI")
+                    .child(tr!("problems.fix_all"))
                     .disabled(items.is_empty())
                     .on_click(cx.listener(|s, _, w, cx| s.fix_build(w, cx))),
             );
@@ -324,13 +368,13 @@ impl Workspace {
             .gap(px(2.));
         if items.is_empty() {
             let message = if self.build.job.is_some() {
-                "Compiling…"
+                tr!("pdf.compiling")
             } else if self.tools.live.pending.is_some() {
-                "Checking sources…"
+                tr!("problems.checking")
             } else if state.filter.is_empty() {
-                "No problems found"
+                tr!("problems.clear")
             } else {
-                "No results for this filter"
+                tr!("problems.no_results")
             };
             list = list.child(
                 center()
@@ -351,7 +395,7 @@ impl Workspace {
             let mut block = col().w_full().flex_shrink_0();
             if first {
                 let file = if key.path.is_empty() {
-                    "Project"
+                    tr!("problems.project")
                 } else {
                     &key.path
                 };
@@ -369,12 +413,24 @@ impl Workspace {
                         ),
                 );
             }
-            let loc = key.line.map(|n| format!(" · line {n}")).unwrap_or_default();
-            let column = item
-                .column
-                .map(|n| format!(", col {n}"))
+            let loc = key
+                .line
+                .map(|n| format!(" · {}", tr!("common.line", line = n)))
                 .unwrap_or_default();
-            let meta = format!("{} · {}{loc}{column}", item.source, key.severity);
+            let column = item.column.map(|n| format!(":{n}")).unwrap_or_default();
+            let severity = match key.severity {
+                "error" => tr!("problems.error"),
+                "warning" => tr!("problems.warning"),
+                "box" => tr!("problems.box_type"),
+                _ => tr!("problems.info"),
+            };
+            let source = if item.source == "Editor" {
+                tr!("settings.editor")
+            } else {
+                tr!("problems.build")
+            };
+            let meta = format!("{source} · {severity}{loc}{column}");
+            let hint = format!("{meta}\n{}\n{}", item.title, item.context);
             let id = key.clone();
             let prompt = item.details();
             let entry = col()
@@ -392,9 +448,12 @@ impl Workspace {
                         .child(icon("triangle-alert", 13.).text_color(rgb(color)))
                         .child(label(meta, 11., 16.).text_color(p.secondary)),
                 )
-                .child(label(key.message.clone(), 13., 18.).when(!selected, |v| v.truncate()))
+                .child(label(item.title.clone(), 13., 18.).when(!selected, |v| v.truncate()))
                 .when(selected, |el| {
-                    el.when(!item.context.is_empty(), |el| {
+                    el.when_some(item.note.as_ref(), |el, note| {
+                        el.child(label(note.clone(), 12., 17.).text_color(p.secondary))
+                    })
+                    .when(!item.context.is_empty(), |el| {
                         el.child(
                             col()
                                 .id(("source-context", i))
@@ -414,7 +473,7 @@ impl Workspace {
                                 .px(px(8.))
                                 .text_size(px(12.))
                                 .bg(p.card)
-                                .child("Fix with AI")
+                                .child(tr!("problems.fix"))
                                 .on_click(cx.listener(move |s, _, w, cx| {
                                     cx.stop_propagation();
                                     s.prompt(
@@ -426,7 +485,7 @@ impl Workspace {
                         ),
                     )
                 })
-                .tooltip(tip(item.details()))
+                .tooltip(tip(hint))
                 .on_click(cx.listener(move |s, _, w, cx| {
                     if let Some(item) = s.listed_problems().iter().find(|f| f.key == id) {
                         s.select_problem(item, w, cx)
@@ -549,6 +608,34 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Item, compiler, group, latex};
+    fn issue(severity: &'static str, message: &str) -> Item {
+        Item::build(
+            compiler::Diagnostic {
+                line: None,
+                file: None,
+                severity,
+                message: message.into(),
+                context: String::new(),
+            },
+            "main.tex",
+        )
+    }
+
+    #[test]
+    fn missing_accents_have_a_visible_base_only_in_the_title() {
+        let raw = "Missing character: \u{031b} (U+031B) in font lmroman";
+        let item = issue("warning", raw);
+        assert!(item.title.contains("◌\u{031b} (U+031B)"));
+        assert_eq!(item.key.message, raw);
+        assert!(item.details().contains(raw));
+        assert!(
+            item.note
+                .as_deref()
+                .unwrap()
+                .contains(r"\XeTeXinputnormalization=1")
+        );
+    }
+
     #[test]
     fn two_labels_on_one_line_have_independent_unicode_columns() {
         let text = "😀 đồ thị a b";
@@ -556,7 +643,7 @@ mod tests {
         let p = latex::Problem {
             range: at..at + 1,
             line: 1,
-            message: "Duplicate".into(),
+            message: latex::ProblemText::Syntax,
         };
         let item = Item::editor("one.tex", &p, "error", Some(text));
         assert_eq!(item.column, Some(11));
@@ -588,7 +675,7 @@ mod tests {
                 &latex::Problem {
                     line: 4,
                     range: pos..pos + 3,
-                    message: "Missing thing".into(),
+                    message: latex::ProblemText::Missing("thing".into()),
                 },
                 "warning",
                 None,

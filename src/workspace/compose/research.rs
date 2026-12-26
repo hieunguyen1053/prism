@@ -17,7 +17,7 @@ impl Workspace {
     ) -> (Div, usize, f32) {
         for (i, &task) in ACTIONS.iter().enumerate() {
             menu = menu.child(
-                menu_item(("research-action", i), "sparkles", task.title(), p)
+                menu_item(("research-action", i), "sparkles", task.display_name(), p)
                     .on_click(cx.listener(move |s, _, w, cx| s.prepare_research(task, w, cx))),
             );
         }
@@ -86,24 +86,27 @@ impl Workspace {
             .active_tab()
             .map(|tab| tab.rel.as_str())
             .unwrap_or_default();
-        let file = project::tex_root(&self.root, &self.files, active)
-            .context("Open a LaTeX manuscript first.")?;
+        let file =
+            project::tex_root(&self.root, &self.files, active).context(tr!("research.open"))?;
         ensure!(
             !self
                 .tabs
                 .iter()
                 .any(|t| t.rel == file && (t.dirty || t.merge.is_some())),
-            "Save the manuscript and finish any pending review first."
+            "{}",
+            tr!("research.save")
         );
         ensure!(
             self.chat.review.for_file(&file).is_none(),
-            "Finish the previous review of {file} first."
+            "{}",
+            tr!("research.review", file = file)
         );
         ensure!(
             self.files
                 .iter()
                 .any(|e| e.rel == file && e.size <= 4 * 1024 * 1024),
-            "Choose a manuscript up to 4 MB."
+            "{}",
+            tr!("research.limit")
         );
         let source = project::read(&self.root, &file)?;
         Ok((file, source))
@@ -116,7 +119,8 @@ impl Workspace {
         let (file, text) = self.journal_source()?;
         ensure!(
             pin.project_file.as_ref() == Some(&file),
-            "Return to the attached manuscript before sending."
+            "{}",
+            tr!("research.return")
         );
         journal::current(pin, &text)
     }
@@ -231,7 +235,7 @@ impl Workspace {
                     }
                     Err(e) => {
                         task.resolved = None;
-                        s.chat.error = format!("Could not resolve citations. {e}");
+                        s.chat.error = tr!("research.resolve", e = e);
                     }
                 }
             });
@@ -242,15 +246,11 @@ impl Workspace {
     pub(super) fn sources_bar(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
         let task = self.chat.builtin()?;
         let n = self.chat.pins.iter().filter(|pin| pin.source()).count();
-        let count = if n == 1 {
-            "1 source".into()
-        } else {
-            format!("{n} sources")
-        };
+        let count = crate::i18n::count("noun.sources", n);
         let invalid = self.chat.pins.iter().filter(|p| p.unavailable).count();
-        let mut status = format!("{} · {count}", task.title());
+        let mut status = format!("{} · {count}", task.display_name());
         if invalid > 0 {
-            status.push_str(&format!(" · {invalid} unavailable"));
+            status.push_str(&tr!("research.unavailable_count", invalid = invalid));
         }
 
         Some(
@@ -272,8 +272,8 @@ impl Workspace {
                             .px(px(8.))
                             .h(px(26.))
                             .bg(p.hover)
-                            .child(label("Resolve", 12., 16.))
-                            .tooltip("Update materials for the cited keys in this draft")
+                            .child(label(tr!("comments.resolve"), 12., 16.))
+                            .tooltip(tr!("research.update"))
                             .on_click(cx.listener(|s, _, w, cx| s.resolve_claim(w, cx))),
                     )
                 })
@@ -285,17 +285,17 @@ impl Workspace {
                         .child(icon("paperclip", 13.))
                         .child(label(
                             if task == Builtin::Journal {
-                                "Add guidelines"
+                                tr!("research.guidelines")
                             } else {
-                                "Add sources"
+                                tr!("research.sources")
                             },
                             12.,
                             16.,
                         ))
                         .tooltip(if task == Builtin::Journal {
-                            "Choose a journal template or guidelines, or use @ for project files"
+                            tr!("research.journal_note")
                         } else {
-                            "Choose papers or use @ for project files"
+                            tr!("research.papers")
                         })
                         .on_click(cx.listener(|_, _, w, cx| {
                             paths(false, true, w, cx, |s, files, w, cx| {

@@ -1,0 +1,75 @@
+\documentclass[a4paper, 11pt]{article}
+\ifdefined\XeTeXinputnormalization\XeTeXinputnormalization=1\fi
+
+% Tài liệu dùng UTF-8. Biên dịch bằng Tectonic hoặc XeLaTeX.
+\usepackage{babel}
+\babelprovide[import,main]{vietnamese}
+\usepackage[top=1.3cm, bottom=2.0cm, outer=2.5cm, inner=2.5cm, heightrounded,
+marginparwidth=1.5cm, marginparsep=0.4cm, margin=2.5cm]{geometry}
+
+\usepackage{graphicx}
+\usepackage[colorlinks=False]{hyperref}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{booktabs}
+
+\title{Đo lượng mưa trong vườn trường}
+\author{Nguyễn Thị Hà \and Trần Minh Đức}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Bài viết minh họa cách tính lượng mưa trung bình từ số đo hằng ngày.
+Bộ số liệu giả định gồm ba lần đo liên tiếp tại cùng một vị trí.
+\end{abstract}
+
+\section{Giới thiệu}
+Một ống đo đặt ở khoảng sân trống có thể giúp học sinh theo dõi lượng mưa.
+Câu hỏi đặt ra là mỗi ngày khu vườn nhận được bao nhiêu nước trên một mét vuông?
+
+\section{Phương pháp}
+Đọc mực nước lúc 7 giờ sáng rồi đổ hết nước trong ống.
+Các số đo được ghi vào sổ theo dõi~\cite{trungbinh}.
+Gọi $x_i$ là lượng mưa (mm) ghi nhận trong ngày thứ $i$.
+Với $n$ ngày quan sát, ta tính trung bình cộng theo công thức
+\[
+  \bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i.
+\]
+
+\section{Kết quả}
+Bảng~\ref{tab:mua} cho thấy lượng mưa cao nhất vào ngày thứ hai.
+Tổng lượng mưa trong ba ngày là 18~mm, trung bình là 6~mm mỗi ngày.
+
+\begin{table}[h]
+  \centering
+  \caption{Lượng mưa ghi nhận tại vườn trường}
+  \label{tab:mua}
+  \begin{tabular}{lrrr}
+    \toprule
+    Ngày quan sát & Ngày 1 & Ngày 2 & Ngày 3 \\
+    \midrule
+    Lượng mưa (mm) & 4 & 12 & 2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Kết luận}
+Trung bình mỗi mét vuông nhận được 6 lít nước mỗi ngày.
+Cần theo dõi lâu hơn để đánh giá sự thay đổi giữa mùa mưa và mùa khô.
+
+\renewcommand{\refname}{Tài liệu tham khảo}
+\begin{thebibliography}{9}
+  \bibitem{trungbinh}
+    Nhóm nghiên cứu, \emph{Sổ tay đo lượng mưa tại trường}.
+    Tài liệu minh họa, 2026.
+\end{thebibliography}
+\end{document}
+
+% Adapted from Example latex paper by Eduardo Balbinot.
+% https://www.overleaf.com/latex/templates/example-latex-paper/ykwtcmwwdwcq
+% CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+% Localized for Vietnamese with Babel and Tectonic. New example text,
+% equation, data table and self-contained bibliography for offline use.

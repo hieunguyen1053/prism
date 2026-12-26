@@ -120,17 +120,17 @@ pub enum Source {
 impl Source {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Original => "Original Contents",
-            Self::Saved => "File Saved",
-            Self::AiEdit => "AI Edit",
-            Self::AiReverted => "AI Edit Reverted",
-            Self::Refactor => "Refactor",
-            Self::Bibliography => "Bibliography Updated",
-            Self::Deleted => "Before Delete",
-            Self::Manual => "Local History Entry",
-            Self::BeforeRestore => "Before Restore",
-            Self::Unsaved => "Unsaved Changes",
-            Self::Restored => "File Restored",
+            Self::Original => tr!("history.source_original"),
+            Self::Saved => tr!("history.source_saved"),
+            Self::AiEdit => tr!("history.source_ai_edit"),
+            Self::AiReverted => tr!("history.source_ai_reverted"),
+            Self::Refactor => tr!("history.source_refactor"),
+            Self::Bibliography => tr!("history.source_bibliography"),
+            Self::Deleted => tr!("history.source_deleted"),
+            Self::Manual => tr!("history.source_manual"),
+            Self::BeforeRestore => tr!("history.source_before_restore"),
+            Self::Unsaved => tr!("history.source_unsaved"),
+            Self::Restored => tr!("history.source_restored"),
         }
     }
 

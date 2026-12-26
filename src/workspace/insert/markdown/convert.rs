@@ -8,7 +8,7 @@ fn parse(text: &str) -> Result<Node> {
     options.constructs.math_flow = true;
     options.constructs.math_text = true;
     options.constructs.frontmatter = true;
-    to_mdast(text, &options).map_err(|e| anyhow::anyhow!("Could not parse Markdown. {e}"))
+    to_mdast(text, &options).map_err(|e| anyhow::anyhow!("{}", tr!("convert.parse", e = e)))
 }
 
 /// A fragment selected inside a code block must not be reinterpreted as prose.
@@ -25,7 +25,8 @@ fn literal(node: &Node, selection: &Range<usize>) -> Result<Option<bool>> {
         {
             ensure!(
                 range.start <= selection.start && selection.end <= range.end,
-                "Select the complete code or math block, or just its contents."
+                "{}",
+                tr!("convert.block")
             );
             return Ok(Some(matches!(node, Node::InlineMath(_) | Node::Math(_))));
         }
@@ -40,14 +41,8 @@ fn literal(node: &Node, selection: &Range<usize>) -> Result<Option<bool>> {
 
 pub(super) fn selection(note: &str, range: Range<usize>) -> Result<String> {
     let source = note.get(range.clone()).unwrap_or_default();
-    ensure!(
-        !source.trim().is_empty(),
-        "Select text in the Markdown note first."
-    );
-    ensure!(
-        source.len() <= 512 * 1024,
-        "Select up to 512 KiB at a time."
-    );
+    ensure!(!source.trim().is_empty(), "{}", tr!("convert.select"));
+    ensure!(source.len() <= 512 * 1024, "{}", tr!("convert.size"));
     if let Some(is_math) = literal(&parse(note)?, &range)? {
         if is_math {
             return math(source, false);
@@ -59,10 +54,7 @@ pub(super) fn selection(note: &str, range: Range<usize>) -> Result<String> {
     }
     let mut out = String::new();
     convert(&parse(source)?, &mut out)?;
-    ensure!(
-        !out.trim().is_empty(),
-        "The selection has no convertible content."
-    );
+    ensure!(!out.trim().is_empty(), "{}", tr!("convert.empty"));
     let mut result = out.trim_end().to_owned();
     // TeX consumes the entire closing line of a verbatim environment.
     // Preserve a boundary before any text already at the insertion point.
@@ -75,7 +67,8 @@ pub(super) fn selection(note: &str, range: Range<usize>) -> Result<String> {
 fn code_block(code: &str) -> Result<String> {
     ensure!(
         !code.contains(r"\end{verbatim}") && !code.contains("^^"),
-        "This code block needs manual LaTeX quoting."
+        "{}",
+        tr!("convert.quote")
     );
     Ok(format!("\\begin{{verbatim}}\n{code}\n\\end{{verbatim}}"))
 }
@@ -96,26 +89,28 @@ fn math(src: &str, display: bool) -> Result<String> {
                 if name.is_empty() {
                     ensure!(
                         chars.next().is_some_and(|c| "{} ,:;!%_".contains(c)),
-                        "Unsupported math escape."
+                        "{}",
+                        tr!("convert.escape")
                     );
                 } else {
                     ensure!(
                         COMMANDS.split_ascii_whitespace().any(|s| s == name),
-                        "Unsupported math command \\{name}."
+                        "{}",
+                        tr!("convert.command", name = name)
                     );
                 }
             }
             '{' => depth += 1,
             '}' => {
-                ensure!(depth > 0, "Unmatched math brace.");
+                ensure!(depth > 0, "{}", tr!("convert.brace"));
                 depth -= 1;
             }
-            '$' | '%' | '#' | '&' | '~' => bail!("Unsupported math character {c}."),
-            '^' if chars.peek() == Some(&'^') => bail!("Unsupported math escape."),
+            '$' | '%' | '#' | '&' | '~' => bail!("{}", tr!("convert.character", c = c)),
+            '^' if chars.peek() == Some(&'^') => bail!("{}", tr!("convert.escape")),
             _ => {}
         }
     }
-    ensure!(depth == 0, "Unmatched math brace.");
+    ensure!(depth == 0, "{}", tr!("convert.brace"));
     Ok(if display {
         format!("\\[{src}\\]")
     } else {
@@ -160,20 +155,14 @@ fn convert(node: &Node, out: &mut String) -> Result<()> {
             out.push('}');
         }
         Node::List(list) => {
-            ensure!(
-                list.start.is_none_or(|n| n == 1),
-                "Convert ordered lists starting at 1."
-            );
+            ensure!(list.start.is_none_or(|n| n == 1), "{}", tr!("convert.list"));
             let env = if list.ordered { "enumerate" } else { "itemize" };
             writeln!(out, "\\begin{{{env}}}")?;
             children(node, out)?;
             writeln!(out, "\\end{{{env}}}")?;
         }
         Node::ListItem(item) => {
-            ensure!(
-                item.checked.is_none(),
-                "Task lists require manual conversion."
-            );
+            ensure!(item.checked.is_none(), "{}", tr!("convert.task"));
             out.push_str("\\item{} ");
             children(node, out)?;
         }
@@ -197,17 +186,15 @@ fn convert(node: &Node, out: &mut String) -> Result<()> {
         _ => {
             let kind = match node {
                 Node::Html(_) => "HTML",
-                Node::Table(_) => "Markdown table",
+                Node::Table(_) => tr!("convert.table"),
                 Node::Image(_) | Node::ImageReference(_) => "image",
                 Node::Delete(_) => "strikethrough",
                 Node::FootnoteDefinition(_) | Node::FootnoteReference(_) => "footnote",
-                Node::Definition(_) | Node::LinkReference(_) => "reference link",
-                _ => "Markdown extension",
+                Node::Definition(_) | Node::LinkReference(_) => tr!("convert.link"),
+                _ => tr!("convert.extension"),
             };
             let line = node.position().map_or(1, |p| p.start.line);
-            bail!(
-                "Unsupported {kind} on line {line} of the selection. Edit the selection to continue."
-            );
+            bail!("{}", tr!("convert.unsupported", kind = kind, line = line));
         }
     }
     Ok(())

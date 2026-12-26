@@ -12,7 +12,7 @@ pub(super) struct Login {
 impl Login {
     pub(super) fn new(w: &mut Window, cx: &mut App) -> Self {
         Self {
-            client: input("GitHub OAuth client ID", w, cx),
+            client: input("input.github_client", w, cx),
             attempt: 0,
             busy: false,
             code: None,
@@ -44,12 +44,12 @@ impl SettingsWindow {
             .trim()
             .to_owned();
         if client.is_empty() {
-            login.message = "Enter a GitHub OAuth client ID to start sign-in.".into();
+            login.message = tr!("github.enter").into();
             cx.notify();
             return;
         }
         login.busy = true;
-        login.message = "Waiting for a sign-in code…".into();
+        login.message = tr!("github.waiting").into();
         let attempt = login.attempt;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -75,7 +75,7 @@ impl SettingsWindow {
                         return false;
                     }
                     login.code = Some(device.code.clone());
-                    login.message = "Enter this code at github.com/login/device and approve access. Keep Settings open.".into();
+                    login.message = tr!("github.code").into();
                     if s.nav.detail == Some(Service::GitHub) {
                         s.detail_scroll.scroll_to_bottom();
                     }
@@ -148,26 +148,26 @@ impl SettingsWindow {
             .w_full()
             .flex_shrink_0()
             .pt(px(14.))
-            .child(section_label("Account", p));
+            .child(section_label(tr!("settings.account_title"), p));
         let summary = user
-            .map(|a| format!("Connected as @{user}", user = a.login))
-            .unwrap_or_else(|| Service::GitHub.description().into());
+            .map(|a| tr!("github.connected", user = a.login))
+            .unwrap_or_else(|| tr!("github.note").into());
         let mut header = option_row("GitHub", summary, p);
         if user.is_some() {
             header = header.child(
-                action("github-disconnect", "Disconnect", p)
+                action("github-disconnect", tr!("github.disconnect"), p)
                     .on_click(cx.listener(|s, _, _, cx| s.disconnect_github(cx))),
             );
         } else if login.busy {
-            header = header.child(action("github-cancel", "Cancel", p).on_click(cx.listener(
-                |s, _, _, cx| {
+            header = header.child(action("github-cancel", tr!("common.cancel"), p).on_click(
+                cx.listener(|s, _, _, cx| {
                     s.prefs.github.finish(String::new());
                     cx.notify();
-                },
-            )));
+                }),
+            ));
         } else {
             header = header.child(
-                action("github-signin", "Connect GitHub", p)
+                action("github-signin", tr!("import.github"), p)
                     .primary()
                     .bg(p.btn)
                     .text_color(p.btn_text)
@@ -179,39 +179,38 @@ impl SettingsWindow {
             card = card.child(
                 col()
                     .gap(px(6.))
-                    .child(small_input(&login.client, "GitHub OAuth client ID"))
+                    .child(small_input(&login.client, tr!("input.github_client")))
                     .child(
-                        label("This build needs the public client ID of a GitHub OAuth app with Device Flow enabled. Never enter a client secret or token.", 12., 17.)
+                        label(tr!("github.client"), 12., 17.)
                             .text_color(p.secondary)
                             .whitespace_normal(),
                     ),
             );
         }
         if let Some(code) = login.code.clone() {
-            card = card.child(
-                row()
-                    .flex_wrap()
-                    .gap(px(10.))
-                    .child(label(code.clone(), 18., 26.).font_weight(FontWeight::MEDIUM))
-                    .child(action("github-copy", "Copy code", p).on_click(cx.listener(
-                        move |_, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
-                        },
-                    )))
-                    .child(
-                        action("github-browser", "Open GitHub", p).on_click(cx.listener(
-                            |s, _, _, cx| {
+            card =
+                card.child(
+                    row()
+                        .flex_wrap()
+                        .gap(px(10.))
+                        .child(label(code.clone(), 18., 26.).font_weight(FontWeight::MEDIUM))
+                        .child(
+                            action("github-copy", tr!("github.copy"), p).on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                                },
+                            )),
+                        )
+                        .child(action("github-browser", tr!("github.open"), p).on_click(
+                            cx.listener(|s, _, _, cx| {
                                 if let Err(e) = auth::open_browser(github::VERIFY) {
-                                    s.prefs.github.message = format!(
-                                        "{e}. Visit {url} to enter this code.",
-                                        url = github::VERIFY
-                                    );
+                                    s.prefs.github.message =
+                                        tr!("github.error", e = e, url = github::VERIFY);
                                     cx.notify();
                                 }
-                            },
+                            }),
                         )),
-                    ),
-            );
+                );
         }
         card.when(!login.message.is_empty(), |card| {
             card.child(

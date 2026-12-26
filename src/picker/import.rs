@@ -15,7 +15,7 @@ pub(super) struct Import {
 
 impl Import {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Picker>) -> Self {
-        let query = cx.new(|cx| InputState::new(w, cx).placeholder("Search owner or repository"));
+        let query = cx.new(|cx| localized_input("input.search_owner", w, cx));
         cx.subscribe(&query, |s, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) && !s.github.cloning {
                 s.github.selected = None;
@@ -103,10 +103,7 @@ impl Picker {
                 if s.settings.github_user.as_ref() != Some(&owner) {
                     s.refresh_repositories(w, cx);
                     s.github.message = match result {
-                        Ok(root) => format!(
-                            "Cloned to {}. The connected account changed.",
-                            root.display()
-                        ),
+                        Ok(root) => tr!("import.cloned", path = root.display()),
                         Err(error) => error.to_string(),
                     };
                 } else {
@@ -132,19 +129,39 @@ impl Picker {
     ) -> Div {
         let panel = layout
             .content()
-            .child(gallery::heading("Import from GitHub"));
+            .child(gallery::heading(tr!("import.title")));
         let state = &self.github;
         let Some(user) = self.settings.github_user.as_ref() else {
-            return panel.child(col().gap(px(16.)).p(px(28.)).items_center()
-                .child(icon("github", 28.).text_color(p.secondary))
-                .child(title("Connect your GitHub account"))
-                .child(label("Choose a personal or organization repository and clone it into a new local folder.", 14., 20.)
-                    .whitespace_normal().text_center().text_color(p.secondary))
-                .child(button("github-connect").h(px(36.)).px(px(16.)).bg(p.btn).text_color(p.btn_text)
-                    .child("Connect GitHub").on_click(cx.listener(|s, _, w, cx| {
-                        crate::workspace::settings::open_github(s.store.clone(), w, cx)
-                    })))
-                .child(label(state.message.clone(),12.,18.).whitespace_normal().text_color(p.secondary)));
+            return panel.child(
+                col()
+                    .gap(px(16.))
+                    .p(px(28.))
+                    .items_center()
+                    .child(icon("github", 28.).text_color(p.secondary))
+                    .child(title(tr!("import.connect")))
+                    .child(
+                        label(tr!("import.intro"), 14., 20.)
+                            .whitespace_normal()
+                            .text_center()
+                            .text_color(p.secondary),
+                    )
+                    .child(
+                        button("github-connect")
+                            .h(px(36.))
+                            .px(px(16.))
+                            .bg(p.btn)
+                            .text_color(p.btn_text)
+                            .child(tr!("import.github"))
+                            .on_click(cx.listener(|s, _, w, cx| {
+                                crate::workspace::settings::open_github(s.store.clone(), w, cx)
+                            })),
+                    )
+                    .child(
+                        label(state.message.clone(), 12., 18.)
+                            .whitespace_normal()
+                            .text_color(p.secondary),
+                    ),
+            );
         };
         let query = state.query.read(cx).value().trim().to_ascii_lowercase();
         let indices: Vec<_> = state
@@ -171,13 +188,13 @@ impl Picker {
             .overflow_hidden();
         if indices.is_empty() {
             let message = if state.loading {
-                "Loading repositories…"
+                tr!("import.loading")
             } else if !state.message.is_empty() {
-                "Unable to load repositories"
+                tr!("import.error")
             } else if state.repositories.is_empty() {
-                "No accessible repositories"
+                tr!("import.empty")
             } else {
-                "No matching repositories"
+                tr!("import.no_matches")
             };
             results = results.child(
                 center()
@@ -209,7 +226,11 @@ impl Picker {
                                     )
                                     .child(
                                         label(
-                                            if repo.private { "Private" } else { "Public" },
+                                            if repo.private {
+                                                tr!("common.private")
+                                            } else {
+                                                tr!("common.public")
+                                            },
                                             12.,
                                             17.,
                                         )
@@ -261,7 +282,7 @@ impl Picker {
                         .child(title(format!("@{}", user.login)).flex_1().truncate())
                         .child(
                             icon_btn("github-reload", "refresh-cw", p)
-                                .tooltip("Refresh repositories")
+                                .tooltip(tr!("import.refresh"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|s, _, w, cx| s.refresh_repositories(w, cx))),
                         ),
@@ -277,7 +298,9 @@ impl Picker {
                                 .tooltip(tip(target))
                                 .min_w_0()
                                 .flex_1()
-                                .child(label("Clone to", 12., 17.).text_color(p.secondary))
+                                .child(
+                                    label(tr!("import.folder"), 12., 17.).text_color(p.secondary),
+                                )
                                 .child(label(caption, 13., 18.).truncate()),
                         )
                         .child(
@@ -285,7 +308,7 @@ impl Picker {
                                 .h(px(32.))
                                 .px(px(12.))
                                 .bg(p.hover)
-                                .child("Choose folder…")
+                                .child(tr!("import.choose"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|_, _, w, cx| {
                                     paths(true, false, w, cx, |s, mut paths, _, cx| {
@@ -312,9 +335,9 @@ impl Picker {
                         .bg(p.btn)
                         .text_color(p.btn_text)
                         .child(if state.cloning {
-                            "Cloning…"
+                            tr!("import.cloning")
                         } else {
-                            "Clone and open"
+                            tr!("import.clone")
                         })
                         .disabled(busy || selected.is_none())
                         .on_click(cx.listener(|s, _, w, cx| s.import_repository(w, cx))),

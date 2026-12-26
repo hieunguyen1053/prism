@@ -76,13 +76,13 @@ impl SettingsWindow {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (name, note) = field.labels();
+        let (name, note) = field.labels(self.settings.language.code);
         let note: SharedString = if field == Field::Zoom {
-            format!(
-                "Use {}, {} and {} to zoom the PDF when the viewer is focused.",
-                crate::runtime::shortcut_label("="),
-                crate::runtime::shortcut_label("−"),
-                crate::runtime::shortcut_label("0")
+            tr!(
+                "settings.zoom_note",
+                plus = crate::runtime::shortcut_label("="),
+                minus = crate::runtime::shortcut_label("−"),
+                reset = crate::runtime::shortcut_label("0")
             )
             .into()
         } else {
@@ -116,6 +116,13 @@ impl SettingsWindow {
             Field::Theme => option().child(
                 select().child(Select::new(&self.prefs.theme_select).accessibility_label(name)),
             ),
+            Field::Language => option().child(
+                select().child(
+                    Select::new(&self.prefs.language_select)
+                        .accessibility_label(name)
+                        .search_placeholder(tr!("settings.find_language")),
+                ),
+            ),
             Field::Font => number(&self.prefs.font),
             Field::Keys => {
                 let mut choices = row()
@@ -125,7 +132,7 @@ impl SettingsWindow {
                     .rounded(px(5.))
                     .flex_shrink_0();
                 for (label, map) in [
-                    ("Default", Keymap::Default),
+                    (tr!("chat.default"), Keymap::Default),
                     ("Vim", Keymap::Vim),
                     ("Emacs", Keymap::Emacs),
                 ] {
@@ -171,7 +178,7 @@ impl SettingsWindow {
                     .w_full()
                     .flex_shrink_0()
                     .child(option().when(patterns, |r| {
-                        r.child(action("reset-patterns", "Reset patterns", p).on_click(
+                        r.child(action("reset-patterns", tr!("settings.reset"), p).on_click(
                             cx.listener(|s, _, w, cx| {
                                 s.settings.patterns = Settings::default().patterns;
                                 s.save_settings(cx);
@@ -195,7 +202,7 @@ impl SettingsWindow {
                         !patterns && self.settings.local_history.exclusions().is_err(),
                         |r| {
                             r.child(
-                                label("Invalid pattern. History recording is paused until you correct it.", 13., 18.)
+                                label(tr!("history.invalid"), 13., 18.)
                                     .mt(px(6.))
                                     .text_color(error_color(p))
                                     .whitespace_normal(),

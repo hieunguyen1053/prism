@@ -166,7 +166,7 @@ impl SettingsWindow {
         let mut tree = col()
             .id("settings-tree")
             .role(Role::Tree)
-            .aria_label("Prism Settings")
+            .aria_label(tr!("settings.title"))
             .track_scroll(&self.nav.tree)
             .overflow_y_scroll()
             .flex_1()
@@ -176,7 +176,7 @@ impl SettingsWindow {
         for page in Page::ALL {
             let expanded = self.nav.expanded.contains(&page);
             let current = !searching && page == self.nav.page;
-            let name = page.name();
+            let name = tr!(page.key());
             let item = row()
                 .w_full()
                 .flex_shrink_0()
@@ -241,11 +241,11 @@ impl SettingsWindow {
                         })),
                 );
             #[cfg(feature = "visual-tests")]
-            let item = self.track_control(page.name(), item);
+            let item = self.track_control(crate::i18n::text_in("en", page.key()), item);
             tree = tree.child(item);
             if expanded {
                 for &group in page.groups() {
-                    let name = group.name();
+                    let name = tr!(group.key());
                     let selected = current && self.nav.selected() == Some(group);
                     let item = row()
                         .flex_shrink_0()
@@ -286,7 +286,7 @@ impl SettingsWindow {
                                 })),
                         );
                     #[cfg(feature = "visual-tests")]
-                    let item = self.track_control(group.name(), item);
+                    let item = self.track_control(crate::i18n::text_in("en", group.key()), item);
                     tree = tree.child(item);
                 }
             }
@@ -303,7 +303,7 @@ impl SettingsWindow {
             .border_color(p.border)
             .child(
                 Input::new(&self.search)
-                    .aria_label("Search settings…")
+                    .aria_label(tr!("settings.search"))
                     .prefix(icon("search", 14.).text_color(p.secondary))
                     .cleanable(true)
                     .min_h(px(30.))
@@ -332,7 +332,7 @@ impl SettingsWindow {
         let sidebar = if width < 900. { 190. } else { 220. };
         let pad = if width < 900. { 20. } else { 24. };
         let content_width = (width - sidebar - 2. * pad).clamp(0., 920.);
-        let query = self.search.read(cx).value().trim().to_lowercase();
+        let query = crate::i18n::search_key(self.search.read(cx).value().trim());
         let searching = !query.is_empty();
         let detail = self.nav.detail.filter(|_| !searching);
         let page = self.nav.page;
@@ -348,7 +348,7 @@ impl SettingsWindow {
         };
         let mut header = row().w_full().flex_shrink_0().gap(px(8.)).min_h(px(28.));
         let name = if searching {
-            "Search results"
+            tr!("settings.results")
         } else if let Some(service) = detail {
             header = header
                 .child(
@@ -358,15 +358,15 @@ impl SettingsWindow {
                         .px(px(2.))
                         .rounded(px(4.))
                         .text_color(p.secondary)
-                        .label("Integrations")
+                        .label(tr!("settings.integrations"))
                         .on_click(cx.listener(|s, _, w, cx| {
                             s.navigate(Destination::Page(Page::Integrations), w, cx)
                         })),
                 )
                 .child(icon("chevron-right", 14.).text_color(p.muted));
-            service.name()
+            service.name(self.settings.language.code)
         } else {
-            page.name()
+            tr!(page.key())
         };
         header = header.child(
             label(name, 18., 26.)
@@ -399,16 +399,19 @@ impl SettingsWindow {
                         .fields()
                         .iter()
                         .copied()
-                        .filter(|field| field.visible(project) && field.matches(group, &query))
+                        .filter(|field| {
+                            field.visible(project)
+                                && field.matches(group, &query, self.settings.language.code)
+                        })
                         .peekable();
                     if rows.peek().is_none() {
                         continue;
                     }
                     found = true;
                     let heading = if searching {
-                        format!("{}  /  {}", category.name(), group.name())
+                        format!("{}  /  {}", tr!(category.key()), tr!(group.key()))
                     } else {
-                        group.name().into()
+                        tr!(group.key()).into()
                     };
                     let mut section = col()
                         .w(px(content_width))
@@ -419,7 +422,7 @@ impl SettingsWindow {
                     for field in rows {
                         let item = self.preference(field, content_width, p, cx);
                         #[cfg(feature = "visual-tests")]
-                        let item = self.track_control(field.labels().0, item);
+                        let item = self.track_control(field.labels("en").0, item);
                         section = section.child(item);
                     }
                     content = content.child(section);
@@ -427,7 +430,7 @@ impl SettingsWindow {
             }
             if !found {
                 content = content.child(
-                    label("No matches", 14., 20.)
+                    label(tr!("search.empty"), 14., 20.)
                         .mt(px(16.))
                         .text_color(p.secondary),
                 );

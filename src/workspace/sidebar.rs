@@ -30,21 +30,46 @@ impl Workspace {
     pub(super) fn sidebar(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let files = self.side == Side::Files;
         let settings_open = settings::is_open_for(w.window_handle(), cx);
+        let file_tab = tr!("command.files");
+        let chat_tab = tr!("command.chats");
+        let width = |name| label_width(name, UI_FONT_SIZE, w);
+        // Reserve the two 32px buttons. Tighten the margins before
+        // switching to labeled icons in a very narrow sidebar.
+        let labels = width(file_tab) + width(chat_tab) + 20.;
+        let (pad, gap) = if labels + 136. <= self.sidebar_width {
+            (24., 12.)
+        } else {
+            (12., 4.)
+        };
+        let available = self.sidebar_width - 64. - 2. * (pad + gap);
+        let tab = |id: &'static str, name: &'static str, symbol| {
+            if labels <= available {
+                Tab::new().label(name)
+            } else {
+                Tab::new().aria_label(name).child(
+                    center()
+                        .id(id)
+                        .size(px(32.))
+                        .tooltip(tip(name))
+                        .child(icon(symbol, 16.)),
+                )
+            }
+        };
         let header = row()
             .flex_shrink_0()
             .w_full()
-            .px(px(24.))
+            .px(px(pad))
             .h(px(76.))
             .pb(px(7.))
-            .gap(px(12.))
+            .gap(px(gap))
             .child(
                 TabBar::new("sidebar-tabs")
                     .underline()
                     .selected_index(usize::from(!files))
-                    .w(px(144.))
+                    .w(px(available))
                     .h(px(44.))
-                    .child(Tab::new().label("Files"))
-                    .child(Tab::new().label("Chats"))
+                    .child(tab("file-tab", file_tab, "folder"))
+                    .child(tab("chat-tab", chat_tab, "message-square"))
                     .on_click(cx.listener(|v, index, _, cx| {
                         v.side = if *index == 0 {
                             Side::Files
@@ -60,15 +85,15 @@ impl Workspace {
                     .pb(px(5.))
                     .child(
                         icon_btn("global-search", "search", p)
-                            .tooltip("Search")
+                            .tooltip(tr!("activity.search"))
                             .on_click(cx.listener(|v, _, w, cx| v.modal(Dialog::Search, w, cx))),
                     )
                     .child(
                         icon_btn("add-menu", "plus", p)
                             .tooltip(if files {
-                                "Add file or folder"
+                                tr!("sidebar.add")
                             } else {
-                                "New chat"
+                                tr!("sidebar.chat")
                             })
                             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                                 v.menu(
@@ -247,7 +272,7 @@ impl Workspace {
         if files {
             main = main.child(self.timeline_panel(p, w, cx));
         }
-        let settings = "Settings";
+        let settings = tr!("sidebar.settings");
         main.child(
             row().flex_shrink_0().h(px(65.)).w_full().px(px(12.)).child(
                 button("settings")
@@ -265,7 +290,10 @@ impl Workspace {
                             .child(icon("settings", 16.))
                             .child(settings),
                     )
-                    .tooltip(format!("Settings  {}", crate::runtime::shortcut_label(",")))
+                    .tooltip(tr!(
+                        "sidebar.settings_shortcut",
+                        shortcut = crate::runtime::shortcut_label(",")
+                    ))
                     .on_click(cx.listener(|s, _, w, cx| s.open_settings(None, w, cx))),
             ),
         )

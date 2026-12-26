@@ -11,7 +11,7 @@ pub(super) struct Staging {
 
 impl Staging {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let message = input("Commit message", w, cx);
+        let message = input("input.commit", w, cx);
         cx.subscribe(&message, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -112,31 +112,29 @@ impl Workspace {
                         .is_none_or(|name| crate::vcs::relative(&t.rel) == *name)
             })
         {
-            state.finish(Err(anyhow::anyhow!(
-                "Save or resolve editor changes before staging these files."
-            )));
+            state.finish(Err(anyhow::anyhow!("{}", tr!("git.save"))));
             cx.notify();
             return;
         }
         state.staging.preview = None;
         state.staging.refresh += 1;
         state.working(match &action {
-            Action::Initialize => "Initializing Git…",
-            Action::Refresh => "Reading Git status…",
-            Action::Stage(..) => "Updating the staging area…",
-            Action::Commit(_) => "Committing staged changes…",
+            Action::Initialize => tr!("git.initialize_progress"),
+            Action::Refresh => tr!("git.status"),
+            Action::Stage(..) => tr!("git.staging"),
+            Action::Commit(_) => tr!("git.committing"),
         });
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
             let (action, result, updated) = cx
                 .background_spawn(async move {
                     let result = (|| -> Result<String> {
-                        let changes = || snapshot.as_deref().context("Refresh Git status first.");
+                        let changes = || snapshot.as_deref().context(tr!("git.refresh"));
                         match &action {
                             Action::Refresh => Ok(String::new()),
                             Action::Initialize => {
                                 local::init(&root)?;
-                                Ok("Initialized Git. Stage files for the first commit.".into())
+                                Ok(tr!("git.initialized").into())
                             }
                             Action::Stage(path, stage) => {
                                 changes()?.stage(&root, path.as_deref(), *stage)?;
@@ -144,7 +142,7 @@ impl Workspace {
                             }
                             Action::Commit(message) => {
                                 let id = changes()?.commit(&root, message)?;
-                                Ok(format!("Committed {} locally.", &id.to_string()[..8]))
+                                Ok(tr!("git.committed", id = &id.to_string()[..8]))
                             }
                         }
                     })();
@@ -195,7 +193,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.collaboration.working("Loading diff…");
+        self.collaboration.working(tr!("git.loading_diff"));
         self.collaboration.staging.refresh += 1;
         let root = self.root.clone();
         cx.spawn_in(w, async move |this, cx| {
@@ -226,14 +224,14 @@ impl Workspace {
             .text_color(p.btn_text)
             .px(px(14.))
             .h(px(32.))
-            .child("Initialize Git")
+            .child(tr!("git.initialize"))
             .disabled(self.collaboration.busy)
             .on_click(cx.listener(|s, _, w, cx| s.stage_work(Action::Initialize, w, cx)));
         let help = label(
             if self.settings.local_history.enabled {
-                "Prism automatically saves file versions in Timeline. Set up Git for commits and branches."
+                tr!("git.history_note")
             } else {
-                "Automatic Local History is off in Settings → Files & History. You can still open saved versions."
+                tr!("git.history_disabled")
             },
             13.,
             19.,
@@ -247,7 +245,7 @@ impl Workspace {
                 .w_full()
                 .p(px(18.))
                 .gap(px(12.))
-                .child(title("Local History and Git"))
+                .child(title(tr!("git.history_title")))
                 .child(help)
                 .child(
                     row()
@@ -284,7 +282,7 @@ impl Workspace {
                             data.head
                                 .id
                                 .map(|id| id.to_string()[..8].to_string())
-                                .unwrap_or_else(|| "No commits".into()),
+                                .unwrap_or_else(|| tr!("git.no_commits").into()),
                             12.,
                             17.,
                         )
@@ -300,16 +298,9 @@ impl Workspace {
         }
         if data.skipped > 0 {
             body = body.child(
-                label(
-                    format!(
-                        "{} private or unsupported changes hidden. Review them in Git.",
-                        data.skipped
-                    ),
-                    12.,
-                    17.,
-                )
-                .whitespace_normal()
-                .text_color(p.secondary),
+                label(crate::i18n::count("noun.hidden", data.skipped), 12., 17.)
+                    .whitespace_normal()
+                    .text_color(p.secondary),
             );
         }
         let issue = data.can_commit().err();
@@ -328,14 +319,14 @@ impl Workspace {
                             .bg(p.active)
                             .when(can_commit, |b| b.bg(p.btn).text_color(p.btn_text))
                             .disabled(!can_commit)
-                            .child("Commit")
+                            .child(tr!("git.commit"))
                             .on_click(cx.listener(|s, _, w, cx| {
                                 let message = value(&s.collaboration.staging.message, cx);
                                 s.stage_work(Action::Commit(message), w, cx)
                             })),
                     )
                     .child(
-                        label(format!("{} staged", data.staged.len()), 12., 17.)
+                        label(tr!("git.staged_count", count = data.staged.len()), 12., 17.)
                             .text_color(p.secondary),
                     ),
             );
@@ -351,15 +342,21 @@ impl Workspace {
         }
         body = body.child(form);
         if data.staged.is_empty() && data.unstaged.is_empty() && data.skipped == 0 {
-            body = body.child(label("Working tree clean", 13., 18.).text_color(p.secondary));
+            body = body.child(label(tr!("git.clean"), 13., 18.).text_color(p.secondary));
         }
         for (staged, files, name, group, prefix) in [
-            (true, &data.staged, "Staged", "Unstage all", "git-staged"),
+            (
+                true,
+                &data.staged,
+                tr!("git.staged"),
+                tr!("git.unstage_all"),
+                "git-staged",
+            ),
             (
                 false,
                 &data.unstaged,
-                "Changes",
-                "Stage all",
+                tr!("git.changes"),
+                tr!("git.stage_all"),
                 "git-unstaged",
             ),
         ] {
@@ -395,7 +392,11 @@ impl Workspace {
                 let path = file.path.clone();
                 let inspect = file.clone();
                 let preview = state.preview.as_ref().filter(|(f, ..)| f == file);
-                let action = if staged { "Unstage" } else { "Stage" };
+                let action = if staged {
+                    tr!("git.unstage")
+                } else {
+                    tr!("git.stage")
+                };
                 let row = row()
                     .w_full()
                     .gap(px(5.))
@@ -418,8 +419,8 @@ impl Workspace {
                                 12.,
                             ))
                             .child(label(path.clone(), 13., 18.).truncate().flex_1())
-                            .child(label(file.kind, 12., 17.).text_color(p.secondary))
-                            .tooltip(tip(format!("View diff for {path}")))
+                            .child(label(file_status(file.kind), 12., 17.).text_color(p.secondary))
+                            .tooltip(tip(tr!("git.view_diff", path = path)))
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 s.inspect_local(inspect.clone(), w, cx)
                             })),
@@ -436,7 +437,8 @@ impl Workspace {
                 block = block.child(row);
                 if let Some((_, diff, scroll)) = preview {
                     if diff.lines.is_empty() {
-                        block = block.child(label("No text changes", 12., 17.).text_color(p.muted));
+                        block =
+                            block.child(label(tr!("git.no_text"), 12., 17.).text_color(p.muted));
                     } else {
                         block =
                             block.child(diff_view(diff.clone(), scroll.clone(), i, px(224.), p));
@@ -451,13 +453,9 @@ impl Workspace {
             .any(|file| file.kind == "Untracked" && file.path.ends_with(".synctex.gz"))
         {
             body = body.child(
-                label(
-                    "Stage all includes untracked build outputs. Add generated files to .gitignore to keep them local.",
-                    12.,
-                    17.,
-                )
-                .whitespace_normal()
-                .text_color(p.secondary),
+                label(tr!("git.stage_help"), 12., 17.)
+                    .whitespace_normal()
+                    .text_color(p.secondary),
             );
         }
         col().flex_1().min_h_0().child(body)

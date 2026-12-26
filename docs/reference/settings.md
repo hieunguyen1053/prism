@@ -13,6 +13,7 @@ Open **Settings** from the sidebar. On main, use **Prism → Settings…** on ma
 
 | Goal | Where to look |
 | --- | --- |
+| Change the interface language on main | [General → Language](/docs/reference/languages) |
 | Switch to Vim or Emacs | [Editor → Keybindings](/docs/editor/shortcuts#vim-and-emacs) |
 | Control automatic compilation | [Compilation & PDF → Compilation](/docs/compilation/pdf-preview) |
 | Connect ChatGPT or an API | [Integrations](/docs/assistant/providers) |

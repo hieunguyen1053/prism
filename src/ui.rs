@@ -1,12 +1,12 @@
 use gpui::{prelude::*, *};
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonRounded, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::{Input, InputState, TextareaState};
 #[cfg(feature = "visual-tests")]
 use std::time::Duration;
 
 pub const FONT: &str = "Geist";
-pub const MONO: &str = "Menlo";
+pub const MONO: &str = "Geist Mono";
 pub const BLUE: u32 = 0x3a83f7;
 pub const FOCUS_BLUE: u32 = 0x63a8f8;
 pub const UI_FONT_SIZE: f32 = 14.;
@@ -264,6 +264,44 @@ pub fn center() -> Div {
 pub fn spacer() -> Div {
     div().flex_1().min_w_0().min_h_0()
 }
+// Update hints in place so an open form retains selection, undo and IME state.
+pub fn localized_input(
+    key: &'static str,
+    w: &mut Window,
+    cx: &mut Context<InputState>,
+) -> InputState {
+    cx.observe_global_in::<crate::i18n::Language>(w, move |state, w, cx| {
+        state.set_placeholder(tr!(key), w, cx);
+    })
+    .detach();
+    InputState::new(w, cx).placeholder(tr!(key))
+}
+
+pub fn localized_textarea(
+    key: &'static str,
+    w: &mut Window,
+    cx: &mut Context<TextareaState>,
+) -> TextareaState {
+    cx.observe_global_in::<crate::i18n::Language>(w, move |state, w, cx| {
+        state.set_placeholder(tr!(key), w, cx);
+    })
+    .detach();
+    TextareaState::new(w, cx).placeholder(tr!(key))
+}
+
+// The same set of tabs can need very different amounts of space after a
+// language change. Measure with GPUI's font fallback and cached line layout.
+pub fn label_width(text: impl Into<SharedString>, size: f32, w: &Window) -> f32 {
+    let text = text.into();
+    let mut run = w.text_style().to_run(text.len());
+    run.font.family = FONT.into();
+    run.font.weight = FontWeight::MEDIUM;
+    w.text_system()
+        .shape_line(text, px(size), &[run], None)
+        .width
+        .into()
+}
+
 pub fn label(s: impl Into<SharedString>, font: f32, height: f32) -> Div {
     div()
         .text_size(px(font))

@@ -118,9 +118,9 @@ impl Picker {
                     .child(label("Prism", 22., 30.).font_weight(FontWeight::SEMIBOLD)),
             );
         for (id, symbol, text, step) in [
-            ("home", "house", "Home", Step::Home),
-            ("new", "file-plus", "New", Step::Gallery),
-            ("open", "folder-open", "Open", Step::Open),
+            ("home", "house", tr!("picker.home"), Step::Home),
+            ("new", "file-plus", tr!("picker.new_tab"), Step::Gallery),
+            ("open", "folder-open", tr!("picker.open_tab"), Step::Open),
             ("github", "github", "GitHub", Step::GitHub),
         ] {
             let active = self.step == step;
@@ -159,7 +159,7 @@ impl Picker {
                     .hover(move |r| r.bg(p.hover))
                     .focus_visible(move |s| s.bg(p.hover))
                     .child(icon("settings", 18.))
-                    .child(title("Settings").truncate())
+                    .child(title(tr!("picker.settings")).truncate())
                     .on_click(cx.listener(|s, _, w, cx| {
                         crate::workspace::settings::open_from_picker(s.store.clone(), w, cx)
                     })),
@@ -177,14 +177,14 @@ impl Picker {
         }
         layout
             .content()
-            .child(heading("Home"))
+            .child(heading(tr!("picker.home")))
             .child(
                 row()
                     .mt(px(if layout.compact { 12. } else { 26. }))
                     .mb(px(14.))
                     .h(px(30.))
                     .flex_shrink_0()
-                    .child(section("New"))
+                    .child(section(tr!("picker.new_tab")))
                     .child(spacer())
                     .child(
                         row()
@@ -195,7 +195,7 @@ impl Picker {
                             .text_color(rgb(if p.dark { 0x90bbff } else { 0x245ec7 }))
                             .hover(|s| s.underline())
                             .focus_visible(|s| s.underline())
-                            .child(title("More templates"))
+                            .child(title(tr!("picker.more")))
                             .child(icon("chevron-right", 16.))
                             .on_click(cx.listener(|s, _, w, cx| s.go(Step::Gallery, w, cx))),
                     ),
@@ -207,7 +207,7 @@ impl Picker {
     pub(super) fn open_panel(&self, layout: &Layout, p: Palette, cx: &mut Context<Self>) -> Div {
         layout
             .content()
-            .child(heading("Open"))
+            .child(heading(tr!("picker.open_tab")))
             .child(
                 row()
                     .mt(px(24.))
@@ -220,7 +220,7 @@ impl Picker {
                             .px(px(16.))
                             .bg(p.hover)
                             .child(icon("file-text", 17.))
-                            .child("Open File")
+                            .child(tr!("picker.open_file"))
                             .on_click(cx.listener(|s, _, w, cx| s.choose_path(false, w, cx))),
                     ),
             )
@@ -234,14 +234,14 @@ impl Picker {
             .bg(p.btn)
             .text_color(p.btn_text)
             .child(icon("folder-open", 17.))
-            .child("Open Folder")
+            .child(tr!("picker.open"))
             .on_click(cx.listener(|s, _, w, cx| s.choose_path(true, w, cx)))
     }
 
     pub(super) fn recent_results(&self, cx: &App) -> impl Iterator<Item = (usize, &PathBuf)> {
-        let query = project::search_key(self.recent_query.read(cx).value().trim());
+        let query = crate::i18n::search_key(self.recent_query.read(cx).value().trim());
         self.recent.iter().enumerate().filter(move |(_, path)| {
-            query.is_empty() || project::search_key(&path.to_string_lossy()).contains(&query)
+            query.is_empty() || crate::i18n::search_key(&path.to_string_lossy()).contains(&query)
         })
     }
 
@@ -288,7 +288,7 @@ impl Picker {
                     )
                     .child(
                         icon_btn(("remove", i), "x", p)
-                            .tooltip("Remove from recent projects")
+                            .tooltip(tr!("picker.remove_recent"))
                             .opacity(0.)
                             .group_hover("recent", |s| s.opacity(1.))
                             .on_click(cx.listener(move |s, _, _, cx| {
@@ -319,9 +319,9 @@ impl Picker {
                     )
                     .child(
                         title(if empty {
-                            "Your recent projects will appear here"
+                            tr!("picker.empty_recent")
                         } else {
-                            "No matching projects"
+                            tr!("picker.no_recent")
                         })
                         .text_color(p.secondary),
                     )
@@ -337,7 +337,7 @@ impl Picker {
                 row()
                     .h(px(36.))
                     .flex_shrink_0()
-                    .child(section("Recent Projects"))
+                    .child(section(tr!("picker.recent")))
                     .child(spacer())
                     .when(!self.recent.is_empty(), |r| {
                         r.child(search(&self.recent_query, 250., p))
@@ -359,8 +359,8 @@ impl Picker {
         let mut matches = Vec::new();
         if self.category.is_none()
             && (query.trim().is_empty()
-                || project::search_key("Blank Document")
-                    .contains(&project::search_key(query.trim())))
+                || crate::i18n::search_key(tr!("picker.blank"))
+                    .contains(&crate::i18n::search_key(query.trim())))
         {
             matches.push(None);
         }
@@ -385,7 +385,7 @@ impl Picker {
             .enumerate()
         {
             let active = self.category == category;
-            let text = category.unwrap_or("All Templates");
+            let text = category.map(crate::i18n::text).unwrap_or(tr!("picker.all"));
             filters = filters.child(
                 row()
                     .id(("category", i))
@@ -427,11 +427,8 @@ impl Picker {
                     .justify_center()
                     .gap(px(8.))
                     .child(icon("search", 30.).text_color(p.muted))
-                    .child(section("No templates found"))
-                    .child(
-                        label("Try a different search term or category", 14., 20.)
-                            .text_color(p.secondary),
-                    ),
+                    .child(section(tr!("picker.no_templates")))
+                    .child(label(tr!("picker.try_again"), 14., 20.).text_color(p.secondary)),
             );
         }
         for group in matches.chunks(layout.columns) {
@@ -447,7 +444,7 @@ impl Picker {
                 row()
                     .gap(px(12.))
                     .flex_shrink_0()
-                    .child(heading("New"))
+                    .child(heading(tr!("picker.new_tab")))
                     .child(spacer())
                     .child(search(&self.query, layout.width.min(340.), p)),
             )
@@ -463,7 +460,7 @@ impl Picker {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let template = index.map(|i| &TEMPLATES[i]);
-        let name = template.map(|t| t.name).unwrap_or("Blank Document");
+        let name = template.map(Template::name).unwrap_or(tr!("picker.blank"));
         let thumb = index
             .and_then(|i| self.thumbnails.get(i))
             .and_then(Option::as_ref);
@@ -491,11 +488,11 @@ impl Picker {
                 d.child(icon("plus", 32.).text_color(rgb(BLUE)))
             });
         let tint = match template.map(|t| t.category) {
-            Some("Academic") => 0x7398ce,
-            Some("Professional") => 0x52ab99,
-            Some("Presentations") => 0x8874cf,
-            Some("Education") => 0xda9f54,
-            Some("Vietnamese") => 0xcf8370,
+            Some("template.academic") => 0x7398ce,
+            Some("template.professional") => 0x52ab99,
+            Some("template.presentations") => 0x8874cf,
+            Some("template.education") => 0xda9f54,
+            Some("template.vietnamese") => 0xcf8370,
             _ => 0x98a3b5,
         };
         col()
@@ -520,8 +517,8 @@ impl Picker {
             )
             .child(title(name).truncate())
             .tooltip(tip(template
-                .map(|t| t.description)
-                .unwrap_or("Start with an empty LaTeX file")))
+                .map(Template::description)
+                .unwrap_or(tr!("picker.blank_note"))))
             .on_click(cx.listener(move |s, _, w, cx| s.begin_setup(template, w, cx)))
     }
 }

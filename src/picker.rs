@@ -86,13 +86,20 @@ impl Picker {
                     .unwrap_or_else(|| store.home.clone())
                     .join("Prism")
             });
-        let query = cx.new(|cx| {
-            InputState::new(w, cx).placeholder(format!(
-                "Search templates…  {}",
-                crate::runtime::shortcut_label("K")
-            ))
+        let query = cx.new(|cx: &mut Context<InputState>| {
+            let hint = || {
+                tr!(
+                    "input.templates",
+                    shortcut = crate::runtime::shortcut_label("K")
+                )
+            };
+            cx.observe_global_in::<crate::i18n::Language>(w, move |state, w, cx| {
+                state.set_placeholder(hint(), w, cx);
+            })
+            .detach();
+            InputState::new(w, cx).placeholder(hint())
         });
-        let recent_query = cx.new(|cx| InputState::new(w, cx).placeholder("Search projects"));
+        let recent_query = cx.new(|cx| localized_input("picker.search_projects", w, cx));
         cx.subscribe_in(&query, w, |v, _, event: &InputEvent, w, cx| match event {
             InputEvent::Change => {
                 v.gallery_scroll.set_offset(point(px(0.), px(0.)));
@@ -136,6 +143,7 @@ impl Picker {
             let settings = &cx
                 .global::<crate::workspace::settings::SettingsUpdate>()
                 .values;
+            let language_changed = v.settings.language != settings.language;
             let theme_changed = v.settings.theme != settings.theme;
             let account_changed = v.settings.github_user != settings.github_user;
             v.settings.clone_from(settings);
@@ -144,6 +152,8 @@ impl Picker {
             }
             if theme_changed {
                 Palette::for_theme(&v.settings.theme, w).apply(w, cx);
+            }
+            if theme_changed || language_changed {
                 cx.notify()
             }
         })
@@ -230,7 +240,7 @@ impl Picker {
         cx: &mut Context<Self>,
     ) {
         if !root.is_dir() {
-            self.error = Some("Project folder is unavailable.".into());
+            self.error = Some(tr!("picker.unavailable").into());
             cx.notify();
             return;
         }
@@ -277,16 +287,16 @@ impl Picker {
 
     fn version_badge(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let (symbol, message) = if self.checking {
-            ("loader", "Checking installation…")
+            ("loader", tr!("picker.checking"))
         } else if self.version_error.is_some() {
-            ("refresh-cw", "Retry")
+            ("refresh-cw", tr!("common.retry"))
         } else {
-            ("circle-check", "Up to date")
+            ("circle-check", tr!("picker.current"))
         };
         let help = self
             .version_error
             .clone()
-            .unwrap_or_else(|| "Check the bundled components for this version of Prism. No online update channel is configured.".into());
+            .unwrap_or_else(|| tr!("picker.install_note").into());
         row()
             .gap(px(8.))
             .text_size(px(12.))

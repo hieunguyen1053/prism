@@ -189,8 +189,8 @@ pub struct Workspace {
     spell: documents::spelling::State,
     save_seq: u64,
 }
-fn input(placeholder: &str, w: &mut Window, cx: &mut App) -> Entity<InputState> {
-    cx.new(|cx| InputState::new(w, cx).placeholder(placeholder.to_owned()))
+fn input(placeholder: &'static str, w: &mut Window, cx: &mut App) -> Entity<InputState> {
+    cx.new(|cx| localized_input(placeholder, w, cx))
 }
 fn value(field: &Entity<InputState>, cx: &App) -> String {
     field.read(cx).value().to_string()
@@ -240,8 +240,8 @@ impl Workspace {
             root.file_name().unwrap_or_default().to_string_lossy()
         ));
         let _ = store.remember(root.clone());
-        let entry = input("Name", w, cx);
-        let search = input("Search files...", w, cx);
+        let entry = input("input.name", w, cx);
+        let search = input("input.files", w, cx);
         cx.subscribe_in(&entry, w, |s, _, ev: &InputEvent, w, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 s.submit_dialog(w, cx)
@@ -262,7 +262,7 @@ impl Workspace {
             cx.notify()
         })
         .detach();
-        let selection_input = input("Enter prompt...", w, cx);
+        let selection_input = input("input.prompt", w, cx);
         cx.subscribe_in(&selection_input, w, |s, _, e: &InputEvent, w, cx| {
             if matches!(e, InputEvent::PressEnter { shift: false, .. }) {
                 s.send_selection(false, w, cx);
@@ -273,7 +273,7 @@ impl Workspace {
         crate::zotero::expire_session(&mut settings);
         let settings_error = crate::auth::upgrade_account(&store, &mut settings)
             .err()
-            .map(|e| format!("Could not restore ChatGPT. {e:#}"));
+            .map(|e| tr!("settings.plan_error", error = format!("{e:#}")));
         // GPUI dispatches bound actions before ordinary key listeners. Intercept only
         // this window's shortcuts, while leaving normal editing and IME input intact.
         let handle = w.window_handle();
@@ -585,6 +585,12 @@ impl Workspace {
 
 impl Workspace {
     fn key(&mut self, e: &KeystrokeEvent, w: &mut Window, cx: &mut Context<Self>) {
+        // Leave candidate navigation, Enter, and Escape to the input method.
+        if self.active_editor().is_some_and(|editor| {
+            editor.focus_handle(cx).is_focused(w) && editor.read(cx).is_composing()
+        }) {
+            return;
+        }
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         let cmd = m.platform ^ m.control;

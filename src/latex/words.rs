@@ -2,20 +2,20 @@
 use regex::Regex;
 
 pub const METRICS: [&str; 8] = [
-    "Words",
-    "Words in Text",
-    "Words in Headers",
-    "Words outside text",
-    "Number of headers",
-    "Number of figures",
-    "Number of math inlines",
-    "Number of math displayed",
+    "metrics.words",
+    "metrics.text",
+    "metrics.headers",
+    "metrics.outside",
+    "metrics.sections",
+    "metrics.figures",
+    "metrics.inline",
+    "metrics.display",
 ];
 pub fn metrics(text: &str) -> [usize; 8] {
     let r = |s: &str| Regex::new(s).unwrap();
     let comments = r(r"(?m)(^|[^\\])%[^\n]*");
     let clean = comments.replace_all(text, "$1");
-    let words = r(r"\b[\p{L}\p{N}']+\b");
+    let words = r(r"\b[\p{L}\p{N}][\p{L}\p{N}\p{M}']*\b");
     let count = |s: &str| words.find_iter(s).count();
     let headings = r(r"\\(?:part|chapter|section|subsection|subsubsection)\*?\{([^}]*)\}");
     let header = headings.captures_iter(&clean).map(|m| count(&m[1])).sum();
@@ -48,6 +48,14 @@ pub fn metrics(text: &str) -> [usize; 8] {
 #[cfg(test)]
 mod tests {
     use super::metrics;
+
+    #[test]
+    fn vietnamese_accents_do_not_split_words() {
+        use unicode_normalization::UnicodeNormalization;
+        let text = "Tiếng Việt có dấu";
+        assert_eq!(metrics(text)[0], 4);
+        assert_eq!(metrics(text), metrics(&text.nfd().collect::<String>()));
+    }
 
     #[test]
     fn original_summary_for_standard_paper() {

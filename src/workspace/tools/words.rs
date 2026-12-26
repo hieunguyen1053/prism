@@ -77,7 +77,7 @@ impl Workspace {
                         .border_color(p.border)
                         .gap(px(12.))
                         .font_weight(FontWeight::LIGHT)
-                        .child(label(*name, 12., 16.).text_color(p.nav).w_full())
+                        .child(label(tr!(*name), 12., 16.).text_color(p.nav).w_full())
                         .child(label(value.to_string(), 20., 28.)),
                 );
             }

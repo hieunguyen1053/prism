@@ -16,6 +16,8 @@ Click the arrow beside a category to show its groups. Select a group to scroll t
 | Goal | Where to look |
 | --- | --- |
 | Choose Light, Dark or System | **General → Appearance** |
+| [Choose an interface language](/docs/reference/languages) | **General → Language → Interface language** |
+| [Check spelling](/docs/reference/languages#check-vietnamese-spelling) | **Editor → Spell Check** |
 | Change text size or wrapping | **Editor → Font & Layout** |
 | Switch between Default, Vim and Emacs | **Editor → Keybindings** |
 | Compile after edits | **Compilation & PDF → Compilation** |

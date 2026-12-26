@@ -1,4 +1,6 @@
 mod folds;
+mod problem;
+pub use problem::ProblemText;
 pub mod words;
 use crate::project::Kind;
 use gpui::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle, px, rgb};
@@ -27,6 +29,7 @@ pub enum OutlineKind {
 #[derive(Debug, Clone)]
 pub struct Heading {
     pub title: String,
+    pub line_title: bool,
     pub line: usize,
     pub range: Range<usize>,
     pub kind: OutlineKind,
@@ -35,7 +38,7 @@ pub struct Heading {
 pub struct Problem {
     pub range: Range<usize>,
     pub line: usize,
-    pub message: String,
+    pub message: ProblemText,
 }
 
 pub struct Syntax {
@@ -85,6 +88,7 @@ fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
         Some(trim_braces(span(text, group.byte_range())))
     };
     let kind = n.kind();
+    let mut line_title = false;
     let (kind, title) = match kind {
         "latex_include" => (OutlineKind::Include, field(n, "path")?.to_owned()),
         "import_include" => (
@@ -120,7 +124,10 @@ fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
             let title = detail
                 .filter(|t| !t.is_empty())
                 .map(str::to_owned)
-                .unwrap_or_else(|| format!("Line {}", n.start_position().row + 1));
+                .unwrap_or_else(|| {
+                    line_title = true;
+                    format!("Line {}", n.start_position().row + 1)
+                });
             (OutlineKind::Object(category), title)
         }
         _ => {
@@ -141,6 +148,7 @@ fn heading(n: tree_sitter::Node<'_>, text: &str) -> Option<Heading> {
     };
     Some(Heading {
         kind,
+        line_title,
         title: title.replace('\n', " "),
         line: n.start_position().row + 1,
         range: n.byte_range(),
@@ -270,7 +278,10 @@ impl Syntax {
                         self.problems.push(Problem {
                             range: n.byte_range(),
                             line,
-                            message: format!("Expected \\end{{{expected}}}, found \\end{{{env}}}"),
+                            message: ProblemText::ExpectedEnd {
+                                expected: format!("\\end{{{expected}}}"),
+                                found: format!("\\end{{{env}}}"),
+                            },
                         });
                     }
                 }
@@ -284,9 +295,9 @@ impl Syntax {
                         range,
                         line,
                         message: if n.is_missing() {
-                            format!("Missing {kind}")
+                            ProblemText::Missing(kind.into())
                         } else {
-                            "Unexpected LaTeX syntax. Check braces and environments.".into()
+                            ProblemText::Syntax
                         },
                     });
                 }
@@ -305,7 +316,7 @@ impl Syntax {
                         self.problems.push(Problem {
                             range,
                             line,
-                            message: format!("Missing \\end{{{env}}}"),
+                            message: ProblemText::Missing(format!("\\end{{{env}}}")),
                         })
                     }
                     return;

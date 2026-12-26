@@ -49,37 +49,36 @@ impl ContextInfo {
         caption: &str,
         label: &str,
     ) -> Result<String> {
-        let width = width
-            .trim()
-            .parse::<f32>()
-            .context("Enter a percentage between 1 and 100.")?;
+        let width = width.trim().parse::<f32>().context(tr!("figure.percent"))?;
         ensure!(
             width.is_finite() && (1.0..=100.0).contains(&width),
-            "Width must be between 1 and 100 percent."
+            "{}",
+            tr!("figure.width")
         );
         let place = place.trim();
         ensure!(
             place.chars().all(|c| "htbp!".contains(c)) && place.contains(['h', 't', 'b', 'p']),
-            "Use h, t, b, p and an optional ! for placement."
+            "{}",
+            tr!("figure.placement")
         );
         let label = label.trim();
-        ensure!(
-            valid_label(label),
-            "Choose a label with letters, digits or : . _ - /"
-        );
+        ensure!(valid_label(label), "{}", tr!("figure.label"));
         ensure!(
             label.is_empty() || !self.labels.contains(label),
-            "Label {label} is already in use."
+            "{}",
+            tr!("figure.duplicate", label = label)
         );
         ensure!(
             !rel.eq_ignore_ascii_case(&self.output_pdf()),
-            "Choose an image other than this document’s PDF."
+            "{}",
+            tr!("figure.doc")
         );
         let path = relative(&self.main, rel);
         ensure!(
             path.chars()
                 .all(|c| c.is_alphanumeric() || " .-_()/".contains(c)),
-            "Rename the image or folder to remove LaTeX special characters."
+            "{}",
+            tr!("figure.special")
         );
         let mut out = format!(
             "\\begin{{figure}}[{place}]\n  \\centering\n  \\includegraphics[width={:.4}\\linewidth]{{{path}}}\n",
@@ -132,11 +131,12 @@ pub(super) fn supported(path: &Path) -> bool {
 impl Asset {
     pub fn open(root: &Path, from: &Path, main: &str) -> Result<Self> {
         let path = from.canonicalize()?;
-        ensure!(supported(&path), "Choose a PNG, JPEG or PDF image.");
+        ensure!(supported(&path), "{}", tr!("figure.type"));
         let meta = path.metadata()?;
         ensure!(
             meta.is_file() && meta.len() <= 64 * 1024 * 1024,
-            "Choose an image up to 64 MiB."
+            "{}",
+            tr!("figure.size")
         );
         let external = !path.starts_with(root);
         let dest = if external {
@@ -151,11 +151,12 @@ impl Asset {
         let rel = dest
             .strip_prefix(root)?
             .to_str()
-            .context("Invalid image name")?
+            .context(tr!("figure.invalid"))?
             .replace(std::path::MAIN_SEPARATOR, "/");
         ensure!(
             project::project_path(root, &rel)? == dest,
-            "Invalid image path."
+            "{}",
+            tr!("figure.path")
         );
         let data = fs::read(&path)?;
         let preview = if path
@@ -167,14 +168,16 @@ impl Asset {
             let format = image::guess_format(&data)?;
             ensure!(
                 format == image::ImageFormat::from_path(&path)?,
-                "Image contents do not match the extension."
+                "{}",
+                tr!("figure.mismatch")
             );
             let (width, height) = image::ImageReader::new(std::io::Cursor::new(&data))
                 .with_guessed_format()?
                 .into_dimensions()?;
             ensure!(
                 width > 0 && height > 0 && u64::from(width) * u64::from(height) <= 48_000_000,
-                "Unsupported image dimensions."
+                "{}",
+                tr!("figure.dimensions")
             );
             let thumbnail = image::load_from_memory(&data)?.thumbnail(640, 480);
             let mut bytes = std::io::Cursor::new(Vec::new());
@@ -192,13 +195,9 @@ impl Asset {
     pub fn commit(&self, root: &Path) -> Result<()> {
         let path = project::project_path(root, &self.rel)?;
         if self.external {
-            project::persist_import(&path, self.data.as_slice())
-                .context("Cannot import this image. Choose the file again.")?;
+            project::persist_import(&path, self.data.as_slice()).context(tr!("figure.import"))?;
         } else {
-            ensure!(
-                fs::read(path)? == self.data,
-                "Image changed on disk. Choose it again."
-            );
+            ensure!(fs::read(path)? == self.data, "{}", tr!("figure.changed"));
         }
         Ok(())
     }
