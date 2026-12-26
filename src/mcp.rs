@@ -1,5 +1,7 @@
 //! One opt-in grant owned by one project window. The stdio process never
 //! receives a path to the checkout, app storage, or a model credential.
+mod config;
+pub use config::{Client, ManualField};
 mod protocol;
 mod scope;
 #[cfg(test)]
@@ -10,7 +12,6 @@ use crate::{
     review::{EditPreview, Proposal, Review},
 };
 use anyhow::{Context, Result, ensure};
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use scope::Scope;
 use std::{
     net::{Ipv4Addr, TcpListener},
@@ -124,14 +125,6 @@ impl Session {
     }
     pub fn sources(&self) -> impl Iterator<Item = &String> {
         self.service.scope.sources.keys()
-    }
-    pub fn config(&self) -> Result<String> {
-        ensure!(self.active(), "Session closed");
-        let executable = std::env::current_exe()?;
-        let grant = format!("{}.{}", self.port, URL_SAFE_NO_PAD.encode(&**self.key));
-        Ok(serde_json::to_string_pretty(&serde_json::json!({
-            "mcpServers":{"prism":{"command":executable,"args":["--mcp"],"env":{(ENV):grant}}}
-        }))?)
     }
     pub fn offer(&self) -> Option<Arc<Offer>> {
         self.service.pending.lock().unwrap().clone()

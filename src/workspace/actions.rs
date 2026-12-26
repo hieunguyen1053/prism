@@ -219,7 +219,8 @@ impl Workspace {
             Command::NextProblem | Command::PreviousProblem => {
                 self.step_problem(cmd == Command::PreviousProblem, w, cx)
             }
-            Command::Metrics | Command::Mcp => self.show_panel(Panel::Info, cx),
+            Command::Metrics => self.show_panel(Panel::Info, cx),
+            Command::Mcp => self.show_mcp_access(cx),
             Command::CitationHealth => self.show_panel(Panel::CitationHealth, cx),
             Command::History => self.show_panel(Panel::Version, cx),
             Command::Pdf => self.show_panel(Panel::Pdf, cx),

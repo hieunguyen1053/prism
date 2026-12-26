@@ -257,6 +257,9 @@ impl Workspace {
             .rounded(px(24.))
             .shadow(panel_shadows().to_vec())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)));
+        if dialog == &Dialog::McpSetup {
+            return self.mcp_setup_card(card, p, cx);
+        }
         if dialog == &Dialog::Commands {
             return self.command_card(card, p, cx);
         }
@@ -787,6 +790,11 @@ impl Workspace {
                             .on_click(cx.listener(move |s, _, _, cx| s.external_editor(i, cx))),
                     );
                 }
+            }
+            Popup::McpAccess => {
+                count = 2;
+                width = 216.;
+                menu = self.mcp_access_menu(menu, p, cx);
             }
             Popup::Zoom(inline) => {
                 let inline = *inline;

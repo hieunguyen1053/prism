@@ -48,6 +48,7 @@ similar = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "time", "net", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
+toml = "0.8"
 tree-sitter = "0.27.2"
 tree-sitter-latex = { package = "codebook-tree-sitter-latex", version = "=0.6.1" }
 unicode-segmentation = "1"
