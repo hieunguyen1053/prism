@@ -536,18 +536,65 @@ impl Workspace {
         }
         first..end
     }
-    fn pdf_toolbar(&self, inline: bool, width: f32, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn pdf_toolbar(
+        &self,
+        inline: bool,
+        width: f32,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let view = self.pdf_ref(inline).unwrap();
-        let compact = !inline && width < 510.;
+        let compact = width < if inline { 330. } else { 510. };
+        let gap = if compact { 2. } else { 4. };
+        let arrow_size = if compact { 24. } else { 28. };
+        let arrows = width > if inline { 305. } else { 375. };
+        let busy = self.build.job.is_some();
+        let compile = if busy {
+            tr!("pdf.compiling")
+        } else {
+            tr!("command.compile")
+        };
+        let draft_label = tr!("pdf.draft_label");
+        let zoom = match view.zoom {
+            Zoom::Width => tr!("pdf.fit_width").to_string(),
+            Zoom::Height => tr!("pdf.fit_height").to_string(),
+            Zoom::Percent(n) => format!("{:.0}%", n * 100.),
+        };
+        // Reserve the icon buttons and page counter first. Long translations
+        // can otherwise push History out of the panel even at its normal width.
+        let mut available = width - 16.;
+        if !inline {
+            let compile_icon = if compact { 34. } else { 42. };
+            available -= compile_icon + 36. + 2. * gap;
+        }
+        if !view.pages.is_empty() {
+            let pages = label_width(format!("/ {}", view.pages.len()), 12., w);
+            let zoom_icons = if compact { 48. } else { 62. };
+            available -= 34. + pages + 5. + zoom_icons + 4. * gap;
+            if arrows {
+                available -= 2. * (arrow_size + gap);
+            }
+        }
+        let mut fits = |space: f32| {
+            if available < space {
+                return false;
+            }
+            available -= space;
+            true
+        };
+        let show_draft =
+            !inline && width > 307. && fits(label_width(draft_label, 14., w) + 20. + gap);
+        let show_compile = !inline && fits(label_width(compile, 14., w) + 6.);
+        let show_zoom = !view.pages.is_empty() && fits(label_width(zoom.clone(), 14., w) - 14.);
         let mut bar = row()
             .w_full()
             .flex_shrink_0()
             .px(px(8.))
             .h(px(48.))
-            .gap(px(if compact { 2. } else { 4. }))
+            .gap(px(gap))
             .text_size(px(12.))
             .text_color(p.text);
-        let busy = self.build.job.is_some();
         if !inline {
             bar = bar.child(
                 button("compile")
@@ -560,13 +607,8 @@ impl Workspace {
                     .gap(px(6.))
                     .shadow_sm()
                     .child(icon(if busy { "loader" } else { "refresh-cw" }, 14.))
-                    .when(width >= 440. || view.pages.is_empty(), |s| {
-                        s.child(if busy {
-                            tr!("pdf.compiling")
-                        } else {
-                            tr!("command.compile")
-                        })
-                    })
+                    .accessibility_label(if busy { tr!("pdf.cancel") } else { compile })
+                    .when(show_compile, |s| s.child(compile))
                     .tooltip(if busy {
                         tr!("pdf.cancel").to_owned()
                     } else {
@@ -584,7 +626,7 @@ impl Workspace {
                         }
                     })),
             );
-            if width > 307. {
+            if show_draft {
                 let draft = self.build.draft;
                 let help = if draft {
                     tr!("pdf.build")
@@ -598,7 +640,7 @@ impl Workspace {
                         .h(px(30.))
                         .text_size(px(12.))
                         .when(draft, |b| b.bg(p.btn).text_color(p.btn_text))
-                        .child(tr!("pdf.draft_label"))
+                        .child(draft_label)
                         .tooltip(help)
                         .on_click(cx.listener(|s, _, w, cx| s.toggle_draft(w, cx))),
                 );
@@ -611,10 +653,10 @@ impl Workspace {
             let muted = p.secondary;
             let item = |key, symbol| {
                 icon_btn(key, symbol, p)
-                    .size(px(if compact { 24. } else { 28. }))
+                    .size(px(arrow_size))
                     .text_color(muted)
             };
-            if width > if inline { 305. } else { 375. } {
+            if arrows {
                 bar = bar.child(
                     item(if inline { "up-i" } else { "up" }, "chevron-up")
                         .when(page == 0, |s| s.opacity(0.5))
@@ -667,7 +709,7 @@ impl Workspace {
                 );
             }
             bar = bar.child(label(format!("/ {count}"), 12., 16.).text_color(muted));
-            if width > if inline { 305. } else { 375. } {
+            if arrows {
                 bar = bar.child(
                     item(if inline { "down-i" } else { "down" }, "chevron-down")
                         .when(page + 1 >= count, |s| s.opacity(0.5))
@@ -680,11 +722,6 @@ impl Workspace {
                         })),
                 );
             }
-            let zoom = match view.zoom {
-                Zoom::Width => tr!("pdf.fit_width").to_string(),
-                Zoom::Height => tr!("pdf.fit_height").to_string(),
-                Zoom::Percent(n) => format!("{:.0}%", n * 100.),
-            };
             bar = bar
                 .child(div().h(px(36.)).w(px(1.)).ml(px(4.)).bg(p.border_light))
                 .child(
@@ -694,8 +731,9 @@ impl Workspace {
                         .bg(p.hover)
                         .text_size(px(12.))
                         .font_weight(FontWeight::NORMAL)
+                        .accessibility_label(tr!("pdf.zoom", zoom = zoom.as_str()))
                         .map(|b| {
-                            if !inline && width < 300. {
+                            if !show_zoom {
                                 b.child(icon("search", 14.))
                                     .tooltip(tr!("pdf.zoom", zoom = zoom))
                             } else {
@@ -717,6 +755,7 @@ impl Workspace {
                     .child(icon("rotate-ccw-clock", 16.))
                     .when(open, |s| s.bg(p.active))
                     .tooltip(tr!("git.history"))
+                    .accessibility_label(tr!("git.history"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |s, e: &MouseDownEvent, _, cx| {
@@ -771,7 +810,7 @@ impl Workspace {
             .when(inline, |s| s.rounded(px(PANEL_RADIUS)))
             .bg(if inline { p.panel } else { p.right_panel })
             .text_color(p.text)
-            .child(self.pdf_toolbar(inline, width, p, cx));
+            .child(self.pdf_toolbar(inline, width, p, w, cx));
         if badge {
             let status = if view.draft {
                 tr!("pdf.shown")

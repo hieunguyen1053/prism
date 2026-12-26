@@ -180,6 +180,18 @@ impl Workspace {
         );
         d.until("PDF raster", |s, _| s.preview.has_raster()).await?;
         d.shot("language-project")?;
+        // The last toolbar control must still be reachable with translated
+        // labels at the default panel width.
+        let history_x =
+            d.cx.update(|w, _| f32::from(w.viewport_size().width) - 2. * FRAME_GAP - 26.)?;
+        let history_y = menus::height() + 2. * FRAME_GAP + 24.;
+        d.click(history_x, history_y).await?;
+        ensure!(
+            d.read(|s, _| s.history_popover())?,
+            "History is visible on the Vietnamese PDF toolbar"
+        );
+        d.click(history_x, history_y).await?;
+        ensure!(d.read(|s, _| !s.history_popover())?, "Dismiss PDF history");
         Self::exercise_live(d).await?;
 
         // Legacy T1 is intentionally incompatible. The author still gets the
