@@ -26,6 +26,8 @@ cp LICENSE licenses/*.txt "$res/licenses/"
 "$py/bin/python3" -I -B scripts/notices.py "$stage/dependencies.json" "$res/licenses/Dependencies.txt"
 install -m 755 .work/vendor/tectonic .work/vendor/tex-fmt "$res/"
 rsync -r --exclude='*.lock' --exclude='*.prefetch' .work/vendor/tex-cache/ "$res/tex-cache/"
+# Other accounts must be able to read the bundled formats in /Applications.
+chmod -R u=rwX,go=rX "$res/tex-cache"
 
 # Default to ad hoc for local builds. Only use an identity explicitly supplied
 # for a release. Tests never request access to a signing key.

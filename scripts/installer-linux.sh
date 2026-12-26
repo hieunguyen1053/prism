@@ -51,6 +51,10 @@ dpkg-deb --root-owner-group --build "$root" "$stage/$deb"
 dpkg-deb --info "$stage/$deb"
 dpkg-deb --extract "$stage/$deb" "$stage/install"
 (cd "$stage/install" && md5sum --quiet -c "$root/DEBIAN/md5sums")
+if find "$stage/install/usr" \( -type d ! -perm -005 -o -type f ! -perm -004 \) | grep .; then
+  echo "The root-owned package must be readable by ordinary users." >&2
+  exit 1
+fi
 PRISM_HOME="$stage/profile" "$stage/install/usr/bin/prism-latex" --self-check
 [[ ! -e "dist/$deb" && ! -L "dist/$deb" ]] || { echo "Already exists: dist/$deb" >&2; exit 1; }
 mv "$stage/$deb" dist/
