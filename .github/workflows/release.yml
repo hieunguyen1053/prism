@@ -2,8 +2,7 @@ name: Release desktop builds
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -13,109 +12,42 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check tag against Cargo version
-        shell: bash
+      - name: Check stable tag and release notes
         run: |
-          version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version v$version" >&2
-            exit 1
-          fi
+          version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "v$version" ]]
+          test -s "packaging/releases/$version.md"
 
   build:
-    env:
-      PRISM_GITHUB_CLIENT_ID: ${{ vars.PRISM_GITHUB_CLIENT_ID }}
     needs: validate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            artifact: prism-macos-arm64
-            assets: |
-              dist/Prism-macOS-arm64.zip
-              dist/Prism-macOS-arm64.zip.sha256
-          - os: ubuntu-24.04
-            artifact: prism-linux-x86_64
-            assets: |
-              dist/Prism-Linux-x86_64.tar.gz
-              dist/Prism-Linux-x86_64.tar.gz.sha256
-          - os: windows-2022
-            artifact: prism-windows-x64
-            assets: |
-              dist/Prism-Windows-x64.zip
-              dist/Prism-Windows-x64.zip.sha256
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Set up MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Install LLVM for bindgen
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install llvm --yes --no-progress
-          "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libfontconfig-dev \
-            libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev \
-            libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan1 libdbus-1-dev
-
-      - name: Ensure uv is available
-        if: runner.os == 'macOS'
-        run: |
-          if ! command -v uv >/dev/null 2>&1; then
-            brew install uv
-          fi
-
-      - name: Package Windows
-        if: runner.os == 'Windows'
-        run: .\scripts\prism.ps1 package
-
-      - name: Package macOS or Linux
-        if: runner.os != 'Windows'
-        run: scripts/prism package
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.assets }}
-          if-no-files-found: error
-          compression-level: 0
+    uses: ./.github/workflows/desktop.yml
 
   publish:
-    needs: [validate, build]
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: prism-*
-          path: release-assets
+          pattern: installer-prism-*
+          path: .work/release
           merge-multiple: true
-      - name: Publish GitHub Release
+      - name: Verify all three installers and prepare release notes
+        run: scripts/release-assets.sh .work/release
+      - name: Verify draft downloads before publishing
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        shell: bash
         run: |
-          mapfile -d '' assets < <(find release-assets -maxdepth 1 -type f -print0)
-          if [[ ${#assets[@]} -ne 6 ]]; then
-            echo "Expected six release files, found ${#assets[@]}" >&2
-            exit 1
-          fi
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --title "$TAG" --generate-notes
-          fi
+          cd .work/release
+          gh release create "$TAG" --draft --verify-tag --title "Prism ${TAG#v}" \
+            --notes-file RELEASE.md *.dmg *.exe *.deb SHA256SUMS.txt
+          gh release download "$TAG" --dir verify
+          cmp SHA256SUMS.txt verify/SHA256SUMS.txt
+          (cd verify && sha256sum --check --strict SHA256SUMS.txt)
+          gh release edit "$TAG" --draft=false --latest

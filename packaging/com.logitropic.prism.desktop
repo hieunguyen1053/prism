@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Prism
+GenericName=LaTeX Editor
+Comment=Write LaTeX and preview your PDF
+Exec=prism-latex %f
+Icon=com.logitropic.prism
+Terminal=false
+Categories=Office;TextEditor;
+MimeType=text/x-tex;
