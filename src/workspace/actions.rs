@@ -82,6 +82,7 @@ impl Command {
             Self::CloseTab => s.chat.mode != ChatMode::Maximum && tab.is_some(),
             Self::FocusEditor => tab.is_some_and(|t| t.editor.is_some() && t.merge.is_none()),
             Self::Outline => s.has_outline(),
+            Self::CreateEntry => s.can_create_history(),
             Self::NewChat => !s.chat.busy(),
             Self::Capture => s.preview.can_capture(),
             Self::OpenFile => s.files.iter().any(|f| f.kind != Kind::Folder),
@@ -96,6 +97,7 @@ impl Command {
         let alias = match self {
             Self::Metrics => "show word count and document information",
             Self::Mcp => "for this project",
+            Self::FindEntry | Self::Timeline => "local history",
             Self::Log | Self::History | Self::Pdf | Self::DebugInfo => "show",
             _ => "",
         };
@@ -230,6 +232,9 @@ impl Workspace {
             Command::Files => self.side = Side::Files,
             Command::Chats => self.side = Side::Chats,
             Command::Outline => self.outline = !self.outline,
+            Command::Timeline => self.toggle_timeline(cx),
+            Command::CreateEntry => self.create_history(w, cx),
+            Command::FindEntry => self.modal(Dialog::HistorySearch, w, cx),
             Command::FocusEditor => {
                 self.tools.compare = None;
                 self.chat.mode = ChatMode::Minimal;

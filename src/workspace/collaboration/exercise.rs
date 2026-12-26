@@ -16,6 +16,12 @@ impl Workspace {
             "The Git button opens Tools → Version without initializing Git"
         );
         d.shot("git-start")?;
+        d.click(1150., 181.).await?;
+        ensure!(
+            d.read(|s, _| s.timeline.open && s.side == Side::Files)? && !root.join(".git").exists(),
+            "Local History must work before Git setup"
+        );
+        d.menu("View", "Toggle Timeline").await?;
         fs::write(root.join(".gitignore"), "/main.pdf\n*.synctex.gz\n")?;
         d.click(1011., 181.).await?;
         d.until("Initialize project Git", |s, _| {
@@ -130,7 +136,7 @@ impl Workspace {
             s.tools
                 .compare
                 .as_ref()
-                .is_some_and(|view| view.page.is_some())
+                .is_some_and(|view| view.git_page().is_some())
         })
         .await?;
         d.shot("git-commit-diff")?;
@@ -152,7 +158,7 @@ impl Workspace {
             s.tools
                 .compare
                 .as_ref()
-                .is_some_and(|view| view.page.is_some())
+                .is_some_and(|view| view.git_page().is_some())
         })
         .await?;
         d.shot("git-restore")?;

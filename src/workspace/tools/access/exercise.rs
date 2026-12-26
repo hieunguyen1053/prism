@@ -260,12 +260,28 @@ impl Workspace {
         );
         d.frame().await?;
         d.shot("mcp-applied")?;
+        local_history::worker::flush()?;
+        let archive = local_history::Archive::new(&root);
+        ensure!(
+            archive
+                .list("main.tex")?
+                .first()
+                .is_some_and(|v| v.source == local_history::Source::AiEdit),
+            "Approved external edits have local history"
+        );
         d.change(|s, w, cx| s.decide_review(None, false, w, cx))?;
         d.until("Revert", |s, _| {
             s.build.job.is_none() && s.tools.access.preview.is_none()
         })
         .await?;
         ensure!(fs::read_to_string(file)? == original);
+        local_history::worker::flush()?;
+        ensure!(
+            archive
+                .list("main.tex")?
+                .first()
+                .is_some_and(|v| v.source == local_history::Source::AiReverted)
+        );
         click(d, "access").await?;
         click(d, "mcp-off").await?;
         d.until("Revoke", |s, _| s.tools.access.session.is_none())

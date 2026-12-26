@@ -244,6 +244,9 @@ impl Workspace {
         if self.has_outline() {
             main = main.child(self.outline_panel(p, w, cx));
         }
+        if files {
+            main = main.child(self.timeline_panel(p, w, cx));
+        }
         let footer_button = |id, symbol: &str, name, open| {
             button(id)
                 .h(px(40.))

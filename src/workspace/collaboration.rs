@@ -29,7 +29,7 @@ pub(super) struct State {
     sync: sync::BranchSync,
     changes: changes::Changes,
     discussions: discussions::Discussions,
-    busy: bool,
+    pub(super) busy: bool,
     error: String,
     status: String,
 }

@@ -79,6 +79,9 @@ impl Workspace {
         if was.keymap != self.settings.keymap {
             self.editing = Default::default();
         }
+        if was.local_history != self.settings.local_history {
+            self.refresh_timeline(cx);
+        }
         if was.github_user != self.settings.github_user {
             self.reset_github_form();
         }
@@ -185,12 +188,23 @@ impl Workspace {
         }
         let file = project::project_path(&self.root, &new.file)?;
         let existing = if file.exists() {
-            project::read(&self.root, &new.file)?
+            Some(project::read(&self.root, &new.file)?)
         } else {
-            String::new()
+            None
         };
-        let merged = zotero::merge(&existing, previous.as_ref(), &new)?;
+        let merged = zotero::merge(
+            existing.as_deref().unwrap_or_default(),
+            previous.as_ref(),
+            &new,
+        )?;
         project::atomic_write(&file, merged.as_bytes())?;
+        self.record_history(
+            &new.file,
+            existing.as_deref(),
+            Some(&merged),
+            local_history::Source::Bibliography,
+            cx,
+        );
         self.store.set(&key, &new)?;
         self.refresh_project(w, cx);
         Ok(format!(

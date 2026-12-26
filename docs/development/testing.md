@@ -25,6 +25,10 @@ On macOS, run `scripts/prism build --locked --features visual-tests` followed by
 
 Run `scripts/test-gui.sh target/debug/prism git` to exercise the sidebar shortcut, **Tools → Version**, staging, commits, tags, restore, comments and sync with a temporary local remote. The GitHub setup tests use sample account data.
 
+Run `scripts/test-gui.sh target/debug/prism outline` to check Outline navigation, folding, filters, both themes and scrolling through 10,000 entries.
+
+Run `scripts/test-gui.sh target/debug/prism timeline` to test autosaves, local comparisons, unsaved backups, recovery of deleted files and the combined Git timeline in an isolated profile.
+
 Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
 
 Use the modes supported by the current checkout’s `scripts/test-gui.sh`. Check both themes when changing a visual component. For a compilation change, include a failing document and verify that the last successful PDF survives.

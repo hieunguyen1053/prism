@@ -75,7 +75,7 @@ Writing and image actions use Chat Composer. Literature Review, Citation Verific
 
 ## [Git & Collaboration #8](https://github.com/hieunguyen1053/prism/issues/8)
 
-Manage versions, branches and feedback in the project’s Git repository from **Tools → Version**. The sidebar Git button opens the same tab.
+Use **Files → Timeline** to compare and restore local file versions without a commit. Manage branches, commits and feedback in the project’s Git repository from **Tools → Version**. The sidebar Git button opens the same tab.
 
 | Feature | What you can do |
 | --- | --- |

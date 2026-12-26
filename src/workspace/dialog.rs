@@ -62,7 +62,9 @@ impl Workspace {
         self.check_file_action(old)?;
         self.save_all(cx)?;
         let changes_root = inside(&self.build.root, old);
+        let folder = self.root.join(old).is_dir();
         project::relocate(&self.root, old, new)?;
+        self.move_history(old, new, folder, cx);
         let rename = |name: &str| {
             if inside(name, old) {
                 name.replacen(old, new, 1)
@@ -101,6 +103,7 @@ impl Workspace {
             self.start_preview(w, cx);
         }
         self.tools.compare = None;
+        self.timeline_file_changed(cx);
         cx.notify();
         Ok(())
     }
@@ -172,9 +175,7 @@ impl Workspace {
             Dialog::Delete(old) => {
                 self.check_file_action(&old)?;
                 self.save_all(cx)?;
-                let file = project::project_path(&self.root, &old)?;
-                trash::delete(&file)
-                    .map_err(|e| anyhow::anyhow!("Could not move to the system Trash: {e}"))?;
+                self.trash_with_history(&old, cx)?;
                 self.load_files(cx);
                 for i in (0..self.tabs.len()).rev() {
                     if inside(&self.tabs[i].rel, &old) {
@@ -184,11 +185,17 @@ impl Workspace {
                 self.dismiss(w, cx);
             }
             Dialog::Conflict(rel) => {
-                if let Some(t) = self.tabs.iter_mut().find(|t| t.rel == rel) {
-                    t.write(&self.root, true)?;
-                    self.store.set(&self.recovery_key(&rel), &())?;
+                if let Some(i) = self.tabs.iter().position(|t| t.rel == rel) {
+                    self.write_tab(i, true, cx)?;
                 }
                 self.dismiss(w, cx)
+            }
+            Dialog::HistoryCreate(_)
+            | Dialog::HistoryRename(_)
+            | Dialog::HistoryDelete(_)
+            | Dialog::HistoryClear
+            | Dialog::HistoryRestore(_) => {
+                self.history_action(d, name, w, cx)?;
             }
             Dialog::GitTag(id) => {
                 crate::vcs::branches::create_tag(&self.root, &id, name)?;
@@ -224,7 +231,9 @@ impl Workspace {
         let Some(dialog) = self.dialog.clone() else {
             return;
         };
-        if dialog == Dialog::Search {
+        if dialog == Dialog::HistorySearch {
+            self.choose_history_search(w, cx);
+        } else if dialog == Dialog::Search {
             if let Some(rel) = self.search_results(cx).get(self.search_index) {
                 self.dismiss(w, cx);
                 self.open_tab(rel.clone(), w, cx);
@@ -258,6 +267,9 @@ impl Workspace {
         }
         if dialog == &Dialog::ProjectSearch {
             return self.search_card(card, p, cx);
+        }
+        if dialog == &Dialog::HistorySearch {
+            return self.history_search_dialog(card, p, cx);
         }
         if dialog == &Dialog::Search {
             let files = self.search_results(cx);
@@ -507,6 +519,36 @@ impl Workspace {
                 true,
             ),
             Dialog::Rename(_) => ("Rename".into(), "Enter the new name.", "Rename", true),
+            Dialog::HistoryCreate(path) => (
+                format!("Create entry for {}", basename(path)),
+                "Name a local copy of the current editor contents.",
+                "Create",
+                true,
+            ),
+            Dialog::HistoryRename(_) => (
+                "Rename Local History Entry".into(),
+                "Enter a new name for this entry.",
+                "Rename",
+                true,
+            ),
+            Dialog::HistoryDelete(item) => (
+                format!("Delete “{}”?", item.title),
+                "Permanently delete this local copy. The current file stays unchanged.",
+                "Delete",
+                false,
+            ),
+            Dialog::HistoryClear => (
+                "Delete all local history for this project?".into(),
+                "This permanently deletes all local entries, including named copies and deleted files. Project files and Git commits stay unchanged.",
+                "Delete All",
+                false,
+            ),
+            Dialog::HistoryRestore(path) => (
+                format!("Restore {}?", path),
+                "Replace the file with the previewed version. Prism will keep a local copy of the current contents, including any unsaved edits.",
+                "Restore",
+                false,
+            ),
             Dialog::DeleteChat(_) => (
                 "Delete Session?".into(),
                 "This will permanently delete the session and its transcript.",
@@ -654,8 +696,11 @@ impl Workspace {
             .p(px(if selector_menu { 6. } else { 5. }))
             .shadow(shadow)
             .on_mouse_down_out(cx.listener(|v, e: &MouseDownEvent, _, cx| {
+                // The trigger's click toggles this menu on release.
                 let trigger = match v.menu {
                     Some((Popup::OutlineFilter, _)) => Some(v.document_outline.filter_button.get()),
+                    Some((Popup::TimelineFilter, _)) => Some(v.timeline.buttons.get()[0]),
+                    Some((Popup::TimelineActions, _)) => Some(v.timeline.buttons.get()[1]),
                     _ => None,
                 };
                 if trigger.is_some_and(|bounds| bounds.contains(&e.position)) {
@@ -666,6 +711,9 @@ impl Workspace {
             }));
         let (mut count, mut width) = (3, 178.);
         match popup {
+            Popup::TimelineFilter => return self.timeline_menu(menu, true, p, cx),
+            Popup::TimelineActions => return self.timeline_menu(menu, false, p, cx),
+            Popup::TimelineEntry(item) => return self.version_menu(menu, item, *at, p, w, cx),
             Popup::OutlineFilter => return self.outline_menu(menu, p, cx),
             Popup::NewChat => {
                 count = 1;
@@ -712,6 +760,19 @@ impl Workspace {
                 }
                 if is_file {
                     count = if add { 6 } else { 3 };
+                    if !add && local_history::supported(folder) {
+                        count += 1;
+                        width = 190.;
+                        let path = folder.clone();
+                        menu = menu.child(
+                            menu_item("open-timeline", "rotate-ccw-clock", "Open Timeline", p)
+                                .on_click(cx.listener(move |s, _, w, cx| {
+                                    s.menu = None;
+                                    s.open_tab(path.clone(), w, cx);
+                                    s.show_timeline(cx);
+                                })),
+                        );
+                    }
                     for (i, (sym, name)) in [
                         ("pencil", "Rename"),
                         ("folder-open", "Reveal in Finder"),

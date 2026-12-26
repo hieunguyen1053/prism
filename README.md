@@ -18,7 +18,7 @@ Prism brings your source files, references and PDF into one desktop application.
 - Write LaTeX with an outline, project search and reference previews.
 - Compile with Tectonic and inspect pages rendered by MuPDF.
 - Organize sources with BibTeX and Zotero.
-- Review revisions and collaborate through Git.
+- Restore saved files with [Local History](docs/collaboration/local-history.md) or review revisions and collaborate through Git.
 - Connect an eligible ChatGPT account or an OpenAI-compatible API and review proposed edits before keeping them.
 
 Prism is written in Rust with GPUI. Project files stay on your machine. When you use Chat, the selected provider receives the conversation and relevant context. Read about [privacy and data sharing](https://prism.logitropic.com/docs/reference/privacy).

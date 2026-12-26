@@ -17,20 +17,49 @@ pub struct Revision {
 }
 
 pub fn list(root: &Path, limit: usize) -> Result<Vec<Revision>> {
+    revisions(root, None, limit)
+}
+
+/// Timeline only offers commits with a readable version of the selected file.
+pub fn for_file(root: &Path, rel: &str, limit: usize) -> Result<Vec<Revision>> {
+    ensure!(privacy::visible(rel), "Private file.");
+    revisions(root, Some(Path::new(rel)), limit)
+}
+
+fn revisions(root: &Path, path: Option<&Path>, limit: usize) -> Result<Vec<Revision>> {
     let repo = repository(root)?;
     let Some(tip) = Head::read(&repo)?.id else {
         return Ok(vec![]);
     };
     let mut tags = HashMap::<Oid, Vec<String>>::new();
-    for tag in branches::tags(&repo)? {
-        tags.entry(tag.commit).or_default().push(tag.name);
+    if path.is_none() {
+        for tag in branches::tags(&repo)? {
+            tags.entry(tag.commit).or_default().push(tag.name);
+        }
     }
     let mut walk = repo.revwalk()?;
     walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)?;
     walk.push(tip)?;
     let mut out = Vec::new();
-    for id in walk.take(limit) {
+    for id in walk {
+        if out.len() == limit {
+            break;
+        }
         let c = repo.find_commit(id?)?;
+        if let Some(path) = path {
+            let blob = |tree: git2::Tree<'_>| {
+                tree.get_path(path)
+                    .ok()
+                    .filter(|e| matches!(e.filemode(), 0o100644 | 0o100755))
+                    .map(|e| e.id())
+            };
+            let Some(version) = blob(c.tree()?) else {
+                continue;
+            };
+            if c.parent_count() > 0 && blob(c.parent(0)?.tree()?) == Some(version) {
+                continue;
+            }
+        }
         let title = |s: Option<&str>, fallback: &str| {
             s.filter(|s| !privacy::credential(s.as_bytes()))
                 .unwrap_or(fallback)
@@ -257,6 +286,25 @@ mod tests {
     use super::*;
     use crate::vcs::fixture;
     use std::fs;
+
+    #[test]
+    fn file_history_skips_unrelated_commits_without_touching_the_index() -> Result<()> {
+        let (_dir, root, _, _) = fixture::pair()?;
+        let first = list(&root, 1)?.remove(0);
+        fs::write(root.join("chapter.tex"), "Chapter change\n")?;
+        fixture::commit(&root, &["chapter.tex"])?;
+        fs::write(root.join("main.tex"), "Main change\n")?;
+        let last = fixture::commit(&root, &["main.tex"])?;
+        let index = fs::read(root.join(".git/index"))?;
+        let rows = for_file(&root, "main.tex", 50)?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].id, last.to_string());
+        assert_eq!(rows[1].id, first.id);
+        assert_eq!(for_file(&root, "chapter.tex", 1)?.len(), 1);
+        assert!(for_file(&root, "untracked.tex", 50)?.is_empty());
+        assert_eq!(index, fs::read(root.join(".git/index"))?);
+        Ok(())
+    }
 
     #[test]
     fn pages_remain_pinned_and_stale_restores_refuse_a_new_head() -> Result<()> {
