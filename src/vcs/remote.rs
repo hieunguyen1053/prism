@@ -1,11 +1,13 @@
 //! Use the system Git transport and its OS credential helper. Network calls
 //! always specify one destination and refspec. Never show a credential URL,
 //! run a project hook, follow tags, recurse into submodules or alter FETCH_HEAD.
+use crate::github::{self, Account};
 use anyhow::{Context, Result, bail, ensure};
+use base64::Engine as _;
 use git2::Repository;
 use std::{
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -78,6 +80,78 @@ fn endpoint(raw: &str) -> Result<String> {
 }
 
 impl Remote {
+    /// Clone in a new sibling directory. Never let a remote checkout overwrite
+    /// an existing project or leave a half-written destination on failure.
+    pub(crate) fn clone_into(
+        url: &str,
+        parent: &Path,
+        name: &str,
+        account: Option<&Account>,
+    ) -> Result<PathBuf> {
+        let url = endpoint(url)?;
+        let remote = Self {
+            name: "origin".into(),
+            fetch: url.clone(),
+            push: url.clone(),
+        };
+        std::fs::create_dir_all(parent)?;
+        let parent = parent.canonicalize()?;
+        ensure!(
+            Path::new(name).file_name() == Some(std::ffi::OsStr::new(name)),
+            "Choose a valid destination folder."
+        );
+        let dest = crate::project::project_path(&parent, name)?;
+        ensure!(
+            !dest.try_exists()?,
+            "The destination already exists. Choose another folder."
+        );
+        let temp = tempfile::Builder::new()
+            .prefix(".git-import-")
+            .tempdir_in(&parent)?;
+        remote.run(
+            temp.path(),
+            false,
+            account,
+            &[
+                "clone",
+                "--no-checkout",
+                "--no-local",
+                "--no-recurse-submodules",
+                "--template=",
+                "--",
+                &url,
+                "checkout",
+            ],
+        )?;
+        let work = temp.path().join("checkout");
+        {
+            let repo = super::repository(&work)?;
+            ensure!(
+                Self::configured(&repo)? == remote,
+                "Unexpected remote after cloning."
+            );
+            // An unborn main can differ from libgit2's default initial branch.
+            // Inspect HEAD directly so an empty GitHub repo imports correctly.
+            if let Some(tip) = super::local::Head::read(&repo)?.id {
+                super::privacy::checkout(&repo, tip)?;
+                let mut checkout = git2::build::CheckoutBuilder::new();
+                checkout
+                    .safe()
+                    .overwrite_ignored(false)
+                    .allow_conflicts(false);
+                repo.checkout_head(Some(&mut checkout))?;
+            } else {
+                ensure!(
+                    repo.references()?.next().is_none(),
+                    "GitHub has no default branch checked out. Select a default branch and try again."
+                );
+            }
+        }
+        crate::project::rename_no_replace(&work, &dest)
+            .context("Cannot place the new checkout. Choose another folder.")?;
+        Ok(dest)
+    }
+
     pub fn configured(repo: &Repository) -> Result<Self> {
         let remotes = repo.remotes()?;
         let upstream = repo.head().ok().and_then(|head| {
@@ -142,10 +216,17 @@ impl Remote {
         }
     }
 
-    pub fn fetch(&self, root: &Path, source: &str, destination: &str) -> Result<()> {
+    pub fn fetch(
+        &self,
+        root: &Path,
+        source: &str,
+        destination: &str,
+        account: Option<&Account>,
+    ) -> Result<()> {
         self.run(
             root,
             false,
+            account,
             &[
                 "fetch",
                 "--quiet",
@@ -162,10 +243,17 @@ impl Remote {
             ],
         )
     }
-    pub fn push(&self, root: &Path, source: git2::Oid, destination: &str) -> Result<()> {
+    pub fn push(
+        &self,
+        root: &Path,
+        source: git2::Oid,
+        destination: &str,
+        account: Option<&Account>,
+    ) -> Result<()> {
         self.run(
             root,
             true,
+            account,
             &[
                 "push",
                 "--porcelain",
@@ -178,7 +266,13 @@ impl Remote {
         )
     }
 
-    fn run(&self, root: &Path, publish: bool, args: &[&str]) -> Result<()> {
+    fn run(
+        &self,
+        root: &Path,
+        publish: bool,
+        account: Option<&Account>,
+        args: &[&str],
+    ) -> Result<()> {
         if publish {
             let repo = super::repository(root)?;
             let configured = repo.config()?.get_path("core.hooksPath").ok();
@@ -206,6 +300,11 @@ impl Remote {
             .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
             .env_remove("GIT_EXEC_PATH")
             .env_remove("GIT_TRACE")
+            .env_remove("GIT_TRACE2")
+            .env_remove("GIT_TRACE2_EVENT")
+            .env_remove("GIT_TRACE2_PERF")
+            .env_remove("GIT_TRACE2_ENV_VARS")
+            .env_remove("GIT_TRACE2_CONFIG_PARAMS")
             .env_remove("GIT_TRACE_CURL")
             .env_remove("GIT_CURL_VERBOSE")
             .env_remove("GIT_SSL_NO_VERIFY")
@@ -252,10 +351,38 @@ impl Remote {
                 "-c",
                 "fetch.fsckObjects=true",
             ])
-            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
+        let destination = if publish { &self.push } else { &self.fetch };
+        if let Some(account) = account.filter(|_| github::https_repository(destination)) {
+            // Limit authorization to this URL, process and operation. Do not
+            // place credentials in a remote URL, command line or config file.
+            let token = account.token()?;
+            let basic = zeroize::Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(
+                zeroize::Zeroizing::new(format!("x-access-token:{}", token.as_str())).as_bytes(),
+            ));
+            cmd.env("GIT_ALLOW_PROTOCOL", "https")
+                .env("GIT_CONFIG_COUNT", "1")
+                .env(
+                    "GIT_CONFIG_KEY_0",
+                    format!("http.{destination}.extraHeader"),
+                )
+                .env(
+                    "GIT_CONFIG_VALUE_0",
+                    format!("Authorization: Basic {}", basic.as_str()),
+                )
+                .env_remove("GIT_TRACE_REDACT")
+                .args([
+                    "-c",
+                    "credential.helper=",
+                    "-c",
+                    "http.followRedirects=false",
+                    "-c",
+                    "http.sslVerify=true",
+                ]);
+        }
+        cmd.args(args);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -304,8 +431,11 @@ pub(super) fn transport_error(message: &str, publish: bool) -> anyhow::Error {
     .any(|s| message.contains(s))
     {
         return anyhow::anyhow!(
-            "Git authentication failed. Check your OS credential manager or SSH agent and repository permissions."
+            "Git authentication failed. Reconnect GitHub or check Git credentials and repository permissions."
         );
+    }
+    if message.contains("couldn't find remote ref refs/notes/") {
+        return anyhow::anyhow!("No discussion notes have been published on this remote.");
     }
     if message.contains("couldn't find remote ref") {
         return anyhow::anyhow!("The requested branch has not been published on this remote.");

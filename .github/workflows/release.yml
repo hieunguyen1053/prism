@@ -23,6 +23,8 @@ jobs:
           fi
 
   build:
+    env:
+      PRISM_GITHUB_CLIENT_ID: ${{ vars.PRISM_GITHUB_CLIENT_ID }}
     needs: validate
     strategy:
       fail-fast: false

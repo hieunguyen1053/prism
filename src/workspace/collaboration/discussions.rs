@@ -21,7 +21,10 @@ impl Discussions {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let field = input("Write a comment…", w, cx);
         cx.subscribe_in(&field, w, |s, _, event: &InputEvent, w, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) && s.panel == Panel::Git {
+            if matches!(event, InputEvent::PressEnter { .. })
+                && s.panel == Panel::Version
+                && s.collaboration.page == Page::Comments
+            {
                 s.post_comment(w, cx);
             }
         })
@@ -41,6 +44,7 @@ impl Discussions {
 
 enum Work {
     Refresh(bool),
+    Import(git2::Oid),
     Post(Option<String>, Change),
     Fetch(Remote),
     Publish(Remote, git2::Oid),
@@ -111,6 +115,7 @@ impl Workspace {
         self.collaboration.discussions.confirm = false;
         self.collaboration.working(match job {
             Work::Refresh(_) => "Loading discussions…",
+            Work::Import(_) => "Importing earlier comments…",
             Work::Post(..) => "Saving locally…",
             Work::Fetch(_) => "Fetching discussions…",
             Work::Publish(..) => "Publishing discussions…",
@@ -123,22 +128,27 @@ impl Workspace {
             .map(|t| (crate::vcs::relative(&t.rel), t.syntax.text.clone()))
             .collect();
         cx.notify();
+        let account = self.settings.github_user.clone();
         cx.spawn_in(w, async move |this, cx| {
             let task = cx
                 .background_spawn(async move {
                     let message = match job {
                         Work::Refresh(_) => "",
+                        Work::Import(previous) => {
+                            comments::import_previous(&root, expected, previous)?;
+                            "Imported earlier comments into local Git Notes."
+                        }
                         Work::Post(id, change) => {
                             comments::record(&root, expected, id.as_deref(), change)?;
                             "Saved locally. Publish to share discussions."
                         }
                         Work::Fetch(remote) => {
-                            comments::fetch(&root, &remote)?;
+                            comments::fetch(&root, &remote, account.as_ref())?;
                             "Fetched discussions. Manuscript files are unchanged."
                         }
                         Work::Publish(remote, tip) => {
-                            comments::publish(&root, &remote, tip)?;
-                            "Published discussions to prism-comments."
+                            comments::publish(&root, &remote, tip, account.as_ref())?;
+                            "Published discussion notes."
                         }
                     };
                     let board = comments::load(&root)?;
@@ -160,7 +170,10 @@ impl Workspace {
                             state.page = 0;
                         }
                         s.collaboration.finish(Ok(message));
-                        if opening && s.panel == Panel::Git {
+                        if opening
+                            && s.panel == Panel::Version
+                            && s.collaboration.page == Page::Comments
+                        {
                             s.new_discussion(w, cx)
                         }
                     }
@@ -319,6 +332,7 @@ impl Workspace {
         };
         let open = board.threads.iter().filter(|t| !t.resolved).count();
         let header = row()
+            .flex_wrap()
             .gap(px(8.))
             .w_full()
             .child(title("Comments"))
@@ -336,6 +350,14 @@ impl Workspace {
             .p(px(14.))
             .gap(px(12.))
             .child(header);
+        if let Some(previous) = board.previous {
+            list = list.child(
+                col().gap(px(6.)).flex_shrink_0()
+                    .child(label("This checkout has earlier Prism comments. Import them into local Git Notes to continue the discussion.", 12., 18.).whitespace_normal().text_color(p.secondary))
+                    .child(row().child(button_small("import-comments", "Import earlier comments")
+                        .on_click(cx.listener(move |s, _, w, cx| s.discussion_work(Work::Import(previous), w, cx))))),
+            );
+        }
         if board.threads.is_empty() {
             list=list.child(label("Select a passage in the editor to start a discussion. Your comments stay local until you publish them.",13.,19.).text_color(p.secondary).whitespace_normal());
         }
@@ -425,14 +447,14 @@ impl Workspace {
                 && let Some(tip) = board.tip
             {
                 let destination = remote.clone();
-                bottom=bottom.child(label(format!("Publish all discussion history, selected quotes, author names and replies to {} on prism-comments?",remote.destination(true)),13.,19.).whitespace_normal())
+                bottom=bottom.child(label(format!("Publish all discussion history, selected quotes, author names and replies to {} as Git notes?",remote.destination(true)),13.,19.).whitespace_normal())
                     .child(row().gap(px(8.)).child(button_small("cancel-discussions-push","Cancel").on_click(cx.listener(|s,_,_,cx|{s.collaboration.discussions.confirm=false;cx.notify()})))
                     .child(button_small("publish-discussions","Confirm publication").on_click(cx.listener(move|s,_,w,cx|s.discussion_work(Work::Publish(destination.clone(),tip),w,cx)))));
             } else {
                 let from = remote.clone();
                 bottom = bottom
                     .child(
-                        label(format!("{} / prism-comments", remote.name), 12., 17.)
+                        label(format!("{} · Git Notes", remote.name), 12., 17.)
                             .text_color(p.secondary)
                             .truncate(),
                     )

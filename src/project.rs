@@ -37,7 +37,7 @@ pub static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
 });
 pub const CATEGORIES: [&str; 4] = ["Academic", "Professional", "Creative", "Starter"];
 pub const LARGE_FILE: u64 = 1024 * 1024;
-pub const GUIDE: &str = "# Prism LaTeX project\n\nAssist with academic writing and precise LaTeX edits. Preserve the author's intent and document language. Do not invent citations or results. Edit project files directly, preserving the preamble. Prism compiles with Tectonic and tracks revisions automatically. Use figures/ for images and attachments/ for references. Leave .prism and .git untouched.\n";
+pub const GUIDE: &str = "# Prism LaTeX project\n\nAssist with academic writing and precise LaTeX edits. Preserve the author's intent and document language. Do not invent citations or results. Edit project files directly, preserving the preamble. Prism compiles with Tectonic. Save edits to disk and let the author stage, commit and publish them in Git. Use figures/ for images and attachments/ for references. Leave Git metadata and local configuration untouched.\n";
 
 impl Template {
     pub fn preview(&self) -> &'static [u8] {
@@ -177,7 +177,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let src = CString::new(from.as_os_str().as_bytes())?;
     let dst = CString::new(to.as_os_str().as_bytes())?;
@@ -191,7 +191,7 @@ fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let src = CString::new(from.as_os_str().as_bytes())?;
     let dst = CString::new(to.as_os_str().as_bytes())?;
@@ -213,7 +213,7 @@ fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
     use std::{iter::once, os::windows::ffi::OsStrExt};
     use windows_sys::Win32::Storage::FileSystem::MoveFileW;
     let src = from

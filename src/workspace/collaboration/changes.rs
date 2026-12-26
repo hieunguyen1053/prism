@@ -25,8 +25,8 @@ impl Changes {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let field = input("HEAD, tag or commit…", w, cx);
         cx.subscribe_in(&field, w, |s, _, event: &InputEvent, w, cx| {
-            if s.panel == Panel::Git
-                && s.collaboration.page == Page::Changes
+            if s.panel == Panel::Version
+                && s.collaboration.page == Page::Track
                 && matches!(event, InputEvent::PressEnter { .. })
             {
                 s.compare_to_field(w, cx);
@@ -130,7 +130,7 @@ impl Workspace {
         let list = ListState::new(preview.lines.len(), ListAlignment::Top, px(128.));
         state.preview = Some((preview, list));
         cx.notify();
-        if !navigate || change.deleted_file() || self.panel != Panel::Git {
+        if !navigate || change.deleted_file() || self.panel != Panel::Version {
             return;
         }
         let Some(rel) = self

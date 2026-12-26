@@ -25,26 +25,53 @@ fn short(id: git2::Oid) -> String {
 }
 
 impl Workspace {
-    fn ready_for_pull(&self) -> Result<()> {
+    pub(in crate::workspace) fn ready_for_checkout(&self) -> Result<()> {
         ensure!(
             !self.quitting
                 && self
                     .tabs
                     .iter()
                     .all(|t| !t.dirty && t.merge.is_none() && t.crop.is_none()),
-            "Save or resolve pending editor changes before pulling."
+            "Save or resolve pending editor changes before updating project files."
         );
         ensure!(
             !self.chat.busy() && self.chat.review.is_empty(),
-            "Finish the assistant edit review before pulling."
+            "Finish the assistant edit review before updating project files."
         );
         ensure!(
             self.build.job.is_none(),
-            "Wait for compilation to finish before pulling."
+            "Wait for compilation to finish before updating project files."
         );
         Ok(())
     }
 
+    pub(in crate::workspace) fn after_checkout(
+        &mut self,
+        removed: &[String],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.tools.compare = None;
+        self.refresh_project(w, cx);
+        for i in (0..self.tabs.len()).rev() {
+            let tab = &self.tabs[i];
+            if !tab.dirty
+                && removed.contains(&crate::vcs::relative(&tab.rel))
+                && !self.files.iter().any(|f| f.rel == tab.rel)
+            {
+                self.remove_tab(i, w, cx);
+            }
+        }
+        // Reanchor discussions and rescan the author's pinned
+        // review on first use of those views.
+        self.collaboration.changes.review = None;
+        self.collaboration.discussions.board = None;
+        if self.active.is_none()
+            && let Some(rel) = project::initial(&self.files)
+        {
+            self.open_tab(rel, w, cx);
+        }
+    }
     fn start_sync(
         &mut self,
         action: Operation,
@@ -55,7 +82,7 @@ impl Workspace {
             return Ok(());
         }
         if action == Operation::Pull {
-            self.ready_for_pull()?;
+            self.ready_for_checkout()?;
         }
         let snapshot = self
             .collaboration
@@ -82,7 +109,7 @@ impl Workspace {
             return;
         };
         if action == Operation::Pull
-            && let Err(error) = self.ready_for_pull()
+            && let Err(error) = self.ready_for_checkout()
         {
             self.collaboration.finish(Err(error));
             cx.notify();
@@ -111,6 +138,7 @@ impl Workspace {
             Some(Operation::Push) => "Checking history and publishing…",
         });
         cx.notify();
+        let account = self.settings.github_user.clone();
         cx.spawn_in(w, async move |this, cx| {
             let path = root.clone();
             let result = cx
@@ -118,12 +146,14 @@ impl Workspace {
                     match request {
                         None => Ok(None),
                         Some((Operation::Fetch, target)) => {
-                            git::fetch(&path, &target).map(|_| None)
+                            git::fetch(&path, &target, account.as_ref()).map(|_| None)
                         }
                         Some((Operation::Pull, target)) => {
-                            git::prepare_pull(&path, &target).map(Some)
+                            git::prepare_pull(&path, &target, account.as_ref()).map(Some)
                         }
-                        Some((Operation::Push, target)) => git::push(&path, &target).map(|_| None),
+                        Some((Operation::Push, target)) => {
+                            git::push(&path, &target, account.as_ref()).map(|_| None)
+                        }
                     }
                 })
                 .await;
@@ -132,22 +162,9 @@ impl Workspace {
                     // The author can edit during the network request. Check
                     // again in the window immediately before the local update.
                     let Ok(result) = this.update_in(cx, |s, w, cx| {
-                        s.ready_for_pull()?;
+                        s.ready_for_checkout()?;
                         let removed = ready.apply(&root)?;
-                        s.refresh_project(w, cx);
-                        for i in (0..s.tabs.len()).rev() {
-                            let tab = &s.tabs[i];
-                            if !tab.dirty
-                                && removed.contains(&crate::vcs::relative(&tab.rel))
-                                && !s.files.iter().any(|f| f.rel == tab.rel)
-                            {
-                                s.remove_tab(i, w, cx);
-                            }
-                        }
-                        // Reanchor discussions and rescan the author's pinned
-                        // review on first use of those views.
-                        s.collaboration.changes.review = None;
-                        s.collaboration.discussions.board = None;
+                        s.after_checkout(&removed, w, cx);
                         Ok::<(), anyhow::Error>(())
                     }) else {
                         return;
@@ -269,6 +286,9 @@ impl Workspace {
             .p(px(14.))
             .gap(px(12.));
         let mut head = col().flex_shrink_0().w_full().gap(px(8.)).child(branch);
+        if let Some(destination) = &status.destination {
+            head = head.child(note(destination.clone()));
+        }
         if let Ok(cmp) = &status.comparison {
             let target = &cmp.target;
             let tracking = target.name();
@@ -310,8 +330,13 @@ impl Workspace {
                     )
                 } else {
                     let before = remote.unwrap_or_else(|| "no fetched tip".into());
+                    let upstream = if reviewed.set_upstream {
+                        " This also sets the upstream branch."
+                    } else {
+                        ""
+                    };
                     format!(
-                        "Publish {} at {} to {} ({before})? This shares committed files and history. Staged and unsaved work stays local.",
+                        "Publish {} at {} to {} ({before})? This shares committed files and history.{upstream} Staged and unsaved work stays local.",
                         reviewed.branch, local, tracking
                     )
                 };
@@ -401,6 +426,8 @@ impl Workspace {
                     "Compared with the last fetched commit. Fetch to check for updates.".into(),
                 ));
             }
+        } else if !status.has_remote {
+            head = head.child(self.github_setup(p, cx));
         } else if let Err(e) = &status.comparison {
             head = head.child(note(e.clone()));
         }
@@ -416,26 +443,23 @@ impl Workspace {
             }
         }
         let work = &status.work;
-        let mut files = col()
-            .gap(px(7.))
-            .w_full()
-            .flex_shrink_0()
-            .border_t_1()
-            .border_color(p.border)
-            .pt(px(10.))
-            .child(
-                row()
-                    .gap(px(6.))
-                    .child(title("Local files"))
-                    .child(spacer())
-                    .child(
-                        action("review-saved", "Track changes")
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|s, _, w, cx| s.switch_git(Page::Changes, w, cx)),
-                            ),
-                    ),
-            );
+        let mut files =
+            col()
+                .gap(px(7.))
+                .w_full()
+                .flex_shrink_0()
+                .border_t_1()
+                .border_color(p.border)
+                .pt(px(10.))
+                .child(
+                    row()
+                        .gap(px(6.))
+                        .child(title("Local files"))
+                        .child(spacer())
+                        .child(action("review-saved", "Changes").disabled(busy).on_click(
+                            cx.listener(|s, _, w, cx| s.switch_git(Page::Changes, w, cx)),
+                        )),
+                );
         if work.conflicts > 0 || work.in_progress {
             files = files.child(
                 label(
@@ -458,7 +482,7 @@ impl Workspace {
             files = files.child(label(entry.clone(), 12., 17.).truncate());
         }
         files = files.child(note(
-            "Use Git to create commits. Share discussions separately in Comments.".into(),
+            "Stage and commit in Changes. Share Git notes separately in Comments.".into(),
         ));
         col().flex_1().min_h_0().child(list.child(files))
     }

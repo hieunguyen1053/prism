@@ -120,6 +120,7 @@ pub struct Settings {
     pub favorites: Vec<String>,
     pub effort: String,
     pub chatgpt_seen: bool,
+    pub github_user: Option<crate::github::Account>,
     pub zotero_user: Option<(String, String)>,
     pub zotero_session_only: bool,
 }
@@ -156,6 +157,7 @@ impl Default for Settings {
             favorites: vec![],
             effort: "high".into(),
             chatgpt_seen: false,
+            github_user: None,
             zotero_user: None,
             zotero_session_only: false,
         }

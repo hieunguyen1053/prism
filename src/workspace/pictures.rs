@@ -20,14 +20,12 @@ impl Workspace {
             fs::read(&file)? == src.bytes(),
             "Image changed on disk. Reopen it before cropping."
         );
-        history::snapshot(&self.root, "[edit] Before image crop")?;
         project::atomic_write(&file, dest.get_ref())?;
         t.image_size = Some((output.width() as f32, output.height() as f32));
         t.crop = None;
         t.crop_from = None;
         src.clone().remove_asset(cx);
         t.image = Some(Arc::new(Image::from_bytes(src.format(), dest.into_inner())));
-        self.record("[edit] Cropped image", cx);
         self.msg("Image cropped and saved", false, cx);
         cx.notify();
         Ok(())

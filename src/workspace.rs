@@ -56,7 +56,6 @@ enum Side {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Panel {
-    Git,
     Pdf,
     Info,
     CitationHealth,
@@ -100,7 +99,7 @@ enum Dialog {
     ProjectSearch,
     Search,
     Debug,
-    Label(String),
+    GitTag(String),
     Restore(String),
     Citations,
     Doi,
@@ -350,7 +349,6 @@ impl Workspace {
         if let Some(file) = first {
             this.open_tab(file, w, cx);
         }
-        this.record("[init] Project opened", cx);
         this.start_preview(w, cx);
         this.refresh_plan(w, cx);
         if this.settings.provider == crate::storage::Provider::ChatGPT
@@ -371,7 +369,8 @@ impl Workspace {
         .detach();
         cx.observe_window_activation(w, |v, w, cx| {
             if w.is_window_active() {
-                v.refresh_project(w, cx)
+                v.refresh_project(w, cx);
+                v.refresh_git_view(w, cx);
             }
         })
         .detach();
@@ -396,7 +395,8 @@ impl Workspace {
             "citation-health" | "dark-citation-health" => {
                 this.show_panel(Panel::CitationHealth, cx)
             }
-            "version" | "history" => this.show_panel(Panel::Version, cx),
+            "version" => this.open_collaboration(false, w, cx),
+            "history" => this.open_commit_history(w, cx),
             "warnings" | "log" => this.show_panel(Panel::Log, cx),
             "search" | "search-light" => this.modal(Dialog::Search, w, cx),
             _ if settings::settings_scene().is_some() => {

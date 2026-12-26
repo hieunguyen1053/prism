@@ -202,7 +202,9 @@ pub fn scan(root: &Path, revision: &str, state: &Decisions) -> Result<Review> {
     ensure!(
         request.len() <= 256
             && !request.contains(['\0', ':'])
-            && !request.starts_with("refs/prism/"),
+            && !request.starts_with("refs/prism/")
+            && !request.starts_with("refs/notes/")
+            && !request.starts_with("notes/"),
         "Choose a Git commit, tag or branch."
     );
     let commit = repo
@@ -211,7 +213,8 @@ pub fn scan(root: &Path, revision: &str, state: &Decisions) -> Result<Review> {
         .context("Unknown baseline. Choose a Git commit, tag or branch.")?;
     let tree = commit.tree()?;
     ensure!(
-        tree.get_name("prism-comments.json").is_none() || tree.len() != 1,
+        (tree.get_name("prism-comments.json").is_none() || tree.len() != 1)
+            && !super::comments::is_discussion(&repo, commit.id())?,
         "Choose a manuscript revision."
     );
     let mut review = Review {

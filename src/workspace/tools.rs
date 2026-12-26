@@ -6,15 +6,17 @@ mod words;
 
 use super::*;
 use chrono::{DateTime, Local};
-use similar::{ChangeTag, TextDiff};
+use similar::ChangeTag;
 #[derive(Default)]
 pub(super) struct Tools {
     live: live::Live,
     problems: problems::Problems,
     citations: citations::Status,
     access: access::Access,
-    versions: Vec<history::Snapshot>,
-    loaded: usize,
+    versions: Vec<history::Revision>,
+    history_request: u64,
+    compare_request: u64,
+    more_commits: bool,
     limit: usize,
     pub compare: Option<Comparison>,
     counts: words::Counts,
@@ -22,23 +24,7 @@ pub(super) struct Tools {
 }
 pub(super) struct Comparison {
     id: String,
-    title: String,
-    names: Vec<String>,
-    index: usize,
-    lines: Vec<(ChangeTag, String)>,
-}
-fn summary(message: &str) -> String {
-    match message.split_whitespace().next().unwrap_or_default() {
-        "[auto]" => "Auto-save",
-        "[manual]" | "[save]" => "Save",
-        "[compile]" => "Compile",
-        "[init]" => "Initial",
-        "[agent]" if message.contains("Before") => "Before OpenAI",
-        "[agent]" => "After OpenAI",
-        "[restore]" => "Restore",
-        _ => message,
-    }
-    .into()
+    pub(super) page: Option<history::Page>,
 }
 impl Workspace {
     pub(super) fn show_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
@@ -49,9 +35,6 @@ impl Workspace {
         self.menu = None;
         if panel != Panel::Version {
             self.tools.compare = None;
-        }
-        if panel == Panel::Version {
-            self.reload_history(cx)
         }
         self.refresh_project_tools(cx);
         cx.notify()
@@ -64,15 +47,52 @@ impl Workspace {
         }
     }
     pub(super) fn reload_history(&mut self, cx: &mut Context<Self>) {
+        self.tools.history_request += 1;
+        let request = self.tools.history_request;
         self.tools.limit = self.tools.limit.max(50);
-        match history::list(&self.root, self.tools.limit) {
-            Ok(versions) => {
-                self.tools.loaded = versions.len();
-                self.tools.versions = history::linear(versions);
-            }
-            Err(e) => self.error(e, cx),
+        let limit = self.tools.limit;
+        let root = self.root.clone();
+        if !root.join(".git").exists() {
+            self.tools.versions.clear();
+            self.tools.more_commits = false;
+            cx.notify();
+            return;
         }
-        cx.notify()
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { history::list(&root, limit + 1) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if s.tools.history_request != request {
+                    return;
+                }
+                match result {
+                    Ok(mut versions) => {
+                        s.tools.more_commits = versions.len() > limit;
+                        versions.truncate(limit);
+                        s.tools.versions = versions;
+                    }
+                    Err(e) => {
+                        s.tools.versions.clear();
+                        s.tools.more_commits = false;
+                        s.error(e, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    pub(super) fn preview_restore(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.menu = None;
+        if let Err(error) = self.ready_for_checkout() {
+            self.error(error, cx);
+            return;
+        }
+        let commit = id.to_owned();
+        self.load_comparison(id, cx, move |root| {
+            history::Diff::restore(root, commit).map(Some)
+        });
     }
     pub(super) fn restore_version(
         &mut self,
@@ -80,81 +100,85 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        ensure!(
-            !self.chat.busy(),
-            "Finish the active chat before restoring a version."
-        );
-        self.save_all(cx)?;
-        self.interrupt_build(cx);
-        history::restore(&self.root, id)?;
+        self.ready_for_checkout()?;
+        let plan = self
+            .tools
+            .compare
+            .as_ref()
+            .filter(|view| view.id == id)
+            .and_then(|view| view.page.as_ref()?.diff.restore.as_ref())
+            .context("Preview this restore again.")?;
+        let removed = plan.apply(&self.root)?;
         self.tools.compare = None;
-        let active = self.active_tab().map(|t| t.rel.clone());
-        let old = self.tabs.iter().map(|t| t.rel.clone()).collect::<Vec<_>>();
-        self.tabs.clear();
-        self.active = None;
-        self.load_files(cx);
-        for rel in old.into_iter().chain(active) {
-            if self.root.join(&rel).is_file() {
-                self.open_tab(rel, w, cx)
-            }
-        }
-        if self.active.is_none()
-            && let Some(rel) = project::initial(&self.files)
-        {
-            self.open_tab(rel, w, cx)
-        }
+        self.after_checkout(&removed, w, cx);
         self.reload_history(cx);
-        self.compile(false, w, cx);
-        self.msg("Version restored", false, cx);
+        self.msg(
+            "Restored files as local changes. Review them in Version → Changes.",
+            false,
+            cx,
+        );
         Ok(())
     }
-    fn compare(&mut self, id: &str, index: usize, cx: &mut Context<Self>) -> Result<()> {
-        let Some(i) = self.tools.versions.iter().position(|v| v.id == id) else {
-            return Ok(());
-        };
-        let Some(parent) = self.tools.versions.get(i + 1) else {
-            return Ok(());
-        };
-        let title = self.tools.versions[i]
-            .message
-            .split_once("] ")
-            .map(|p| p.1)
-            .unwrap_or("Version")
-            .to_owned();
-        let names = history::differences(&self.root, &parent.id, Some(id))?;
-        if names.is_empty() {
-            self.msg("No differences", false, cx);
-            return Ok(());
-        }
-        let index = index.min(names.len() - 1);
-        let file = &names[index];
-        let before = history::content(&self.root, &parent.id, file)?.unwrap_or_default();
-        let current = history::content(&self.root, id, file)?.unwrap_or_default();
-        let mut lines = Vec::new();
-        if let (Ok(a), Ok(b)) = (std::str::from_utf8(&before), std::str::from_utf8(&current)) {
-            for c in TextDiff::from_lines(a, b).iter_all_changes() {
-                lines.push((c.tag(), c.value().trim_end_matches('\n').to_string()));
-            }
-        } else {
-            lines.push((
-                ChangeTag::Equal,
-                format!("Binary file · {} → {} bytes", before.len(), current.len()),
-            ));
-        }
+    fn load_comparison(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+        load: impl FnOnce(&Path) -> Result<Option<history::Page>> + Send + 'static,
+    ) {
+        self.tools.compare_request += 1;
+        let request = self.tools.compare_request;
         self.tools.compare = Some(Comparison {
             id: id.into(),
-            title,
-            names,
-            index,
-            lines,
+            page: None,
         });
         self.chat.mode = ChatMode::Minimal;
         cx.notify();
-        Ok(())
+        let root = self.root.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { load(&root) }).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.tools.compare_request != request {
+                    return;
+                }
+                let Some(view) = s.tools.compare.as_mut() else {
+                    return;
+                };
+                match result {
+                    Ok(Some(page)) => view.page = Some(page),
+                    Ok(None) => {
+                        s.tools.compare = None;
+                        s.msg("No file changes", false, cx);
+                    }
+                    Err(error) => {
+                        s.tools.compare = None;
+                        s.error(error, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
+
     pub(super) fn comparison(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let info = self.tools.compare.as_ref().unwrap();
+        let view = self.tools.compare.as_ref().unwrap();
+        let Some(page) = view.page.as_ref() else {
+            return center()
+                .size_full()
+                .gap(px(12.))
+                .child(label("Loading Git diff…", 13., 18.).text_color(p.secondary))
+                .child(
+                    button("cancel-git-diff")
+                        .child("Cancel")
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.tools.compare = None;
+                            cx.notify();
+                        })),
+                );
+        };
+        let info = &page.diff;
         let id = info.id.clone();
+        let restoring = info.restore.is_some();
         let mut bar = row()
             .flex_shrink_0()
             .h(px(38.))
@@ -169,7 +193,7 @@ impl Workspace {
                     .text_color(p.secondary)
                     .flex_1(),
             );
-        let (label_id, copy) = (id.clone(), id.clone());
+        let (tag_id, copy) = (id.clone(), id.clone());
         let control = move |key, icon_name: &str, name: &'static str| {
             button(key)
                 .h(px(24.))
@@ -182,12 +206,21 @@ impl Workspace {
         };
         bar = bar
             .child(
-                control("restore-version", "rotate-ccw", "Restore").on_click(
-                    cx.listener(move |s, _, w, cx| s.modal(Dialog::Restore(id.clone()), w, cx)),
-                ),
+                control(
+                    "restore-version",
+                    "rotate-ccw",
+                    if restoring { "Apply…" } else { "Restore…" },
+                )
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    if restoring {
+                        s.modal(Dialog::Restore(id.clone()), w, cx)
+                    } else {
+                        s.preview_restore(&id, cx)
+                    }
+                })),
             )
-            .child(control("label-version", "tag", "Label").on_click(
-                cx.listener(move |s, _, w, cx| s.modal(Dialog::Label(label_id.clone()), w, cx)),
+            .child(control("tag-version", "tag", "Tag").on_click(
+                cx.listener(move |s, _, w, cx| s.modal(Dialog::GitTag(tag_id.clone()), w, cx)),
             ))
             .child(
                 control("copy-version", "copy", "SHA").on_click(move |_, _, cx| {
@@ -204,7 +237,7 @@ impl Workspace {
                     })),
             );
         let mut files = row().w_full().px(px(12.)).h(px(33.)).gap(px(4.)).child(
-            label(info.names[info.index].clone(), 13., 18.)
+            label(info.names[page.index].clone(), 13., 18.)
                 .truncate()
                 .flex_1(),
         );
@@ -212,18 +245,18 @@ impl Workspace {
             ("compare-prev", "chevron-left", -1),
             ("compare-next", "chevron-right", 1),
         ] {
-            let next = (info.index as isize + shift).rem_euclid(info.names.len() as isize) as usize;
+            let next = (page.index as isize + shift).rem_euclid(info.names.len() as isize) as usize;
             let id = info.id.clone();
+            let diff = info.clone();
             files = files.child(icon_btn(key, sym, p).size(px(24.)).on_click(cx.listener(
                 move |s, _, _, cx| {
-                    if let Err(e) = s.compare(&id, next, cx) {
-                        s.error(e, cx)
-                    }
+                    let diff = diff.clone();
+                    s.load_comparison(&id, cx, move |root| diff.page(root, next).map(Some));
                 },
             )));
         }
         files = files.child(label(
-            format!("{} / {}", info.index + 1, info.names.len()),
+            format!("{} / {}", page.index + 1, info.names.len()),
             12.,
             16.,
         ));
@@ -232,7 +265,7 @@ impl Workspace {
             .flex_1()
             .overflow_scroll()
             .font_family(MONO);
-        for (i, (tag, s)) in info.lines.iter().enumerate() {
+        for (i, (tag, s)) in page.lines.iter().enumerate() {
             let (prefix, bg) = match tag {
                 ChangeTag::Insert => ("+", rgba(0x22c55e28)),
                 ChangeTag::Delete => ("-", rgba(0xef444428)),
@@ -250,6 +283,10 @@ impl Workspace {
             );
         }
         col().size_full().child(bar).child(files).child(lines)
+    }
+    #[cfg(feature = "visual-tests")]
+    pub(super) fn has_commit_history(&self) -> bool {
+        !self.tools.versions.is_empty()
     }
     pub(super) fn history_popover(&self) -> bool {
         self.panel == Panel::Pdf
@@ -283,18 +320,29 @@ impl Workspace {
             .child(self.version_list(p, Some(height), cx))
     }
 
-    fn version_list(&self, p: Palette, popover: Option<f32>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn version_list(
+        &self,
+        p: Palette,
+        popover: Option<f32>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut list = col()
             .id("versions")
-            .max_h(px(popover.map_or(320., |h| h - 78.)))
+            .when_some(popover, |list, height| list.max_h(px(height - 78.)))
+            .when(popover.is_none(), |list| list.flex_1().min_h_0())
             .overflow_y_scroll()
             .flex_shrink_0();
         if self.tools.versions.is_empty() {
             list = list.child(
-                center()
-                    .h(px(72.))
-                    .text_color(p.muted)
-                    .child("No versions yet"),
+                center().h(px(72.)).text_color(p.muted).child(
+                    button("go-to-git")
+                        .child(if self.root.join(".git").exists() {
+                            "No commits yet · Open Changes"
+                        } else {
+                            "Open Version to initialize Git"
+                        })
+                        .on_click(cx.listener(|s, _, w, cx| s.open_git_changes(w, cx))),
+                ),
             );
         }
         for (i, v) in self.tools.versions.iter().enumerate() {
@@ -309,14 +357,8 @@ impl Workspace {
                     .unwrap_or_default(),
             };
             let (id, context) = (v.id.clone(), v.id.clone());
+            let revision = v.clone();
             let selected = self.tools.compare.as_ref().is_some_and(|d| d.id == id);
-            let badge = match v.message.split_whitespace().next() {
-                Some("[manual]") | Some("[save]") => Some(0x2563eb),
-                Some("[compile]") => Some(0x16a34a),
-                Some("[restore]") => Some(0xd97706),
-                Some("[agent]") => Some(0x7c3aed),
-                _ => None,
-            };
             let mut line = col()
                 .id(("version", i))
                 .group("version")
@@ -333,18 +375,17 @@ impl Workspace {
                     row()
                         .gap(px(4.))
                         .child(
-                            label(summary(&v.message), 12., 15.)
-                                .px(px(6.))
-                                .py(px(2.))
+                            label(v.message.clone(), 13., 18.)
                                 .font_weight(FontWeight::MEDIUM)
-                                .rounded(px(4.))
                                 .truncate()
-                                .text_color(badge.map(|v| Hsla::from(rgb(v))).unwrap_or(p.muted))
-                                .bg(badge
-                                    .map(|v| Hsla::from(rgb(v)).opacity(0.15))
-                                    .unwrap_or(p.hover)),
+                                .flex_1(),
                         )
                         .child(label(date, 12., 16.).text_color(p.muted).flex_shrink_0()),
+                )
+                .child(
+                    label(format!("{} · {}", &v.id[..8], v.author), 12., 16.)
+                        .truncate()
+                        .text_color(p.muted),
                 )
                 .on_mouse_down(
                     MouseButton::Right,
@@ -353,71 +394,35 @@ impl Workspace {
                     }),
                 )
                 .on_click(cx.listener(move |s, _, _, cx| {
+                    s.menu = None;
                     if selected {
                         s.tools.compare = None;
                         cx.notify()
-                    } else if let Err(e) = s.compare(&id, 0, cx) {
-                        s.error(e, cx)
+                    } else {
+                        let revision = revision.clone();
+                        s.load_comparison(&id, cx, move |root| {
+                            history::Diff::commit(root, revision)
+                        });
                     }
                 }));
-            if !v.labels.is_empty() {
-                let mut labels = row().flex_wrap().gap(px(2.));
-                for (j, name) in v.labels.iter().enumerate() {
-                    let tag = name.clone();
-                    let id = v.id.clone();
-                    labels = labels.child(
-                        button(("label", i * 1000 + j))
-                            .rounded(px(5.))
-                            .gap(px(2.))
-                            .px(px(6.))
-                            .text_size(px(12.))
-                            .h(px(20.))
-                            .bg(rgba(0xf59e0b26))
-                            .text_color(rgb(0xd97706))
-                            .child(icon("tag", 9.))
-                            .child(name.clone())
-                            .child(
-                                center()
-                                    .child(icon("x", 9.))
-                                    .opacity(0.)
-                                    .group_hover("version", |s| s.opacity(1.)),
-                            )
-                            .tooltip(format!("Remove label {name}"))
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                cx.stop_propagation();
-                                if let Err(e) = history::label(&s.root, &id, &tag, true) {
-                                    s.error(e, cx)
-                                }
-                                s.reload_history(cx)
-                            })),
-                    );
-                }
-                line = line.child(labels);
-            }
-            if !v.changed.is_empty() {
+            if !v.tags.is_empty() {
                 line = line.child(
-                    label(
-                        v.changed
-                            .iter()
-                            .map(|f| basename(f))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                        12.,
-                        16.,
-                    )
-                    .truncate()
-                    .text_color(p.muted),
+                    row()
+                        .gap(px(4.))
+                        .child(icon("tag", 12.).text_color(p.secondary))
+                        .child(
+                            label(v.tags.join(", "), 12., 17.)
+                                .text_color(p.secondary)
+                                .truncate(),
+                        ),
                 );
             }
             list = list.child(line);
         }
-        let more = self.tools.loaded > 0 && self.tools.loaded == self.tools.limit;
+        let more = self.tools.more_commits;
+        let len = self.tools.versions.len();
         let count = label(
-            format!(
-                "Showing {} of {} versions",
-                self.tools.versions.len(),
-                self.tools.loaded
-            ),
+            format!("{len} {}", if len == 1 { "commit" } else { "commits" }),
             12.,
             16.,
         )
@@ -453,29 +458,15 @@ impl Workspace {
                         .child(title("History")),
                 )
                 .child(list)
-                .when(self.tools.loaded > 0, |el| el.child(footer));
+                .when(!self.tools.versions.is_empty(), |el| el.child(footer));
         }
         col()
-            .px(px(16.))
-            .pt(px(24.))
-            .gap(px(16.))
-            .child(
-                row().gap(px(6.)).child(label("Versions", 20., 28.)).child(
-                    icon_btn("ver-info", "info", p)
-                        .size(px(20.))
-                        .tooltip("Versions are created when you save or restore the project."),
-                ),
-            )
-            .child(
-                col()
-                    .overflow_hidden()
-                    .bg(p.code)
-                    .rounded(px(16.))
-                    .border_1()
-                    .border_color(p.border)
-                    .child(list)
-                    .child(footer),
-            )
+            .flex_1()
+            .min_h_0()
+            .p(px(12.))
+            .gap(px(8.))
+            .child(list)
+            .when(!self.tools.versions.is_empty(), |v| v.child(footer))
     }
 
     fn metrics_view(&self, width: f32, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -499,9 +490,6 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        if self.panel == Panel::Git {
-            return self.collaboration_panel(p, cx);
-        }
         if self.panel == Panel::Pdf {
             return self.render_pdf(false, p, w, cx);
         }
@@ -525,6 +513,11 @@ impl Workspace {
         .enumerate()
         {
             let selected = which == self.panel;
+            let caption = match which {
+                Panel::Info if narrow => "Info",
+                Panel::CitationHealth if narrow => "Citations",
+                _ => name,
+            };
             bar = bar.child(
                 center()
                     .id(("panel", i))
@@ -536,17 +529,24 @@ impl Workspace {
                     .cursor_pointer()
                     .when(selected, |s| s.text_color(p.text).border_color(p.text))
                     .child(
-                        title(name)
+                        title(caption)
                             .text_center()
                             .when(narrow, |s| s.text_size(px(12.))),
                     )
-                    .on_click(cx.listener(move |v, _, _, cx| v.show_panel(which, cx))),
+                    .when(caption != name, |v| v.tooltip(tip(name)))
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        if which == Panel::Version {
+                            v.open_collaboration(false, w, cx)
+                        } else {
+                            v.show_panel(which, cx)
+                        }
+                    })),
             );
         }
         let content = match self.panel {
             Panel::Info => self.metrics_view(width, p, cx),
             Panel::CitationHealth => self.health_panel(narrow, p, cx),
-            Panel::Version => self.version_list(p, None, cx),
+            Panel::Version => self.collaboration_panel(width, p, cx),
             Panel::Log => self.log_view(p, cx),
             _ => unreachable!(),
         };

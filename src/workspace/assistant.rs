@@ -389,7 +389,6 @@ impl Workspace {
                 self.save_chat(cx);
                 if !self.chat.review.is_empty() {
                     self.refresh_project(w, cx);
-                    self.record("[agent] Updated project", cx);
                 }
             }
         }
@@ -636,7 +635,6 @@ impl Workspace {
                     self.go_to_change(i, w, cx);
                 }
                 if !keep {
-                    self.record("[agent] Reverted proposed edits", cx);
                     self.compile(false, w, cx);
                 }
                 cx.notify();

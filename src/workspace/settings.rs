@@ -1,3 +1,4 @@
+mod git_account;
 mod sync;
 mod window;
 use super::*;
@@ -13,7 +14,7 @@ use gpui_component::{
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "visual-tests")]
 pub(crate) use window::settings_scene;
-pub(crate) use window::{SettingsWindow, current, is_open_for, open_from_picker};
+pub(crate) use window::{SettingsWindow, current, is_open_for, open_from_picker, open_github};
 const TABS: [(&str, &str); 4] = [
     ("Editor", "pencil"),
     ("PDF Viewer", "file-spreadsheet"),
@@ -37,6 +38,8 @@ pub(super) struct Preferences {
     pub model: Entity<InputState>,
     pub api_key: Entity<InputState>,
     pub zotero_key: Entity<InputState>,
+    github: git_account::Login,
+    integrations_scroll: ScrollHandle,
     pub status: String,
     pub catalog: Option<(String, Vec<String>)>,
     pub busy: bool,
@@ -136,6 +139,8 @@ impl Preferences {
             model,
             api_key,
             zotero_key,
+            github: git_account::Login::new(w, cx),
+            integrations_scroll: ScrollHandle::new(),
             catalog: None,
             status: String::new(),
             busy: false,
@@ -536,6 +541,9 @@ impl SettingsWindow {
         };
         let content = col()
             .id(("settings-content", selected))
+            .when(selected == 3, |c| {
+                c.track_scroll(&self.prefs.integrations_scroll)
+            })
             .flex_1()
             .w_full()
             .items_stretch()
@@ -1188,6 +1196,7 @@ impl SettingsWindow {
             })
             .child(plan)
             .child(endpoint)
+            .child(self.github_card(card(), p, cx))
     }
 }
 enum Network {

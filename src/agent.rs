@@ -12,7 +12,7 @@ mod tools;
 use crate::{
     auth, compiler,
     conversation::{Conversation, PermissionMode, Role},
-    history, project,
+    project,
     reader::{Output, Part},
     review::{EditPreview, Proposal},
     storage::{Provider, Settings},
@@ -182,9 +182,6 @@ impl Worker {
             .enable_all()
             .build()?;
         self.check()?;
-        if self.turn.permission_mode != PermissionMode::ReadOnly {
-            history::snapshot(&self.turn.root, "[auto] Before agent edits")?;
-        }
         let mut seen = HashSet::new();
         let mut hook = latex::Hook::default();
         for step in 0..MAX_TURNS {

@@ -1,5 +1,6 @@
-//! Append-only discussion events live in an orphan Git history. Only these
-//! events and their selected quotes can travel on the discussion branch.
+//! One Git note per original manuscript commit. A note contains every event
+//! for threads started at that commit, even when a passage is reattached.
+//! The notes history can merge independently of the manuscript and index.
 pub use super::remote::Remote;
 use super::{relative, repository, valid_path};
 use anyhow::{Context, Result, bail, ensure};
@@ -13,9 +14,9 @@ use std::{
 };
 use uuid::Uuid;
 
-const LOCAL: &str = "refs/prism/comments";
-const PUBLISHED: &str = "refs/heads/prism-comments";
-const FILE: &str = "prism-comments.json";
+pub const NOTES: &str = "refs/notes/prism-comments";
+// Read-only source for users who wrote comments before the Git Notes format.
+const LEGACY: &str = "refs/prism/comments";
 const SCHEMA: &str = "prism-comments-v1";
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_EVENTS: usize = 8192;
@@ -76,6 +77,10 @@ impl Anchor {
             valid_path(&self.path)
                 && crate::project::Kind::from_name(&self.path).is_some_and(|k| k.is_text())
                 && self.revision.len() == 40
+                && self
+                    .revision
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
                 && Oid::from_str(&self.revision).is_ok()
                 && self.line > 0,
             "Select a visible project source in a committed Git checkout."
@@ -163,39 +168,105 @@ pub struct Board {
     pub threads: Vec<Thread>,
     pub remote: Option<Remote>,
     pub tip: Option<Oid>,
+    pub previous: Option<Oid>,
 }
 
 fn tip(repo: &Repository) -> Result<Option<Oid>> {
-    match repo.refname_to_id(LOCAL) {
+    match repo.refname_to_id(NOTES) {
         Ok(id) => Ok(Some(id)),
         Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
 }
-fn contents(repo: &Repository, id: Oid) -> Result<Oid> {
+
+pub(super) fn is_discussion(repo: &Repository, id: Oid) -> Result<bool> {
+    let Some(head) = tip(repo)? else {
+        return Ok(false);
+    };
+    Ok(head == id || repo.graph_descendant_of(head, id)?)
+}
+
+// Accept Git's flat or fan-out layout. Only allow note blobs, never extra
+// files, submodules, symlinks or a foreign tree grafted onto this ref.
+fn contents(repo: &Repository, id: Oid) -> Result<BTreeMap<String, Oid>> {
+    fn visit(
+        repo: &Repository,
+        tree: &git2::Tree<'_>,
+        prefix: &str,
+        out: &mut BTreeMap<String, Oid>,
+        bytes: &mut usize,
+    ) -> Result<()> {
+        ensure!(
+            !tree.is_empty() && tree.len() <= MAX_EVENTS,
+            "Invalid Git notes tree."
+        );
+        for entry in tree {
+            let name = entry.name().context("Invalid Git note name.")?;
+            ensure!(
+                name.bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+                "Unrecognized file in discussion notes."
+            );
+            let key = format!("{prefix}{name}");
+            match entry.filemode() {
+                0o040000 if name.len() == 2 && key.len() < 40 => {
+                    visit(repo, &repo.find_tree(entry.id())?, &key, out, bytes)?;
+                }
+                0o100644 if key.len() == 40 => {
+                    let (len, kind) = repo.odb()?.read_header(entry.id())?;
+                    *bytes = bytes.saturating_add(len);
+                    ensure!(
+                        kind == git2::ObjectType::Blob
+                            && *bytes <= MAX_BYTES
+                            && out.len() < MAX_EVENTS
+                            && out.insert(key, entry.id()).is_none(),
+                        "Invalid or oversized discussion notes."
+                    );
+                }
+                _ => bail!("Unrecognized Git notes layout."),
+            }
+        }
+        Ok(())
+    }
     let commit = repo.find_commit(id)?;
-    let tree = commit.tree()?;
     ensure!(
-        tree.len() == 1 && commit.parent_count() <= 2,
+        commit.parent_count() <= 2,
         "Unrecognized discussion history."
     );
-    let entry = tree
-        .get_name(FILE)
-        .context("Not a Prism discussion branch.")?;
+    let mut notes = BTreeMap::new();
+    visit(repo, &commit.tree()?, "", &mut notes, &mut 0)?;
+    Ok(notes)
+}
+
+fn parse(repo: &Repository, revision: &str, oid: Oid) -> Result<Vec<Event>> {
+    let blob = repo.find_blob(oid)?;
+    let log: Log = serde_json::from_slice(blob.content()).context("Invalid discussion note.")?;
     ensure!(
-        entry.filemode() == 0o100644 && repo.odb()?.read_header(entry.id())?.0 <= MAX_BYTES,
-        "Invalid discussion file."
+        log.schema == SCHEMA && !log.events.is_empty(),
+        "Unsupported discussion format."
     );
-    Ok(entry.id())
+    for event in &log.events {
+        if let Change::Start(anchor, _) = &event.change {
+            ensure!(
+                anchor.revision == revision,
+                "Thread attached to the wrong Git commit."
+            );
+        }
+    }
+    threads(&log.events)?;
+    Ok(log.events)
 }
 
 fn read(repo: &Repository, id: Option<Oid>) -> Result<Vec<Event>> {
     let Some(id) = id else { return Ok(vec![]) };
-    let blob = repo.find_blob(contents(repo, id)?)?;
-    let log: Log = serde_json::from_slice(blob.content()).context("Invalid discussion history.")?;
-    ensure!(log.schema == SCHEMA, "Unsupported discussion format.");
-    threads(&log.events)?;
-    Ok(log.events)
+    let mut events = vec![];
+    for (revision, oid) in contents(repo, id)? {
+        events.extend(parse(repo, &revision, oid)?);
+        ensure!(events.len() <= MAX_EVENTS, "Too many discussion events.");
+    }
+    events.sort_by(|a, b| (a.sequence, &a.id).cmp(&(b.sequence, &b.id)));
+    threads(&events)?;
+    Ok(events)
 }
 
 fn threads(events: &[Event]) -> Result<Vec<Thread>> {
@@ -277,20 +348,61 @@ fn revision(repo: &Repository) -> Result<String> {
 pub fn load(root: &Path) -> Result<Board> {
     let repo = repository(root)?;
     let tip = tip(&repo)?;
+    let events = read(&repo, tip)?;
+    let previous = repo.refname_to_id(LEGACY).ok().filter(|id| {
+        let seen: HashSet<_> = events.iter().map(|e| &e.id).collect();
+        previous_events(&repo, *id).is_ok_and(|prior| prior.iter().any(|e| !seen.contains(&e.id)))
+    });
     Ok(Board {
         revision: revision(&repo)?,
         author: author(&repo),
-        threads: threads(&read(&repo, tip)?)?,
+        threads: threads(&events)?,
         remote: Remote::configured(&repo).ok(),
         tip,
+        previous,
     })
+}
+
+fn previous_events(repo: &Repository, id: Oid) -> Result<Vec<Event>> {
+    let tree = repo.find_commit(id)?.tree()?;
+    let entry = tree
+        .get_name("prism-comments.json")
+        .context("Unknown discussion format.")?;
+    ensure!(
+        tree.len() == 1
+            && entry.filemode() == 0o100644
+            && repo.odb()?.read_header(entry.id())?.0 <= MAX_BYTES,
+        "Invalid discussion history."
+    );
+    let data = repo.find_blob(entry.id())?;
+    let log: Log = serde_json::from_slice(data.content())?;
+    ensure!(log.schema == SCHEMA, "Unsupported discussion format.");
+    threads(&log.events)?;
+    Ok(log.events)
+}
+
+/// Import validated events on request. Never link the old history as a parent
+/// of a notes commit or modify the original ref, working files or index.
+pub fn import_previous(root: &Path, expected: Option<Oid>, previous: Oid) -> Result<()> {
+    let repo = repository(root)?;
+    ensure!(
+        repo.refname_to_id(LEGACY)? == previous && tip(&repo)? == expected,
+        "Discussions changed. Refresh before importing."
+    );
+    let current = read(&repo, expected)?;
+    let prior = previous_events(&repo, previous)?;
+    let events = merge_events(&current, &prior)?;
+    if events.len() > current.len() {
+        write(&repo, expected, None, events)?;
+    }
+    Ok(())
 }
 
 fn advance(repo: &Repository, old: Option<Oid>, new: Oid) -> Result<()> {
     let update = if let Some(old) = old {
-        repo.reference_matching(LOCAL, new, true, old, "Update Prism discussions")
+        repo.reference_matching(NOTES, new, true, old, "Update Prism discussions")
     } else {
-        repo.reference(LOCAL, new, false, "Start Prism discussions")
+        repo.reference(NOTES, new, false, "Start Prism discussions")
     };
     update.context("Discussions changed. Refresh and try again.")?;
     Ok(())
@@ -303,13 +415,30 @@ fn write(
     events: Vec<Event>,
 ) -> Result<()> {
     threads(&events)?;
-    let data = serde_json::to_vec(&Log {
-        schema: SCHEMA.into(),
-        events,
-    })?;
-    ensure!(data.len() <= MAX_BYTES, "Discussion history exceeds 8 MiB.");
+    let mut origins = HashMap::new();
+    let mut groups = BTreeMap::<String, Vec<Event>>::new();
+    for event in events {
+        if let Change::Start(anchor, _) = &event.change {
+            origins.insert(event.thread.clone(), anchor.revision.clone());
+        }
+        let original = origins
+            .get(&event.thread)
+            .context("Missing discussion origin.")?;
+        groups.entry(original.clone()).or_default().push(event);
+    }
+    // Build a complete notes tree and publish it with one compare-and-swap.
+    // Repeated note() calls would expose partially merged threads to readers.
     let mut tree = repo.treebuilder(None)?;
-    tree.insert(FILE, repo.blob(&data)?, 0o100644)?;
+    let mut bytes = 0;
+    for (revision, events) in groups {
+        let data = serde_json::to_vec(&Log {
+            schema: SCHEMA.into(),
+            events,
+        })?;
+        bytes += data.len();
+        ensure!(bytes <= MAX_BYTES, "Discussion history exceeds 8 MiB.");
+        tree.insert(revision, repo.blob(&data)?, 0o100644)?;
+    }
     let tree = repo.find_tree(tree.write()?)?;
     let signature = Signature::now("Prism discussions", "comments@prism.invalid")?;
     let parents = old
@@ -367,14 +496,33 @@ pub fn record(
 fn check_history(repo: &Repository, head: Oid) -> Result<()> {
     let mut walk = repo.revwalk()?;
     walk.push(head)?;
+    let mut seen = HashSet::new();
     for (i, id) in walk.enumerate() {
-        ensure!(i < MAX_EVENTS * 2, "Discussion branch is too large.");
-        contents(repo, id?)?;
+        ensure!(i < MAX_EVENTS * 2, "Discussion history is too large.");
+        let id = id?;
+        ensure!(
+            !super::privacy::credential(repo.odb()?.read(id)?.data()),
+            "Review possible credentials in discussion metadata before syncing."
+        );
+        for (revision, oid) in contents(repo, id)? {
+            if seen.insert((revision.clone(), oid)) {
+                ensure!(
+                    !super::privacy::credential(repo.find_blob(oid)?.content()),
+                    "Review possible credentials in Git Notes before syncing comments."
+                );
+                parse(repo, &revision, oid)?;
+            }
+        }
     }
     Ok(())
 }
 
-pub fn publish(root: &Path, remote: &Remote, expected: Oid) -> Result<()> {
+pub fn publish(
+    root: &Path,
+    remote: &Remote,
+    expected: Oid,
+    account: Option<&crate::github::Account>,
+) -> Result<()> {
     let repo = repository(root)?;
     ensure!(
         &Remote::configured(&repo)? == remote && tip(&repo)? == Some(expected),
@@ -382,44 +530,57 @@ pub fn publish(root: &Path, remote: &Remote, expected: Oid) -> Result<()> {
     );
     check_history(&repo, expected)?;
     read(&repo, Some(expected))?;
-    remote.push(root, expected, PUBLISHED)
+    remote.push(root, expected, NOTES, account)
 }
 
-pub fn fetch(root: &Path, remote: &Remote) -> Result<()> {
+pub fn fetch(root: &Path, remote: &Remote, account: Option<&crate::github::Account>) -> Result<()> {
     let repo = repository(root)?;
     ensure!(
         &Remote::configured(&repo)? == remote,
         "Remote changed. Refresh and check the destination."
     );
-    let fetched = format!("refs/prism/remotes/{}/comments", remote.name);
-    remote.fetch(root, PUBLISHED, &fetched)?;
-    let incoming = repo.refname_to_id(&fetched)?;
-    check_history(&repo, incoming)?;
-    let received = read(&repo, Some(incoming))?;
-    let old = tip(&repo)?;
+    let fetched = format!("refs/notes/prism-incoming-{}", Uuid::new_v4());
+    remote.fetch(root, NOTES, &fetched, account)?;
+    let mut reference = repo.find_reference(&fetched)?;
+    let incoming = reference.target().context("Invalid fetched notes.")?;
+    // Keep the incoming objects rooted while validating and merging them.
+    let result = merge(&repo, incoming);
+    reference.delete()?;
+    result
+}
+
+fn merge(repo: &Repository, incoming: Oid) -> Result<()> {
+    check_history(repo, incoming)?;
+    let received = read(repo, Some(incoming))?;
+    let old = tip(repo)?;
     let Some(local) = old else {
-        return advance(&repo, None, incoming);
+        return advance(repo, None, incoming);
     };
-    let local_events = read(&repo, old)?;
-    let mut all = BTreeMap::new();
-    for event in local_events.iter().chain(&received) {
-        if let Some(previous) = all.insert(event.id.clone(), event)
-            && previous != event
-        {
-            bail!("Conflicting discussion IDs. No local discussion was replaced.");
-        }
-    }
+    let local_events = read(repo, old)?;
+    let all = merge_events(&local_events, &received)?;
     if incoming == local
         || (repo.graph_descendant_of(local, incoming)? && all.len() == local_events.len())
     {
         return Ok(());
     }
     if repo.graph_descendant_of(incoming, local)? && all.len() == received.len() {
-        return advance(&repo, old, incoming);
+        return advance(repo, old, incoming);
+    }
+    write(repo, old, Some(incoming), all)
+}
+
+fn merge_events(local: &[Event], incoming: &[Event]) -> Result<Vec<Event>> {
+    let mut all = BTreeMap::new();
+    for event in local.iter().chain(incoming) {
+        if let Some(previous) = all.insert(&event.id, event)
+            && previous != event
+        {
+            bail!("Conflicting discussion IDs. No local discussion was replaced.");
+        }
     }
     let mut events = all.into_values().cloned().collect::<Vec<_>>();
     events.sort_by(|a, b| (a.sequence, &a.id).cmp(&(b.sequence, &b.id)));
-    write(&repo, old, Some(incoming), events)
+    Ok(events)
 }
 
 #[cfg(test)]
@@ -475,11 +636,7 @@ mod tests {
             None,
             Change::Start(anchor, "Please qualify this.".into()),
         )?;
-        assert!(
-            Repository::open_bare(&bare)?
-                .find_reference(PUBLISHED)
-                .is_err()
-        );
+        assert!(Repository::open_bare(&bare)?.find_reference(NOTES).is_err());
         let first = load(&root)?;
         assert_eq!(first.threads[0].id, id);
         assert_eq!(first.threads[0].notes[0].body, "Please qualify this.");
@@ -522,6 +679,128 @@ mod tests {
     }
 
     #[test]
+    fn earlier_comments_import_once_without_linking_the_old_history() -> Result<()> {
+        let (_dir, root, _, bare) = pair()?;
+        let repo = repository(&root)?;
+        let head = repo.head()?.peel_to_commit()?;
+        let index = fs::read(repo.path().join("index"))?;
+        let id = Uuid::new_v4().to_string();
+        let log = Log {
+            schema: SCHEMA.into(),
+            events: vec![
+                Event {
+                    id: id.clone(),
+                    sequence: 1,
+                    thread: id.clone(),
+                    author: "Writer".into(),
+                    at: 123,
+                    change: Change::Start(selection(&root)?, "Earlier discussion".into()),
+                },
+                Event {
+                    id: Uuid::new_v4().to_string(),
+                    sequence: 2,
+                    thread: id.clone(),
+                    author: "Editor".into(),
+                    at: 125,
+                    change: Change::Reply("Reply".into()),
+                },
+            ],
+        };
+        let mut tree = repo.treebuilder(None)?;
+        tree.insert(
+            "prism-comments.json",
+            repo.blob(&serde_json::to_vec(&log)?)?,
+            0o100644,
+        )?;
+        let author = Signature::now("Writer", "writer@example.invalid")?;
+        let previous = repo.commit(
+            Some(LEGACY),
+            &author,
+            &author,
+            "Previous discussions",
+            &repo.find_tree(tree.write()?)?,
+            &[],
+        )?;
+        let board = load(&root)?;
+        assert_eq!(board.previous, Some(previous));
+        assert!(board.tip.is_none() && board.threads.is_empty());
+        record(
+            &root,
+            None,
+            None,
+            Change::Start(selection(&root)?, "New note".into()),
+        )?;
+        assert!(import_previous(&root, None, previous).is_err());
+        import_previous(&root, tip(&repo)?, previous)?;
+        let board = load(&root)?;
+        assert_eq!(board.threads.len(), 2);
+        assert!(board.previous.is_none());
+        assert_eq!(
+            board
+                .threads
+                .iter()
+                .find(|t| t.id == id)
+                .unwrap()
+                .notes
+                .len(),
+            2
+        );
+        import_previous(&root, board.tip, previous)?;
+        assert_eq!(board.tip, tip(&repo)?);
+        assert_eq!(repo.refname_to_id(LEGACY)?, previous);
+        assert_eq!(repo.head()?.target(), Some(head.id()));
+        assert_eq!(fs::read(repo.path().join("index"))?, index);
+        publish(
+            &root,
+            board.remote.as_ref().unwrap(),
+            board.tip.unwrap(),
+            None,
+        )?;
+        assert!(Repository::open_bare(bare)?.find_commit(previous).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn private_notes_stay_local_and_cannot_be_used_as_manuscript_baselines() -> Result<()> {
+        use crate::vcs::changes;
+        let (_dir, left, _, bare) = pair()?;
+        let remote = load(&left)?.remote.unwrap();
+        assert!(
+            fetch(&left, &remote, None)
+                .unwrap_err()
+                .to_string()
+                .contains("notes")
+        );
+        record(
+            &left,
+            None,
+            None,
+            Change::Start(
+                selection(&left)?,
+                "password = placeholder-secret-value".into(),
+            ),
+        )?;
+        let note = load(&left)?.tip.unwrap();
+        for name in [NOTES.to_string(), note.to_string()] {
+            assert!(changes::scan(&left, &name, &Default::default()).is_err());
+        }
+        assert!(
+            publish(&left, &remote, note, None)
+                .unwrap_err()
+                .to_string()
+                .contains("credential")
+        );
+        assert!(Repository::open_bare(&bare)?.find_reference(NOTES).is_err());
+        assert!(
+            repository(&left)?
+                .references_glob("refs/notes/prism-incoming-*")?
+                .next()
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn explicit_git_exchange_merges_divergent_replies_without_sharing_project_objects() -> Result<()>
     {
         let (_dir, left, right, bare) = pair()?;
@@ -534,8 +813,8 @@ mod tests {
             Change::Start(selection(&left)?, "Discuss.".into()),
         )?;
         assert!(load(&right)?.threads.is_empty());
-        publish(&left, &a, load(&left)?.tip.unwrap())?;
-        fetch(&right, &b)?;
+        publish(&left, &a, load(&left)?.tip.unwrap(), None)?;
+        fetch(&right, &b, None)?;
         let imported = load(&right)?;
         assert_eq!(imported.threads[0].id, id);
         record(
@@ -550,12 +829,12 @@ mod tests {
             Some(&id),
             Change::Reply("Left note".into()),
         )?;
-        publish(&left, &a, load(&left)?.tip.unwrap())?;
-        assert!(publish(&right, &b, load(&right)?.tip.unwrap()).is_err());
-        fetch(&right, &b)?;
+        publish(&left, &a, load(&left)?.tip.unwrap(), None)?;
+        assert!(publish(&right, &b, load(&right)?.tip.unwrap(), None).is_err());
+        fetch(&right, &b, None)?;
         record(&right, load(&right)?.tip, Some(&id), Change::Resolve(true))?;
-        publish(&right, &b, load(&right)?.tip.unwrap())?;
-        fetch(&left, &a)?;
+        publish(&right, &b, load(&right)?.tip.unwrap(), None)?;
+        fetch(&left, &a, None)?;
         let final_board = load(&left)?;
         let thread = &final_board.threads[0];
         assert!(thread.resolved);
@@ -564,14 +843,14 @@ mod tests {
             assert!(thread.notes.iter().any(|n| n.body == body));
         }
         let repo = Repository::open_bare(&bare)?;
-        let tip = repo.refname_to_id(PUBLISHED)?;
+        let tip = repo.refname_to_id(NOTES)?;
         check_history(&repo, tip)?;
         let mut walk = repo.revwalk()?;
         walk.push(tip)?;
         for id in walk {
             let entry = repo.find_commit(id?)?;
             assert_eq!(entry.tree()?.len(), 1);
-            let file = repo.find_blob(contents(&repo, entry.id())?)?;
+            let file = repo.find_blob(contents(&repo, entry.id())?[&final_board.revision])?;
             let data = std::str::from_utf8(file.content())?;
             assert!(
                 !data.contains("First line")
@@ -596,13 +875,9 @@ mod tests {
         let repo = repository(&left)?;
         let remote = Remote::configured(&repo)?;
         let main = repo.refname_to_id("refs/heads/main")?;
-        repo.reference(LOCAL, main, false, "test foreign ref")?;
-        assert!(publish(&left, &remote, main).is_err());
-        assert!(
-            Repository::open_bare(bare)?
-                .find_reference(PUBLISHED)
-                .is_err()
-        );
+        repo.reference(NOTES, main, false, "test foreign ref")?;
+        assert!(publish(&left, &remote, main, None).is_err());
+        assert!(Repository::open_bare(bare)?.find_reference(NOTES).is_err());
         Ok(())
     }
 }

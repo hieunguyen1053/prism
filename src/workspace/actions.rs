@@ -222,7 +222,7 @@ impl Workspace {
             Command::Metrics => self.show_panel(Panel::Info, cx),
             Command::Mcp => self.show_mcp_access(cx),
             Command::CitationHealth => self.show_panel(Panel::CitationHealth, cx),
-            Command::History => self.show_panel(Panel::Version, cx),
+            Command::History => self.open_commit_history(w, cx),
             Command::Pdf => self.show_panel(Panel::Pdf, cx),
             Command::Git => self.open_collaboration(false, w, cx),
             Command::Discussion => self.open_collaboration(true, w, cx),

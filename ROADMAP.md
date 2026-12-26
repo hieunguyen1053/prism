@@ -75,10 +75,10 @@ Writing and image actions use Chat Composer. Literature Review, Citation Verific
 
 ## [Git & Collaboration #8](https://github.com/hieunguyen1053/prism/issues/8)
 
-Share review feedback through the project’s Git repository while keeping Prism’s local snapshot history private.
+Manage versions, branches and feedback in the project’s Git repository from **Tools → Version**. The sidebar Git button opens the same tab.
 
 | Feature | What you can do |
 | --- | --- |
-| [Git-backed Comments #46](https://github.com/hieunguyen1053/prism/issues/46) | Discuss passages in threads anchored to Git revisions. |
+| [Git-backed Comments #46](https://github.com/hieunguyen1053/prism/issues/46) | Discuss passages in Git Notes anchored to commits and publish discussions separately. |
 | [Git-backed Track Changes #47](https://github.com/hieunguyen1053/prism/issues/47) | Review individual edits against a chosen Git revision. |
-| [Git and GitHub Sync #48](https://github.com/hieunguyen1053/prism/issues/48) | Inspect remote changes, resolve conflicts and synchronize a project with collaborators. |
+| [Git and GitHub Sync #48](https://github.com/hieunguyen1053/prism/issues/48) | Connect GitHub, import or create repositories, stage, commit, fetch, fast-forward and push reviewed changes. |
