@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "prism"
-version = "1.0.0"
+version = "1.0.1"
 description = "A native cross-platform LaTeX writing workspace"
 edition = "2024"
 license = "AGPL-3.0-only"
