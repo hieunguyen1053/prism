@@ -19,4 +19,6 @@ For a long chapter, use [folding](/docs/editor/outline#folding-source) to hide s
 
 ## Check prose
 
-**Unreleased** · Native spelling checks focus on prose. When a word appears inside mathematics, a command or a citation key, inspect the source directly. Use [project search](/docs/editor/search) to check terminology across chapters.
+**Unreleased** · Turn on **Settings → Editor → Check spelling**. Right-click an underlined word and choose a suggestion. To restore the original word, use Undo.
+
+Prism checks prose using the system spelling service and skips commands, citation keys and mathematics. It leaves Vietnamese text unchecked if the service or dictionary is missing. See [Vietnamese spelling](/docs/reference/languages#check-vietnamese-spelling) for the role of Babel and chapter files.
