@@ -1,0 +1,27 @@
+---
+title: "Privacy and data sharing"
+description: "Understand what stays on your computer and what leaves it when you use connected features."
+order: 2
+status: published
+---
+
+## Local work
+
+Prism stores project files on disk and uses SQLite for local application data. You can edit a manuscript without connecting an AI provider. TeX may download missing resources during compilation.
+
+API keys and account tokens are stored in the operating system credential store. Prism uses Keychain on macOS, Credential Manager on Windows and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.
+
+## Assistant requests
+
+The selected provider receives the conversation, attachments, project guidance from AGENTS.md, a bounded project map, and tool results. The map can include relative paths, file relationships, headings, labels, citation keys, and line numbers matching words in your request. Prism builds it locally without attaching the entire folder or saving the map in chat history.
+
+The assistant receives current LaTeX diagnostics, including locations and nearby log lines, when it has source access. Prism ignores reports from an older source version.
+
+Use [permissions](/docs/assistant/permissions) to control actions and inspect attachments separately. Check your provider’s data policy before sharing sensitive content.
+
+## Collaboration and integrations
+
+- Commits and published discussion notes can retain text you removed from a document. Review both histories before sharing a project.
+- Syncing a Zotero collection contacts Zotero. DOI lookup sends the identifier to the registry.
+- An [MCP client](/docs/assistant/mcp) can retain data it has already read. Review the saved snapshot before granting access.
+- Review logs and screenshots for project paths, private text and credentials before posting an issue.

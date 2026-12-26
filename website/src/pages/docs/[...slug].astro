@@ -1,0 +1,159 @@
+---
+import { getEntry, render } from 'astro:content';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, PencilLine } from '@lucide/astro';
+import Base from '../../layouts/Base.astro';
+import Search from '../../components/Search.astro';
+import { navigation } from '../../navigation';
+import { repo, release } from '../../links';
+import '../../styles/docs.css';
+
+export async function getStaticPaths() {
+  const sections = await navigation();
+  const pages = sections.flatMap((section) => section.items);
+  return pages.map((page, i) => ({
+    params: { slug: page.id === 'index' ? undefined : page.id },
+    props: { sections, page, previous: pages[i - 1], next: pages[i + 1] },
+  }));
+}
+type Sections = Awaited<ReturnType<typeof navigation>>;
+type Page = Sections[number]['items'][number];
+interface Props {
+  sections: Sections;
+  page: Page;
+  previous?: Page;
+  next?: Page;
+}
+const { sections, page, previous, next } = Astro.props;
+const entry = (await getEntry('docs', page.id))!;
+const { title, description, status } = entry.data;
+const { Content, headings } = await render(entry);
+const section = sections.find((s) => s.name === page.group)!;
+const feedbackOnly = import.meta.env.DOCS_FEEDBACK_ONLY === 'true';
+const editUrl = feedbackOnly
+  ? repo + '/issues/new?title=' + encodeURIComponent('Docs feedback for ' + title)
+  : repo + '/edit/main/docs/' + page.id + '.md';
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
+---
+
+<Base docs title={title + ' — Prism Docs'} description={description}>
+  <Search slot="search" />
+  <div class="doc-layout">
+    <aside class="sidebar">
+      <button class="browse" aria-controls="topics" aria-expanded="false">
+        <BookOpen size={17} /> Browse documentation <ChevronDown size={16} />
+      </button>
+      <nav id="topics" aria-label="Documentation">
+        {sections.map((group) => (
+          <details open={group === section || group.name === 'getting-started'}>
+            <summary>
+              {group.title}
+              <ChevronDown size={15} />
+            </summary>
+            {group.items.map((item) => (
+              <a href={item.href} aria-current={item.id === page.id ? 'page' : undefined}>
+                {item.title}
+              </a>
+            ))}
+          </details>
+        ))}
+      </nav>
+    </aside>
+    <main id="main">
+      <div class="crumbs">
+        <a href="/docs">Docs</a> <span>/</span> {section.title}
+      </div>
+      <article class="prose" data-pagefind-body>
+        <h1 data-pagefind-meta="title">{title}</h1>
+        <p class="lede">{description}</p>
+        {status === 'unreleased' && (
+          <p class="availability">
+            <strong>Unreleased</strong> This guide follows <a href={repo + '/tree/main'}>main</a>.
+            These features are newer than <a href={release}>Alpha 1</a>.
+          </p>
+        )}
+        <Content />
+      </article>
+      <a class="edit" href={editUrl}>
+        <PencilLine size={15} />{' '}
+        {feedbackOnly ? 'Suggest a change on GitHub' : 'Edit this page on GitHub'}
+      </a>
+      <nav class="pager" aria-label="Adjacent pages">
+        {previous && (
+          <a href={previous.href}>
+            <span>
+              <ArrowLeft size={14} /> Previous
+            </span>
+            {previous.title}
+          </a>
+        )}
+        {next && (
+          <a class="next" href={next.href}>
+            <span>
+              Next <ArrowRight size={14} />
+            </span>
+            {next.title}
+          </a>
+        )}
+      </nav>
+    </main>
+    <nav class="toc" aria-label="On this page">
+      <strong>On this page</strong>
+      {toc.map((h) => (
+        <a href={'#' + h.slug} class:list={{ nested: h.depth === 3 }}>
+          {h.text}
+        </a>
+      ))}
+    </nav>
+  </div>
+</Base>
+<script>
+  const browse = document.querySelector('.browse')!;
+  function expand(open: boolean) {
+    browse.setAttribute('aria-expanded', String(open));
+    document.querySelector('#topics')!.classList.toggle('visible', open);
+  }
+  browse.addEventListener('click', () => expand(browse.getAttribute('aria-expanded') !== 'true'));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') expand(false);
+  });
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.toc a')];
+  const targets = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1)))!);
+  let current = -1;
+  function highlight() {
+    let active = 0;
+    targets.forEach((target, i) => {
+      if (target.getBoundingClientRect().top <= 130) active = i;
+    });
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1)
+      active = targets.length - 1;
+    if (current !== active) {
+      links[current]?.removeAttribute('aria-current');
+      links[active]?.setAttribute('aria-current', 'location');
+      current = active;
+    }
+  }
+  highlight();
+  window.addEventListener('scroll', highlight, { passive: true });
+  const sidebar = document.querySelector<HTMLElement>('.sidebar')!;
+  const here = document.querySelector<HTMLElement>('#topics [aria-current]')!;
+  if (here.offsetTop > sidebar.clientHeight - 60)
+    sidebar.scrollTop = here.offsetTop - sidebar.clientHeight / 2;
+  for (const pre of document.querySelectorAll('pre')) {
+    const box = document.createElement('div');
+    box.className = 'codebox';
+    pre.before(box);
+    const copy = document.createElement('button');
+    copy.textContent = 'Copy';
+    copy.setAttribute('data-pagefind-ignore', '');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent || '');
+        copy.textContent = 'Copied';
+      } catch {
+        copy.textContent = 'Select text to copy';
+      }
+      setTimeout(() => (copy.textContent = 'Copy'), 1800);
+    };
+    box.append(pre, copy);
+  }
+</script>
