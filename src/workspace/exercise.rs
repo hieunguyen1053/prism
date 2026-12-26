@@ -23,6 +23,8 @@ impl Workspace {
                 Self::exercise_access(&mut d).await
             } else if dir.join("chat-activity").is_file() {
                 Self::exercise_activity(&mut d).await
+            } else if dir.join("outline-activity").is_file() {
+                Self::exercise_outline(&mut d).await
             } else {
                 Self::exercise(&mut d).await
             };

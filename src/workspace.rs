@@ -76,6 +76,7 @@ enum Popup {
     Research,
     ImageZoom,
     OpenEditor,
+    OutlineFilter,
     McpAccess,
     File(String),
     Zoom(bool),

@@ -241,9 +241,15 @@ impl Workspace {
                     cx.observe(&e, move |s, editor, cx| {
                         let selected = !editor.read(cx).selected_range().is_empty();
                         let changed = std::mem::replace(&mut had_selection, selected) != selected;
-                        if s.active_tab().is_some_and(|t| {
-                            t.editor.as_ref() == Some(&editor) && (t.merge.is_some() || changed)
-                        }) {
+                        let Some(tab) = s
+                            .active_tab()
+                            .filter(|t| t.editor.as_ref() == Some(&editor))
+                        else {
+                            return;
+                        };
+                        let refresh = tab.merge.is_some() || changed;
+                        let moved = tab.kind == Kind::Tex && s.sync_outline_cursor(cx);
+                        if refresh || moved {
                             cx.notify();
                         }
                     })
@@ -297,6 +303,7 @@ impl Workspace {
         self.reset_find(cx);
         self.stops = None;
         self.active = Some(i);
+        self.sync_outline_cursor(cx);
         self.find.selection = None;
         self.refresh_check(cx);
         self.find.hover = None;

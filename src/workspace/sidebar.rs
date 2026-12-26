@@ -27,12 +27,6 @@ impl Render for FileDrag {
 }
 
 impl Workspace {
-    pub(super) fn has_outline(&self) -> bool {
-        let doc = &self.document_outline;
-        self.active_tab().is_some_and(|t| t.kind == Kind::Tex)
-            && (!doc.targets.is_empty() || !doc.warnings.is_empty())
-    }
-
     pub(super) fn sidebar(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let files = self.side == Side::Files;
         let settings_open = settings::is_open_for(w.window_handle(), cx);
@@ -247,92 +241,8 @@ impl Workspace {
         } else {
             main = main.child(self.chat_list(p, cx));
         }
-        let height = if self.outline_height == 0. {
-            (crate::menus::content_height(w) * 0.24).round()
-        } else {
-            self.outline_height
-        };
-        let doc = &self.document_outline;
         if self.has_outline() {
-            let mut outline = col()
-                .relative()
-                .w_full()
-                .h(px(if self.outline { height } else { 32. }))
-                .flex_shrink_0()
-                .child(
-                    row()
-                        .id("toggle-outline")
-                        .h(px(32.))
-                        .flex_shrink_0()
-                        .w_full()
-                        .px(px(16.))
-                        .gap(px(6.))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover))
-                        .child(
-                            icon(
-                                if self.outline {
-                                    "chevron-down"
-                                } else {
-                                    "chevron-right"
-                                },
-                                14.,
-                            )
-                            .text_color(p.secondary),
-                        )
-                        .child(label("Outline", 12., 16.).font_weight(FontWeight::MEDIUM))
-                        .when(!doc.warnings.is_empty(), |r| {
-                            r.child(
-                                label(format!("{} skipped", doc.warnings.len()), 11., 16.)
-                                    .id("outline-skipped")
-                                    .text_color(p.muted)
-                                    .tooltip(tip(doc
-                                        .warnings
-                                        .iter()
-                                        .take(10)
-                                        .cloned()
-                                        .collect::<Vec<_>>()
-                                        .join("\n"))),
-                            )
-                        })
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.outline = !s.outline;
-                            cx.notify()
-                        })),
-                );
-            if self.outline {
-                let mut items = col()
-                    .id("outline")
-                    .pt(px(2.))
-                    .flex_1()
-                    .w_full()
-                    .px(px(16.))
-                    .pb(px(12.))
-                    .overflow_y_scroll();
-                for (i, h) in doc.targets.iter().enumerate() {
-                    let rel = h.path.clone();
-                    let line = h.line;
-                    items = items.child(
-                        row()
-                            .id(("heading", i))
-                            .tooltip(tip(format!("{rel}:{line}")))
-                            .w_full()
-                            .flex_shrink_0()
-                            .h(px(24.))
-                            .rounded(px(8.))
-                            .pl(px(24. + 16. * h.level as f32))
-                            .text_color(p.nav)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.hover).text_color(p.text))
-                            .child(label(h.title.clone(), 11., 17.).truncate())
-                            .on_click(cx.listener(move |s, _, w, cx| s.jump(&rel, line, w, cx))),
-                    );
-                }
-                outline = outline
-                    .child(items)
-                    .child(self.divider(Resize::Outline, 0., cx));
-            }
-            main = main.child(outline);
+            main = main.child(self.outline_panel(p, w, cx));
         }
         let footer_button = |id, symbol: &str, name, open| {
             button(id)

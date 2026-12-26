@@ -114,6 +114,12 @@ Open **Git → Sync** to inspect the current branch, local files and the last fe
 
 Prism keeps Versions in `.prism/history.git`. Keep `.prism/` and credentials out of Git. Publication checks reachable history for private paths and common credential patterns, including files removed in later commits. Always review the outgoing history yourself. Use Git directly for a custom pre-push hook, separate push destination, shallow repository, symbolic links, submodules or unsupported files.
 
+### Navigate with Outline
+
+**Outline** follows the cursor across the main LaTeX file and its included chapters. Click a title to jump to its source, or click its arrow to fold the branch. A folded branch stays closed and highlights its parent heading while you edit inside it.
+
+Use **Filter Outline** to hide figures, tables or equations. **Collapse All** switches to **Expand All** once every branch is closed. Drag the divider above Outline to resize it, or double-click the divider to restore its default height.
+
 ### Folding LaTeX source
 
 Click a fold control in the gutter or use **Cmd+Option+[** on macOS and **Ctrl+Alt+[** on Windows and Linux to collapse the current section, environment, or preamble. Use the same modifiers with **]** to expand it. Navigating to a hidden match opens its enclosing folds.
@@ -184,6 +190,8 @@ scripts/prism run --locked
 For a release package, run `scripts/prism package` on macOS or Linux, or `.\scripts\prism.ps1 package` on Windows. The package scripts verify the app and archive before placing output in `dist`.
 
 On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
+
+Run `scripts/test-gui.sh target/debug/prism outline` to check Outline navigation, folding, filters, both themes and scrolling through 10,000 entries.
 
 Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
 
