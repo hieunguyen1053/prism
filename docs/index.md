@@ -9,7 +9,7 @@ Prism opens ordinary folders of LaTeX files on macOS, Windows and Linux. You can
 
 ## Start here
 
-1. [Install Prism](/docs/getting-started/installation) for your platform.
+1. [Install Prism 1.0.0](/docs/getting-started/installation) for your platform.
 2. [Build your first PDF](/docs/getting-started/first-project) with a short, complete example.
 3. [Explore the workspace](/docs/getting-started/workspace) and open an existing manuscript.
 
@@ -19,6 +19,8 @@ Prism opens ordinary folders of LaTeX files on macOS, Windows and Linux. You can
 
 | I want to… | Start with |
 | --- | --- |
+| Choose an offline template | [Project gallery](/docs/getting-started/project-picker#use-a-template) |
+| Change the language | [Interface languages](/docs/reference/languages) |
 | Navigate a thesis | [Outline](/docs/editor/outline) and [project search](/docs/editor/search) |
 | Present results | [Equations](/docs/writing/equations), [tables](/docs/writing/tables) and [figures](/docs/writing/figures) |
 | Fix a failed build | [Read compiler diagnostics](/docs/compilation/diagnostics) |
@@ -30,4 +32,4 @@ Prism opens ordinary folders of LaTeX files on macOS, Windows and Linux. You can
 
 ## Which version do I have?
 
-These guides follow the [main branch](https://github.com/hieunguyen1053/prism/tree/main). **Unreleased** identifies features added after [1.0.0 Alpha 1](https://github.com/hieunguyen1053/prism/releases/tag/1.0.0-alpha.1). Screenshots show development builds. Menu locations and panel names may differ in the alpha.
+Open **Home** and check the version at the bottom of the sidebar. These guides cover [Prism 1.0.0](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.0). Features added later on the [main branch](https://github.com/hieunguyen1053/prism/tree/main) carry an **Unreleased** notice.

@@ -2,12 +2,14 @@
 title: "Interface languages and Vietnamese documents"
 description: "Change the language of Prism, check Vietnamese spelling and keep accents in a compiled PDF."
 order: 6
-status: unreleased
+status: published
 ---
 
 ## Change the interface language
 
 Prism starts in English on a new installation, regardless of the language of your operating system. Open **Settings → General → Language → Interface language**. Choose a language by name or search for it. For example, type `tieng viet` to find **Tiếng Việt**. Menus and open windows update immediately. Your choice is saved on this computer and survives a restart.
+
+![The interface language menu in General settings with a search field and English selected](/language-list.webp)
 
 The available languages are English, Czech, Danish, German, Spanish, French, Italian, Dutch, Norwegian, Polish, Portuguese, Finnish, Swedish, Vietnamese, Turkish, Russian, Simplified Chinese, Japanese and Korean. You can search for commands by their English names in any interface language.
 

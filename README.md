@@ -2,7 +2,7 @@
 
 **A native LaTeX workspace with live PDF preview and an optional AI assistant.**
 
-[Website](https://prism.logitropic.com) · [Documentation](https://prism.logitropic.com/docs) · [Downloads](https://github.com/hieunguyen1053/prism/releases) · [Roadmap](ROADMAP.md)
+[Website](https://prism.logitropic.com) · [Documentation](https://prism.logitropic.com/docs) · [Downloads](https://prism.logitropic.com/#download) · [Roadmap](ROADMAP.md)
 
 [![Desktop CI](https://github.com/hieunguyen1053/prism/actions/workflows/desktop.yml/badge.svg?branch=main)](https://github.com/hieunguyen1053/prism/actions/workflows/desktop.yml)
 [![Release workflow](https://github.com/hieunguyen1053/prism/actions/workflows/release.yml/badge.svg)](https://github.com/hieunguyen1053/prism/actions/workflows/release.yml)
@@ -15,23 +15,24 @@ Prism brings your source files, references and PDF into one desktop application.
 
 ## Highlights
 
-- Write LaTeX with an outline, project search and reference previews.
+- Start with one of 15 offline templates and choose from 19 interface languages.
+- Write LaTeX with a searchable project, a chapter outline and reference previews.
 - Compile with Tectonic and inspect pages rendered by MuPDF.
 - Organize sources with BibTeX and Zotero.
-- Restore saved files with [Local History](docs/collaboration/local-history.md) or review revisions and collaborate through Git.
+- Recover a draft with [Project History](docs/collaboration/project-history.md) or review commits with [GitHub Sync](docs/collaboration/github-sync.md).
 - Connect an eligible ChatGPT account or an OpenAI-compatible API and review proposed edits before keeping them.
 
 Prism is written in Rust with GPUI. Project files stay on your machine. When you use Chat, the selected provider receives the conversation and relevant context. Read about [privacy and data sharing](https://prism.logitropic.com/docs/reference/privacy).
 
 ## Get started
 
-[Install Prism](https://prism.logitropic.com/docs/getting-started/installation) on Apple Silicon macOS, Windows 11 x64 or Ubuntu 24.04 x86_64. The public alpha is for testing. Use a sample project or a backup copy of your work.
+[Download Prism 1.0.0](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.0) for macOS on Apple Silicon, Windows 11 x64 or Ubuntu 24.04 amd64. Check the [installation guide](https://prism.logitropic.com/docs/getting-started/installation) for signing details, SHA-256 verification and upgrades.
 
 1. Create a project or open the folder containing your main TeX file.
 2. Edit the source and choose **Recompile** to preview the PDF.
 3. Follow [Your first PDF](https://prism.logitropic.com/docs/getting-started/first-project) for a complete example.
 
-The [guides](https://prism.logitropic.com/docs) follow main and mark unreleased features. See [GitHub Releases](https://github.com/hieunguyen1053/prism/releases) for published builds and checksums.
+For GitHub Sync, [set up a public OAuth client ID](https://prism.logitropic.com/docs/collaboration/github#builds-without-a-client-id).
 
 ## Build from source
 

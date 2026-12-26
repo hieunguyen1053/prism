@@ -5,7 +5,11 @@ test('choose a screenshot, open installation and copy a command', async ({ page,
   await page.goto('/');
   await page.getByRole('button', { name: 'Git changes' }).click();
   await expect(page.getByAltText(/Git panel/)).toBeVisible();
-  await page.getByRole('link', { name: 'Get started' }).first().click();
+  await page.getByRole('link', { name: 'Download Prism', exact: true }).click();
+  await expect(page).toHaveURL(/\/#download$/);
+  const downloads = page.locator('#download');
+  await expect(downloads.getByRole('link', { name: /^Download Prism for / })).toHaveCount(3);
+  await downloads.getByRole('link', { name: 'Installation guide' }).click();
   await expect(page).toHaveURL(/\/docs\/getting-started\/installation$/);
   await page.getByRole('button', { name: 'Copy', exact: true }).first().click();
   await expect
@@ -47,7 +51,13 @@ test('mobile navigation and theme persist across pages', async ({ page }) => {
 test('no horizontal page overflow on desktop or mobile', async ({ page }) => {
   for (const width of [375, 768, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ['/', '/docs', '/docs/development/build-from-source']) {
+    for (const route of [
+      '/',
+      '/docs',
+      '/docs/getting-started/installation',
+      '/docs/development/build-from-source',
+      '/docs/development/testing',
+    ]) {
       await page.goto(route);
       await page.evaluate(() => document.fonts.ready);
       expect(

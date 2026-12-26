@@ -2,7 +2,7 @@
 title: "GitHub Sync"
 description: "Review the files and branch history to send, or preview an update from GitHub."
 order: 8
-status: unreleased
+status: published
 ---
 
 ## Connect your project

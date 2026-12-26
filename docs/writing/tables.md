@@ -2,7 +2,7 @@
 title: "Tables and spreadsheets"
 description: "Generate a table from a grid, paste spreadsheet cells or update an existing tabular environment."
 order: 2
-status: unreleased
+status: published
 ---
 
 ## Create a table

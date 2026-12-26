@@ -132,6 +132,7 @@
   font-size: 13px;
 }
 .caption a {
+  white-space: nowrap;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

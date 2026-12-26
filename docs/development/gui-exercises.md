@@ -2,7 +2,7 @@
 title: "Native GUI exercises"
 description: "Check a workspace change against temporary projects and local service fixtures on macOS."
 order: 6
-status: unreleased
+status: published
 ---
 
 ## Run the app with a temporary profile

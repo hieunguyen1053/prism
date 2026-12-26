@@ -23,7 +23,7 @@ scripts/prism test --locked
 
 On macOS, build with `scripts/prism build --locked --features visual-tests` and run `scripts/test-gui.sh target/debug/prism` for the full exercise. Check both themes when changing a visual component. For a compilation change, include a failing document and verify that the last successful PDF survives.
 
-**Unreleased** · Use [native GUI exercises](/docs/development/gui-exercises) to test a single workflow. For example, `scripts/test-gui.sh target/debug/prism integrations` opens Settings and reviews GitHub Sync with a fixture account.
+Use [native GUI exercises](/docs/development/gui-exercises) to test a single workflow. For example, `scripts/test-gui.sh target/debug/prism integrations` opens Settings and reviews GitHub Sync with a fixture account.
 
 ## Check interface translations
 
@@ -39,7 +39,7 @@ On macOS or Linux, run `scripts/tex-cache.sh --previews` to rebuild the gallery 
 
 ## Test citation search
 
-**Unreleased** · On macOS, run `scripts/test-gui.sh target/debug/prism zotero` after the visual test build. The exercise uses a temporary project and local fixtures for Zotero and the AI provider. It checks offline completion, group selection, linked library refresh and approval of an assistant import in Full access.
+On macOS, run `scripts/test-gui.sh target/debug/prism zotero` after the visual test build. The exercise uses a temporary project and local fixtures for Zotero and the AI provider. It checks offline completion, group selection, linked library refresh and approval of an assistant import in Full access.
 
 For an optional live check, run `scripts/prism test --locked --features visual-tests -- live_public_zotero --ignored`. This contacts a public Zotero library and needs no account or API key.
 
@@ -49,4 +49,17 @@ Use `scripts/disk-maintenance.sh status` to check usage and `scripts/disk-mainte
 
 ## Continuous integration
 
-GitHub Actions checks the macOS, Windows, and Linux build configurations. Push a version tag that matches the version in `Cargo.toml` (for example, `v1.0.0`) to build all three packages and publish them with checksums as a GitHub Release.
+GitHub Actions checks all three desktop targets on pull requests and pushes to main. It keeps the portable archives as CI artifacts. The same jobs build and test the native installers from those packages.
+
+| Platform | Installer step after packaging | Verification |
+| --- | --- | --- |
+| Apple Silicon | `scripts/installer-macos.sh` with macOS disk image tools | Mount the DMG, copy the app, verify its signature and run offline self-checks. |
+| Windows x64 | `.\scripts\installer-windows.ps1` with PowerShell 7, NSIS and Python 3 | A disposable CI runner installs twice, runs self-checks and tests removal with a temporary profile. |
+| Ubuntu 24.04 amd64 | `scripts/installer-linux.sh` with Python 3, dpkg-dev and desktop-file-utils | Verify the extracted DEB. CI also installs, reinstalls and removes the package. |
+
+## Publish a stable release
+
+1. Check the package version in `Cargo.toml` and the macOS build number in `packaging/Info.plist`. Add English notes under `packaging/releases/<version>.md` and confirm the signing details in `scripts/release-assets.sh`.
+2. Wait for the desktop checks on the release changes. Push the matching tag, such as `v1.0.0`, at the reviewed commit. The release workflow builds all three installers and compares their hashes with the values from each runner.
+3. GitHub Actions creates a draft, downloads its assets and verifies `SHA256SUMS.txt` before publishing. If verification fails, inspect the draft and workflow logs before retrying. The workflow will not overwrite a published release.
+4. Verify the public installers and checksums before merging the website changes. Update the download links, screenshots and [guide availability](/docs/development/writing-documentation#mark-availability) together.

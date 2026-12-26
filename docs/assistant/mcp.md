@@ -2,7 +2,7 @@
 title: "Connect an MCP client"
 description: "Give a local Model Context Protocol client temporary access to a saved project snapshot."
 order: 7
-status: unreleased
+status: published
 ---
 
 ## Enable a session

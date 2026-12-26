@@ -13,7 +13,7 @@ In **Ask for approval**, read the proposed additions and removals before allowin
 
 ## Work on a selection
 
-**Unreleased** · Select a passage in the editor and choose **Rewrite**, **Shorten**, **Explain** or **Proofread**, or enter your own instruction. Inspect the editable request in Chat before sending. Removing its attachment restores your previous draft if the prepared instruction is still intact. Explanations are read-only. Revisions require approval even in Full access, stay inside the original selection and go through change review. Select the passage again if the file has changed.
+Select a passage in the editor and choose **Rewrite**, **Shorten**, **Explain** or **Proofread**, or enter your own instruction. Inspect the editable request in Chat before sending. Removing its attachment restores your previous draft if the prepared instruction is still intact. Explanations are read-only. Revisions require approval even in Full access, stay inside the original selection and go through change review. Select the passage again if the file has changed.
 
 **Academic Writing** asks for style suggestions and separates them from possible meaning changes. Use the previous and next arrows in change review to inspect sentences, then the checkmark or cross to keep or reject each one. Merged sentences or moved technical material can stay in one block. Check the meaning yourself, especially domain-specific terminology and qualifications.
 

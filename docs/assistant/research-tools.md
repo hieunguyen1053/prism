@@ -2,7 +2,7 @@
 title: "Research tools"
 description: "Compare studies, check a citation, review a draft or prepare a journal submission."
 order: 5
-status: unreleased
+status: published
 ---
 
 ## Choose a command or skill

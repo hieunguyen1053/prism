@@ -7,7 +7,7 @@ status: published
 
 ## Create a project
 
-Choose **New Project**, select a blank document and create a new folder. Open `main.tex` in **Files**. If you started with a template, replace the sample source in this new project with the following example.
+On **Home**, choose [Blank Document](/docs/getting-started/project-picker), enter a project name and select **Create Project**. Open `main.tex` in **Files**. If you started with a template, replace the sample source in this new project with the following example.
 
 ```latex
 \documentclass{article}

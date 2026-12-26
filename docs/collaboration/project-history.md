@@ -2,7 +2,7 @@
 title: "Project History"
 description: "Label, compare, download and restore a project version locally."
 order: 0
-status: unreleased
+status: published
 ---
 
 ## Open History
@@ -13,6 +13,8 @@ Click the **History** clock above the PDF, or choose **Tools → Version History
 - Choose **⋮ → Label this version** and enter a name such as “Sent to supervisor”. **Labels** lists your milestones. The same menu lets you rename or remove a label and download a ZIP of the recorded files.
 - Click the comparison arrows on one version, then select a second version. The file list marks additions, edits and removals. Inspect text changes or compare images and the first pages of PDFs side by side.
 - Choose **Restore file** while viewing an older version, or **⋮ → Restore project to this version…**. Check each proposed update, addition and removal before confirming. Prism rechecks the files and saves a safety copy before writing. Use **Undo** in the notification or return to History to find the previous version. Restoring changes files on this device and leaves Git commits, staging and GitHub untouched.
+
+![Project History comparing a labeled draft with the current source and highlighting an added line](/history-compare.webp)
 
 If a file changes after the preview, open History again to review the new state. Save any recovered drafts first. A linked Zotero bibliography must be unlinked before a restore can change it.
 

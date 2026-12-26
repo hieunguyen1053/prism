@@ -16,47 +16,47 @@ import {
   SquareChartGantt,
   SquareTerminal,
 } from '@lucide/astro';
-import { start, build, repo, release, sponsor } from '../links';
+import { start, build, repo, release, releaseVersion, installer, checksums, sponsor } from '../links';
 import '../styles/home.css';
 const views = [
   {
     icon: FileCode,
     label: 'Editor & PDF',
     image: 'light',
-    alt: 'The Geometry of Light open in Prism with LaTeX source, chapter outline and the compiled paper side by side.',
+    alt: 'The Geometry of Light in Prism with LaTeX source, an outline and a live PDF showing a prism splitting white light into a spectrum.',
   },
   {
     icon: SquareChartGantt,
     label: 'Project info',
     image: 'tools',
-    alt: 'Project Info showing word counts, equations and headings across both source files.',
+    alt: 'Project Info showing word counts, equations, headings and figures across the manuscript.',
   },
   {
     icon: GitBranch,
     label: 'Git changes',
     image: 'version',
-    alt: 'The Git panel showing a modified manuscript and untracked compilation outputs.',
+    alt: 'The Git panel showing a modified main.tex file on the main branch before staging.',
   },
 ];
 const features = [
   [
     FileCode,
     'Write across chapters',
-    'Follow the outline across files, jump to a definition or expand a LaTeX snippet without leaving the editor.',
+    'Filter the outline, jump to a definition and complete a citation. Edit equations, tables and figures alongside your LaTeX source.',
     'editor/outline',
     'Explore the editor',
   ],
   [
     FileText,
     'See the page as you type',
-    'Compile with Tectonic and jump between a line of source and the typeset PDF. The last good build stays visible if an edit fails.',
+    'Jump between a line of source and the typeset PDF. Skip images for a quicker draft, then restore them for the final export.',
     'compilation/pdf-preview',
     'Preview a PDF',
   ],
   [
     BookOpen,
     'Keep citations connected',
-    'Search a local bibliography, import a DOI or sync a Zotero collection. Find missing keys before you submit.',
+    'Search BibTeX and Zotero as you type, import a DOI or link a library. Find missing and duplicate keys before you submit.',
     'research/citations',
     'Manage references',
   ],
@@ -69,10 +69,10 @@ const features = [
   ],
   [
     GitBranch,
-    'Review a revision',
-    'Compare your manuscript with a tagged draft, discuss a passage with a coauthor and choose what goes into the next commit.',
-    'collaboration/git',
-    'Work with Git',
+    'Revisit a draft',
+    'Label a milestone in Project History, compare revisions and restore a file. Review outgoing commits before you use GitHub Sync.',
+    'collaboration/project-history',
+    'Explore Project History',
   ],
   [
     ShieldCheck,
@@ -83,9 +83,9 @@ const features = [
   ],
 ] as const;
 const platforms = [
-  [Laptop, 'macOS', 'Apple Silicon · DMG', 'macos'],
-  [SquareChartGantt, 'Windows 11', 'x64 · Setup EXE', 'windows'],
-  [SquareTerminal, 'Ubuntu 24.04', 'amd64 · DEB', 'ubuntu'],
+  [Laptop, 'macOS', 'Apple Silicon · DMG', 'macOS-arm64.dmg'],
+  [SquareChartGantt, 'Windows 11', 'x64 · Setup EXE', 'Windows-x64-Setup.exe'],
+  [SquareTerminal, 'Ubuntu 24.04', 'amd64 · DEB', 'Ubuntu-24.04-amd64.deb'],
 ] as const;
 ---
 
@@ -114,19 +114,19 @@ const platforms = [
       </div>
       <div class="intro wrap">
         <a href={release} class="announcement">
-          <span></span> Prism 1.0.0 Alpha 1 <ChevronRight size={14} />
+          <span></span> Prism {releaseVersion} is here <ChevronRight size={14} />
         </a>
         <h1>
           A native workspace
           <br class="narrow" /> for LaTeX.
         </h1>
         <p>
-          Write, compile, and review your research in one place. Work locally, preview your PDF as
-          you type, and bring your own AI assistant.
+          Write locally, preview your PDF as you type and review changes with an optional AI
+          assistant. Start with one of 15 offline templates.
         </p>
         <div class="buttons">
-          <a class="btn primary" href={start}>
-            Get started <ArrowRight size={18} />
+          <a class="btn primary" href="#download">
+            Download Prism <ArrowDownToLine size={18} />
           </a>
           <a class="btn" href={repo}>
             <Github /> View on GitHub
@@ -164,7 +164,9 @@ const platforms = [
           ))}
         </div>
         <p class="caption">
-          Development build · <a href={release}>See what’s in the alpha</a>
+          <a href="/docs/getting-started/project-picker">15 templates</a>{' · '}
+          <a href="/docs/reference/languages">19 languages</a>{' · '}
+          <a href={release}>Release notes</a>
         </p>
       </div>
     </section>
@@ -186,13 +188,14 @@ const platforms = [
     </section>
     <section id="download" class="segment">
       <div class="wrap">
-        <h2>Try Prism on your desktop.</h2>
+        <h2>Download Prism {releaseVersion}</h2>
         <p class="sub">
-          The public alpha is for testing. Start with a sample project or a copy of your paper.
+          Choose the installer for your desktop. The installers are unsigned.
+          The macOS app has an ad hoc signature and has not been notarized.
         </p>
         <div class="platforms">
-          {platforms.map(([Icon, os, detail, anchor]) => (
-            <a href={start + '#' + anchor}>
+          {platforms.map(([Icon, os, detail, platform]) => (
+            <a href={installer(platform)} aria-label={'Download Prism for ' + os + ', ' + detail}>
               <Icon size={25} />
               <span>
                 <strong>{os}</strong>
@@ -203,8 +206,11 @@ const platforms = [
           ))}
         </div>
         <div class="buttons">
-          <a href={release} class="textlink">
-            Release notes and checksums <ArrowRight size={16} />
+          <a href={start} class="textlink">
+            Installation guide <ArrowRight size={16} />
+          </a>
+          <a href={checksums} class="textlink">
+            SHA-256 checksums <ArrowDownToLine size={16} />
           </a>
           <a href={build} class="textlink">
             Build from source <ArrowRight size={16} />

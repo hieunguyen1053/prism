@@ -34,12 +34,12 @@ Press **⇧⌘C** or **Ctrl+Shift+C**. Search by key, author, title or year. Use
 
 ## Complete a citation while typing
 
-**Unreleased** · Type `\cite{` in a TeX file. Use **↑** and **↓** to highlight a result, then press **Enter** or **Tab**, or click the result. Press **Esc** to dismiss the list and **Ctrl+Space** to reopen it inside the braces. In `\citep[see]{first, new}`, selecting `newton1704` for `new` preserves the first key and the optional argument.
+Type `\cite{` in a TeX file. Use **↑** and **↓** to highlight a result, then press **Enter** or **Tab**, or click the result. Press **Esc** to dismiss the list and **Ctrl+Space** to reopen it inside the braces. In `\citep[see]{first, new}`, selecting `newton1704` for `new` preserves the first key and the optional argument.
 
 Under **Settings → Integrations → Zotero → Reference search**, **Simple** matches local keys. The default **Advanced** mode also matches authors, titles and years in project bibliographies. Both work without an account. To include external results, [choose Zotero libraries for this project](/docs/research/zotero#cite-individual-items).
 
 ## Check citation health
 
-In Alpha 1, open **Project Info**. On main, choose **Tools → Citation Health**. Inspect missing, duplicate and unused keys. Select a finding to visit its source, fix it and check the results again. An unused reference may still belong in a shared bibliography.
+Choose **Tools → Citation Health**. Inspect missing, duplicate and unused keys. Select a finding to visit its source, fix it and check the results again. An unused reference may still belong in a shared bibliography.
 
-![Citation Health in a project without unresolved keys](/citation-health.webp)
+![Citation Health showing a missing key, a duplicate entry and an unused reference](/citation-health.webp)

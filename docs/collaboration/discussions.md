@@ -2,7 +2,7 @@
 title: "Discuss a manuscript"
 description: "Attach a comment to a selection and share the discussion separately from branch commits."
 order: 5
-status: unreleased
+status: published
 ---
 
 ## Comment on a passage

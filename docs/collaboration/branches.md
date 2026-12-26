@@ -2,7 +2,7 @@
 title: "Branches and tags"
 description: "Prepare a revision on a separate branch and mark a submitted version for future comparison."
 order: 4
-status: unreleased
+status: published
 ---
 
 ## Start a revision

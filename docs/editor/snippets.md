@@ -2,7 +2,7 @@
 title: "LaTeX snippets"
 description: "Expand a short trigger into a figure or equation and move through its fields."
 order: 4
-status: unreleased
+status: published
 ---
 
 ## Expand a block

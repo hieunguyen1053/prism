@@ -2,7 +2,7 @@
 title: "Markdown notes"
 description: "Preview a research note and turn a selected passage into LaTeX without changing the original."
 order: 4
-status: unreleased
+status: published
 ---
 
 ## Preview notes

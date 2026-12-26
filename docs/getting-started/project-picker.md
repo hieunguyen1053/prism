@@ -2,7 +2,7 @@
 title: "Choose a project"
 description: "Start from a blank document, preview an offline template or return to a recent project."
 order: 4
-status: unreleased
+status: published
 ---
 
 ## Start on Home
@@ -18,6 +18,8 @@ From an open project, choose **File → New Project…** to open the full galler
 3. Use the arrows below the preview to turn pages. Press **Esc** to return to the same results.
 4. Enter a project name. Use **Change** to choose the parent folder. You can attach reference files and add optional instructions for the assistant.
 5. Choose **Create Project**. Prism copies the template's editable source and supporting files. For the thesis example, open `main.tex`, `chapters/Introduction.tex` and `Bibliography.bib` in **Files**.
+
+![The template gallery with categories, search and previews of papers, reports and presentations](/gallery.webp)
 
 You can search Vietnamese names without accents. For example, type `bao cao` to find **Báo cáo học phần**.
 

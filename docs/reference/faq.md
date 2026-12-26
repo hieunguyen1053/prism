@@ -11,7 +11,7 @@ No. Editing, compiling and previewing a document work independently of the assis
 
 ## Can I open an existing LaTeX project?
 
-Yes. Open the folder containing the main source and its chapters. Keep the bibliography and images in the expected relative locations. Work on a copy when testing the alpha.
+Yes. Open the folder containing the main source and its chapters. Keep the bibliography and images in the expected relative locations.
 
 ## Do I need a separate TeX installation?
 
@@ -19,7 +19,7 @@ Prism packages Tectonic for compilation. Projects that depend on a particular ex
 
 ## Does saving publish my paper?
 
-Saving updates local files. On main, committing records a Git revision, and pushing is a separate action. Chat and connected tools can transmit project context. See [privacy and data sharing](/docs/reference/privacy).
+Saving updates local files. A Git commit records a local revision. Pushing it or confirming a GitHub Sync sends commits to the remote repository. Chat and connected tools can transmit project context. See [privacy and data sharing](/docs/reference/privacy).
 
 ## Why is a command missing?
 

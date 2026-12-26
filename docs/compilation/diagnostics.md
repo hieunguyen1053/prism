@@ -2,7 +2,7 @@
 title: "Compiler diagnostics"
 description: "Find the first actionable error, jump to the source and verify a fix."
 order: 3
-status: unreleased
+status: published
 ---
 
 ## Read a report
@@ -28,4 +28,4 @@ Some warnings still allow a PDF to be generated. Inspect the affected page befor
 
 ## Missing Vietnamese characters
 
-**Unreleased** · Tectonic can produce a PDF even when a font cannot display a letter or combining mark. Select the warning over the new PDF to see the character, font and input line when available. Review the [Vietnamese example and repair steps](/docs/reference/languages#fix-a-missing-character) before exporting.
+Tectonic can produce a PDF even when a font cannot display a letter or combining mark. Select the warning over the new PDF to see the character, font and input line when available. Review the [Vietnamese example and repair steps](/docs/reference/languages#fix-a-missing-character) before exporting.
