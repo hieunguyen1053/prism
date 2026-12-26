@@ -17,7 +17,7 @@ Open **Settings** from the sidebar. On main, use **Prism → Settings…** on ma
 | Switch to Vim or Emacs | [Editor → Keybindings](/docs/editor/shortcuts#vim-and-emacs) |
 | Control automatic compilation | [Compilation & PDF → Compilation](/docs/compilation/pdf-preview) |
 | Connect ChatGPT or an API | [Integrations](/docs/assistant/providers) |
-| Import a reference collection | [Integrations → Zotero](/docs/research/zotero) |
+| Choose libraries for reference search | [Integrations → Zotero](/docs/research/zotero) |
 | Link a repository on main | [Integrations → GitHub](/docs/collaboration/github) |
 
 ## Project-specific controls

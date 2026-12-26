@@ -187,7 +187,7 @@ fn records_with(
             buffers.insert(entry.rel.clone(), project::read(root, &entry.rel)?);
         }
     }
-    Ok(bibliography::catalog(&buffers, &[]))
+    Ok(bibliography::catalog(&buffers))
 }
 
 fn matches_record(record: &bibliography::Record, file: &str) -> bool {

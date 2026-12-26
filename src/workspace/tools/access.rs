@@ -59,6 +59,7 @@ impl Workspace {
         }
         let root = self.root.clone();
         let files = self.files.clone();
+        let links = self.links.clone();
         let active = self.active_tab().map(|t| t.rel.clone()).unwrap_or_default();
         let access = &mut self.tools.access;
         access.starting = true;
@@ -68,7 +69,7 @@ impl Workspace {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let session = cx
-                .background_spawn(async move { Session::open(&root, &files, &active) })
+                .background_spawn(async move { Session::open(&root, &files, &active, links) })
                 .await;
             let Ok(Some(events)) = this.update(cx, |s, cx| {
                 let access = &mut s.tools.access;
@@ -158,6 +159,7 @@ impl Workspace {
     ) -> Result<()> {
         let path = offer.preview.path.clone();
         if apply {
+            self.links.writable(&self.root, &path)?;
             ensure!(!self.chat.busy(), "{}", tr!("mcp.chat"));
             ensure!(
                 !self

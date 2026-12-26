@@ -17,4 +17,6 @@ Place the caret on a label or citation key and press **F2**. Enter the new key, 
 
 **Unreleased** · With your project open, choose **Insert → Import from DOI…**. Paste a DOI or a doi.org link and choose **Look up**. The lookup sends the identifier to the registry.
 
-Check the resulting title, names, year and BibTeX key. Resolve key conflicts, choose the correct bibliography and select **Add to bibliography**. Then [cite the entry](/docs/research/citations#find-a-reference). If the registry cannot resolve the DOI, check for trailing punctuation or add the record manually.
+Check the resulting title, names, year and BibTeX key. Resolve key conflicts, choose an editable bibliography and select **Add to bibliography**. Then [cite the entry](/docs/research/citations#find-a-reference). If the registry cannot resolve the DOI, check for trailing punctuation or add the record manually.
+
+DOI import skips [linked Zotero files](/docs/research/zotero#link-a-whole-library). To edit a linked file directly, choose **Unlink** first.

@@ -55,6 +55,9 @@ pub(super) fn new_turn(root: &std::path::Path, base: &str, model: &str, response
         permission_mode: PermissionMode::AskForApproval,
         extra_dirs: vec![],
         allowed: vec![],
+        zotero: None,
+        main_bib: None,
+        links: Default::default(),
     }
 }
 

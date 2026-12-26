@@ -115,6 +115,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(e) = self.active_editor() {
+            if !e.read(cx).is_editable() {
+                return;
+            }
             self.find.selection = None;
             e.update(cx, |s, cx| {
                 s.set_selected_range(r, cx);
@@ -541,6 +544,10 @@ impl Workspace {
             .with_line_number_font_family(MONO)
             .with_line_number_font_size(px(fs));
         let full = Editor::new(&editor)
+            .readonly(
+                self.active_tab()
+                    .is_some_and(|t| self.links.contains(&t.rel)),
+            )
             .appearance(false)
             .bordered(false)
             .h(relative(1.))
@@ -736,7 +743,12 @@ impl Workspace {
                     )
             } else if let Some(e) = t.editor.clone() {
                 let source = self.text_view(e, p, cx);
-                if self.previewing_note() {
+                if let Some(link) = self.links.0.get(&t.rel) {
+                    col()
+                        .size_full()
+                        .child(self.linked_bar(&t.rel, link, p, cx))
+                        .child(div().flex_1().min_h_0().child(source))
+                } else if self.previewing_note() {
                     self.note_split(source, &t.syntax.text, p)
                 } else {
                     source

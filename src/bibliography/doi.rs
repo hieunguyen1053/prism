@@ -243,8 +243,7 @@ impl Proposal {
     }
 }
 
-fn doi_value(record: &Record) -> Option<String> {
-    let field = fields(&record.raw).remove("doi")?;
+pub(super) fn field_id(field: &str) -> Option<String> {
     normalize(
         &field
             .replace("\\_", "_")
@@ -265,7 +264,7 @@ impl Existing {
     pub fn new(records: Vec<Record>) -> Self {
         let mut index = Self::default();
         for r in records {
-            if let Some(id) = doi_value(&r) {
+            if let Some(id) = r.doi {
                 index.ids.insert(id, (r.origin.clone(), r.key.clone()));
             }
             index.keys.insert(r.key, r.origin);
@@ -273,7 +272,7 @@ impl Existing {
         index
     }
     pub fn check(&self, candidate: &Record) -> Result<()> {
-        let id = doi_value(candidate).context("Invalid DOI field.")?;
+        let id = candidate.doi.clone().context("Invalid DOI field.")?;
         if let Some((path, key)) = self.ids.get(&id) {
             bail!("This DOI is already in {path} as {key}.");
         }

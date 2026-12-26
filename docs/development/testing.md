@@ -39,6 +39,12 @@ Keep each UI label in the 19 JSON files under `locales/`. Use a stable key and k
 
 Run `scripts/prism test --locked i18n::tests` to check catalog coverage, parameters, plural rules and command names. Use `scripts/test-gui.sh target/debug/prism language` to test the editor, PDF preview and saved language in the native app.
 
+## Test citation search
+
+**Unreleased** · On macOS, run `scripts/test-gui.sh target/debug/prism zotero` after the visual test build. The exercise uses a temporary project and local fixtures for Zotero and the AI provider. It checks offline completion, group selection, linked library refresh and approval of an assistant import in Full access.
+
+For an optional live check, run `scripts/prism test --locked --features visual-tests -- live_public_zotero --ignored`. This contacts a public Zotero library and needs no account or API key.
+
 ## Disk maintenance
 
 Use `scripts/disk-maintenance.sh status` to check usage and `scripts/disk-maintenance.sh dry-run` to preview cleanup. Run `scripts/disk-maintenance.sh auto` after each stage. Defer cleanup during builds. Verify that a recorded process has exited before removing a stale lock. Preserve `dist/` and never clean other projects or global caches.

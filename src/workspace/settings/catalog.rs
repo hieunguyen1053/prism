@@ -242,9 +242,14 @@ impl Field {
                 "settings.use_api",
             ],
             Self::Account(Service::Zotero) => &[
-                "settings.collections",
-                "settings.import",
-                "git.sync",
+                "zotero.libraries",
+                "zotero.search",
+                "zotero.include_note",
+                "zotero.agent",
+                "zotero.agent_note",
+                "zotero.main",
+                "zotero.simple",
+                "zotero.advanced",
                 "input.zotero_key",
                 "settings.oauth",
                 "settings.validate",
@@ -336,7 +341,11 @@ mod tests {
         assert!(Field::Account(Service::Zotero).matches(Group::References, "zotero oauth", "vi"));
         assert!(Field::Account(Service::Api).matches(Group::Providers, "forget key", "en"));
         assert!(Field::Account(Service::ChatGpt).matches(Group::Providers, "sign out", "en"));
-        assert!(Field::Account(Service::Zotero).matches(Group::References, "collections", "vi"));
+        assert!(Field::Account(Service::Zotero).matches(
+            Group::References,
+            "main bibliography",
+            "vi"
+        ));
         assert!(!Field::Theme.matches(Group::Appearance, "api key", "en"));
     }
 }

@@ -27,7 +27,7 @@ elif [[ "${2:-}" == language ]]; then
   cp -R tests/fixtures/paper-vietnamese "$dir/projects/sample"
   touch "$dir/language-activity"
   app+=("$dir/projects/sample")
-elif [[ "${2:-}" == chat || "${2:-}" == git || "${2:-}" == menu || "${2:-}" == mcp || "${2:-}" == timeline ]]; then
+elif [[ "${2:-}" == zotero || "${2:-}" == chat || "${2:-}" == git || "${2:-}" == menu || "${2:-}" == mcp || "${2:-}" == timeline ]]; then
   mkdir -p "$dir/projects"
   cp -R tests/fixtures/paper-standard "$dir/projects/sample"
   touch "$dir/${2}-activity"

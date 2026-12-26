@@ -255,3 +255,55 @@ impl Workspace {
         Ok(())
     }
 }
+
+impl Workspace {
+    pub(in crate::workspace) async fn exercise_zotero_settings(
+        d: &mut Driver<'_, Self>,
+    ) -> Result<()> {
+        d.change(|s, w, cx| {
+            s.settings.zotero_user = Some(("42".into(), "Ada".into()));
+            s.reference_options.simple = false;
+            s.save_settings(cx);
+            s.open_settings(Some(Destination::Service(Service::Zotero)), w, cx);
+        })?;
+        d.until("Reference settings", |_, cx| current(cx).is_some())
+            .await?;
+        let (handle, view) = d.read(|_, cx| current(cx))?.unwrap();
+        let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
+        let mut prefs = Driver::new(view, &mut settings_cx);
+        prefs.cx.update(|w, _| w.resize(size(px(960.), px(850.))))?;
+        prefs.frame().await?;
+        prefs
+            .until("Editor opt-in", |s, _| s.has_control("include-zotero"))
+            .await?;
+        ensure!(d.read(|s, _| s.reference_options.scope(&s.settings, false).is_none())?);
+        prefs.setting("include-zotero").await?;
+        prefs
+            .until("Group selection", |s, _| {
+                !s.prefs.busy && s.has_control("group-library")
+            })
+            .await?;
+        prefs.setting("group-library").await?;
+        prefs.setting("personal-library").await?;
+        ensure!(d.read(|s, _| s.reference_options.scope(&s.settings, true).is_none())?);
+        prefs.setting("assistant-zotero").await?;
+        let granted = d
+            .read(|s, _| zotero::Options::load(&s.store, &s.root).scope(&s.settings, true))?
+            .context("Expected assistant opt-in")?;
+        ensure!(granted.libraries.len() == 1 && granted.libraries[0].id == "group:7");
+        for _ in 0..6 {
+            prefs.frame().await?;
+        }
+        prefs.shot("zotero-settings")?;
+        prefs.setting("assistant-zotero").await?;
+        ensure!(d.read(
+            |s, _| s.reference_options.scope(&s.settings, true).is_none()
+                && s.reference_options.scope(&s.settings, false).is_some()
+        )?);
+        prefs.dispatch_key("cmd-w")?;
+        d.until("Close reference settings", |_, cx| current(cx).is_none())
+            .await?;
+        eprintln!("✓ editor and assistant grants persist independently for the selected group");
+        Ok(())
+    }
+}

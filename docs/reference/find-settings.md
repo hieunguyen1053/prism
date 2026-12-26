@@ -30,7 +30,7 @@ Click the arrow beside a category to show its groups. Select a group to scroll t
 Open **Integrations** and select a service to see its account and connection options. Return to the list by clicking **Integrations** in the heading. You can switch between services without losing unfinished form entries while the window stays open.
 
 - Under **AI Providers**, connect **ChatGPT** or set up an **OpenAI compatible** endpoint. The active provider is marked in the list.
-- Under **References**, open **Zotero** to connect an account and import or sync a collection. Check the project folder before you start.
+- Under **References**, open [Zotero](/docs/research/zotero) to choose the project’s main bibliography, select libraries for citation search and manage assistant access.
 - Under **Version Control**, open **GitHub** to manage your account. With a project open, **Git Sync** opens its Sync view and **Advanced Git** opens **Tools → Version**. Hover over either action to check which folder it targets.
 
 If a project action is missing, open Settings from the intended project. The project picker only shows account options in Integrations.

@@ -24,7 +24,7 @@ Find sources while writing and keep references consistent when a document change
 
 | Feature | What you can do |
 | --- | --- |
-| [Advanced Reference Search #18](https://github.com/hieunguyen1053/prism/issues/18) | Find papers by author, title, year or key in local bibliographies and synced Zotero data. |
+| [Advanced Reference Search #18](https://github.com/hieunguyen1053/prism/issues/18) | Search local bibliographies and [selected Zotero libraries](docs/research/zotero.md) while citing. Link a whole library or approve individual imports proposed by the assistant. |
 | [Smart References #19](https://github.com/hieunguyen1053/prism/issues/19) | Choose a label by its heading, caption or type while writing a reference. |
 | [Reference Preview #20](https://github.com/hieunguyen1053/prism/issues/20) | Inspect a cited work, figure or equation without leaving the current line. |
 | [Go to Definition #21](https://github.com/hieunguyen1053/prism/issues/21) | Jump to the source of a citation, label, macro or included file. |

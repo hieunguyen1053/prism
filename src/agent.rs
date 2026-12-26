@@ -8,6 +8,7 @@ mod latex;
 mod model;
 mod stream;
 mod tools;
+mod zotero;
 
 use crate::{
     auth, compiler,
@@ -41,6 +42,9 @@ pub struct Turn {
     pub permission_mode: PermissionMode,
     pub extra_dirs: Vec<PathBuf>,
     pub allowed: Vec<String>,
+    pub zotero: Option<crate::zotero::Scope>,
+    pub main_bib: Option<String>,
+    pub links: crate::zotero::Links,
 }
 
 impl Turn {
@@ -324,7 +328,7 @@ pub fn start(
 }
 
 pub fn check_runtime() -> Result<()> {
-    let registry = tools::list(&[], true, false, PermissionMode::AskForApproval);
+    let registry = tools::list(&[], true, false, PermissionMode::AskForApproval, false);
     // Windows intentionally omits the Bash tool from the public registry.
     let expected_tools = if cfg!(target_os = "windows") { 7 } else { 8 };
     ensure!(

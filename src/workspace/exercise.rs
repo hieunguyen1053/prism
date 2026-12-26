@@ -24,6 +24,8 @@ impl Workspace {
                 Self::exercise_git(&mut d).await
             } else if dir.join("mcp-activity").is_file() {
                 Self::exercise_access(&mut d).await
+            } else if dir.join("zotero-activity").is_file() {
+                Self::exercise_zotero(&mut d).await
             } else if dir.join("timeline-activity").is_file() {
                 Self::exercise_timeline(&mut d).await
             } else if dir.join("chat-activity").is_file() {

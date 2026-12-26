@@ -82,6 +82,9 @@ impl Worker {
         self.check()?;
         let result = match tool {
             Tool::Read(r) => return self.read_file(r),
+            Tool::ZoteroSearch(a) => self.zotero_search(a)?,
+            Tool::ZoteroGetItem(a) => self.zotero_item(a)?,
+            Tool::ZoteroImport(a) => self.zotero_import(a)?,
             Tool::Edit(e) => self.propose(Change::Edit(e))?,
             Tool::Write(w) => self.propose(Change::Write(w))?,
             Tool::Grep(g) => self.search(&g.pattern, Some(g))?,
@@ -211,6 +214,7 @@ impl Worker {
             crate::conversation::research::journal::validate(&user.context)?;
         }
         writable(rel)?;
+        self.turn.links.writable(&self.turn.root, rel)?;
         ensure!(
             Kind::from_name(rel).is_some_and(Kind::is_text),
             "Only text sources are editable"
@@ -307,10 +311,18 @@ impl Worker {
             before,
             after,
         };
+        self.submit_proposal(proposal, detail)
+    }
+
+    pub(super) fn submit_proposal(&self, proposal: Proposal, detail: String) -> Result<String> {
+        let rel = proposal.path.clone();
         // Preview and apply the very same proposal. Review::apply verifies the
         // original bytes again if the author changed the file while deciding.
         let preview = Arc::new(proposal.preview());
-        if self.turn.permission_mode == PermissionMode::AskForApproval {
+        if proposal.tool == "ZoteroImport"
+            || (self.turn.zotero.is_some() && Kind::from_name(&rel) == Some(Kind::Bib))
+            || self.turn.permission_mode == PermissionMode::AskForApproval
+        {
             ensure!(
                 self.approved(ApprovalAction::Edit(Arc::clone(&preview)))?,
                 "The user declined this edit."

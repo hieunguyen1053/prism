@@ -22,6 +22,8 @@ Use [permissions](/docs/assistant/permissions) to control actions and inspect at
 ## Collaboration and integrations
 
 - Commits and published discussion notes can retain text you removed from a document. Review both histories before sharing a project.
-- Syncing a Zotero collection contacts Zotero. DOI lookup sends the identifier to the registry.
+- DOI lookup sends the identifier to the registry.
+- **Unreleased** · [Zotero](/docs/research/zotero) is optional. Enabling editor searches sends citation search terms to Zotero. Prism caches recent BibTeX entries locally by project, account and library. Linking and refreshing a library download its bibliographic records.
+- **Unreleased** · Giving the assistant Zotero access lets your AI provider receive matching metadata, abstracts and BibTeX from the selected libraries. Disabling access stops future tool requests. Existing chat content, local cache entries and project files can remain.
 - An [MCP client](/docs/assistant/mcp) can retain data it has already read. Review the saved snapshot before granting access.
 - Review logs and screenshots for project paths, private text and credentials before posting an issue.

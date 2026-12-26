@@ -180,6 +180,9 @@ pub struct Workspace {
     symbols: symbols::Symbols,
     settings_error: Option<String>,
     notice: Option<Notice>,
+    reference_options: crate::zotero::Options,
+    links: crate::zotero::Links,
+    linking: dialog::linked::Linking,
     citations: dialog::citations::Picker,
     next_notice: u64,
     sidebar_width: f32,
@@ -282,7 +285,7 @@ impl Workspace {
             if w.window_handle() == handle && !w.has_active_prompt() && !crate::menus::is_focused(e)
             {
                 let _ = view.update(cx, |s, cx| {
-                    if s.editor_binding(e, w, cx) {
+                    if s.inline_key(e, w, cx) || s.editor_binding(e, w, cx) {
                         w.prevent_default();
                         cx.stop_propagation();
                         cx.notify();
@@ -299,6 +302,9 @@ impl Workspace {
             image_focus: cx.focus_handle(),
             insert: None,
             note_preview: None,
+            reference_options: crate::zotero::Options::load(&store, &root),
+            linking: Default::default(),
+            links: crate::zotero::Links::load(&store, &root),
             chat: Chat::new(&root, &store, prompt, w, cx),
             preview: Preview::new(w, cx),
             root,
@@ -496,6 +502,7 @@ impl Workspace {
         true
     }
     fn menu(&mut self, menu: Popup, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.citations.close_inline();
         self.menu = if self.menu.as_ref().is_some_and(|(item, _)| *item == menu) {
             None
         } else {
@@ -507,6 +514,7 @@ impl Workspace {
         if self.dialog == Some(Dialog::HistorySearch) {
             self.close_history_search();
         }
+        self.linking.dismiss();
         if self.dialog == Some(Dialog::McpSetup) {
             self.cancel_pending_access(cx);
         }
@@ -527,6 +535,7 @@ impl Workspace {
         cx.notify()
     }
     fn modal(&mut self, d: Dialog, w: &mut Window, cx: &mut Context<Self>) {
+        self.citations.close_inline();
         self.menu = None;
         self.project_search.stop();
         match &d {
@@ -888,7 +897,9 @@ impl Render for Workspace {
         }
         if self.dialog.is_none()
             && self.menu.is_none()
-            && let Some(card) = self.reference_card(p, w, cx)
+            && let Some(card) = self
+                .inline_card(p, w, cx)
+                .or_else(|| self.reference_card(p, w, cx))
         {
             workspace = workspace.child(card);
         }

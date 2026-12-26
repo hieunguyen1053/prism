@@ -157,16 +157,10 @@ impl Index {
     }
 }
 
-pub fn check(project: &Project, mut buffers: Files) -> Report {
-    let Some(root) = project.main_file() else {
-        return Report {
-            notes: vec!["No active TeX document".into()],
-            ..Default::default()
-        };
-    };
+fn scan_sources(project: &Project, root: &str) -> Index {
     let graph = project.graph();
     let sources = Sources {
-        main_dir: Path::new(&root).parent().unwrap_or(Path::new("")),
+        main_dir: Path::new(root).parent().unwrap_or(Path::new("")),
         files: project
             .files
             .iter()
@@ -179,6 +173,25 @@ pub fn check(project: &Project, mut buffers: Files) -> Report {
     for (path, text) in graph.texts {
         index.source(&sources, &path, &text)
     }
+    index
+}
+
+/// Use the same root, unsaved documents and resource resolution as Citation Health.
+pub fn declared(project: &Project) -> BTreeSet<String> {
+    project
+        .main_file()
+        .map(|root| scan_sources(project, &root).linked)
+        .unwrap_or_default()
+}
+
+pub fn check(project: &Project, mut buffers: Files) -> Report {
+    let Some(root) = project.main_file() else {
+        return Report {
+            notes: vec!["No active TeX document".into()],
+            ..Default::default()
+        };
+    };
+    let mut index = scan_sources(project, &root);
     for path in index.linked.clone() {
         let text = buffers
             .remove(&path)

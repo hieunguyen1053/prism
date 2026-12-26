@@ -485,10 +485,10 @@ impl SettingsWindow {
             .child(submit)
     }
 
-    fn zotero_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn zotero_account(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let busy = self.prefs.busy;
         let mut body = detail_group(tr!("settings.account_title"), p);
-        let Some((id, name)) = &self.settings.zotero_user else {
+        let Some((_, name)) = &self.settings.zotero_user else {
             return body
                 .child(
                     option_row("Zotero", tr!("hub.zotero_note"), p).child(
@@ -529,60 +529,10 @@ impl SettingsWindow {
                     .on_click(cx.listener(|v, _, w, cx| v.disconnect_zotero(w, cx))),
             ),
         );
-        let target = self.project.as_ref().filter(|p| p.view.upgrade().is_some());
-        let label_text = target
-            .map(|p| tr!("settings.sync", path = p.root.display()))
-            .unwrap_or_else(|| tr!("settings.open_sync").into());
-        let user = id.clone();
-        body = body.child(
-            line(p).child(note(label_text, p).flex_1()).child(
-                action("zotero-collections", tr!("settings.collections"), p)
-                    .disabled(busy)
-                    .on_click(cx.listener(move |s, _, w, cx| {
-                        s.connection(Network::Collections(user.clone()), w, cx)
-                    })),
-            ),
-        );
-        if let Some(target) = target {
-            for (i, collection) in self.prefs.collections.iter().enumerate() {
-                let collection = collection.clone();
-                let user = id.clone();
-                let synced = self
-                    .store
-                    .get::<Option<zotero::Synced>>(&format!(
-                        "collection:{}:{id}:{}",
-                        target.root.display(),
-                        collection.key
-                    ))
-                    .is_some();
-                body = body.child(
-                    line(p)
-                        .child(title(collection.name.clone()).flex_1().truncate())
-                        .child(note(collection.count.to_string(), p))
-                        .child(
-                            action(
-                                ("bib", i),
-                                if synced {
-                                    tr!("git.sync")
-                                } else {
-                                    tr!("settings.import")
-                                },
-                                p,
-                            )
-                            .disabled(busy)
-                            .on_click(cx.listener(
-                                move |s, _, w, cx| {
-                                    s.connection(
-                                        Network::Bib(user.clone(), collection.clone()),
-                                        w,
-                                        cx,
-                                    )
-                                },
-                            )),
-                        ),
-                );
-            }
-        }
         body
+    }
+    fn zotero_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        self.zotero_account(p, cx)
+            .child(self.reference_settings(p, cx))
     }
 }

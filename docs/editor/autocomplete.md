@@ -11,6 +11,10 @@ In a TeX file, start typing `\sec`. When the list appears, highlight `\section` 
 
 Type inside `\begin{` to look up environments or `\usepackage{` to look up packages. Check that the package you need is actually loaded in your preamble.
 
+## Complete a citation
+
+Type `\cite{` and enter part of a reference key. **Ctrl+Space** reopens the list inside the citation. Press **Tab** or **Enter** to insert the highlighted key. See [citation search](/docs/research/citations#complete-a-citation-while-typing) for more commands and search modes.
+
 ## Use a project command
 
 Define a macro in the preamble and type its prefix in the document body.

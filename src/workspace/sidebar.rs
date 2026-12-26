@@ -202,6 +202,9 @@ impl Workspace {
                         .when(folder, |s| {
                             s.child(icon(if is_open { "folder-open" } else { "folder" }, 16.))
                         })
+                        .when(self.links.contains(&f.rel), |s| {
+                            s.child(icon("link", 14.).text_color(p.muted))
+                        })
                         .child(label(f.name().to_string(), 14., 20.).flex_1().truncate())
                         .when(folder, |s| {
                             s.child(

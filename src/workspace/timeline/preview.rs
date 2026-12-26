@@ -213,6 +213,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.links.writable(&self.root, rel)?;
         let Some(Comparison::Timeline(view)) = &self.tools.compare else {
             anyhow::bail!("{}", tr!("history.preview_again"));
         };

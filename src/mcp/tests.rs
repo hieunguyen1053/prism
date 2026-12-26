@@ -20,7 +20,7 @@ fn project() -> Result<tempfile::TempDir> {
 }
 
 fn open(root: &Path) -> Result<(Session, String)> {
-    let (session, _) = Session::open(root, &project::scan(root)?, "main.tex")?;
+    let (session, _) = Session::open(root, &project::scan(root)?, "main.tex", Default::default())?;
     let config: Value = serde_json::from_str(&session.config(super::Client::Manual)?)?;
     let grant = config["mcpServers"]["prism"]["env"][ENV]
         .as_str()
@@ -287,5 +287,30 @@ fn offline_diagnostics_preserve_locations_without_raw_logs_or_private_data() -> 
             .contains(&root.to_string_lossy().to_string())
     );
     assert_eq!(fs::read(root.join("main.pdf"))?, b"existing PDF");
+    Ok(())
+}
+
+#[test]
+fn linked_zotero_sources_can_be_read_but_not_proposed_for_edit() -> Result<()> {
+    use crate::zotero::{Library, Link};
+    let dir = project()?;
+    let root = dir.path();
+    let bib = "@book{example,title={Example}}";
+    fs::write(root.join("refs.bib"), bib)?;
+    let mut scope = Scope::capture(root, &project::scan(root)?, "main.tex")?;
+    let version = scope::revision(bib);
+    scope.proposal("refs.bib", &version, "Example", "Updated")?;
+    scope.links.0.insert(
+        "refs.bib".into(),
+        Link::new("42".into(), Library::personal("42"), bib),
+    );
+    assert_eq!(scope.source("refs.bib")?, bib);
+    assert!(
+        scope
+            .proposal("refs.bib", &version, "Example", "Updated")
+            .unwrap_err()
+            .to_string()
+            .contains("Zotero")
+    );
     Ok(())
 }

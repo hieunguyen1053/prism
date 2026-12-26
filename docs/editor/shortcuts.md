@@ -21,6 +21,7 @@ These are the default shortcuts on **main**. Some commands and menu entries are 
 | Toggle comment | ⌘/ | Ctrl+/ |
 | Format LaTeX | ⇧⌘I | Ctrl+Shift+I |
 | Find reference | ⇧⌘C | Ctrl+Shift+C |
+| Reopen suggestions inside a citation (Unreleased) | Ctrl+Space | Ctrl+Space |
 | Math symbols | ⇧⌘L | Ctrl+Shift+L |
 | Go to definition | F12 | F12 |
 | Rename symbol | F2 | F2 |
