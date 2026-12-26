@@ -1,0 +1,38 @@
+---
+title: "Testing and releases"
+description: "Run desktop checks, exercise native workflows and understand the release pipeline."
+order: 3
+status: published
+---
+
+## Check a change
+
+Start with the [build prerequisites](/docs/development/build-from-source). From the repository root, run the wrapper for your platform.
+
+```sh
+scripts/prism check --locked
+scripts/prism test --locked
+```
+
+```powershell
+.\scripts\prism.ps1 check --locked
+.\scripts\prism.ps1 test --locked
+```
+
+## Exercise the native UI
+
+On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
+
+Run `scripts/test-gui.sh target/debug/prism git` to exercise the sidebar shortcut, **Tools → Version**, staging, commits, tags, restore, comments and sync with a temporary local remote. The GitHub setup tests use sample account data.
+
+Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
+
+Use the modes supported by the current checkout’s `scripts/test-gui.sh`. Check both themes when changing a visual component. For a compilation change, include a failing document and verify that the last successful PDF survives.
+
+## Disk maintenance
+
+Use `scripts/disk-maintenance.sh status` to check usage and `scripts/disk-maintenance.sh dry-run` to preview cleanup. Run `scripts/disk-maintenance.sh auto` after each stage. Defer cleanup during builds. Verify that a recorded process has exited before removing a stale lock. Preserve `dist/` and never clean other projects or global caches.
+
+## Continuous integration
+
+GitHub Actions checks the macOS, Windows, and Linux build configurations. Push a version tag that matches the version in `Cargo.toml` (for example, `v1.0.0`) to build all three packages and publish them with checksums as a GitHub Release.

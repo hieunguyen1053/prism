@@ -1,0 +1,22 @@
+---
+title: "Troubleshooting"
+description: "Diagnose a stale preview, missing references or a failed connection before filing a report."
+order: 3
+status: published
+---
+
+## The PDF did not change
+
+Check that you opened the folder containing the main document. Save the edited file, confirm it is included in the main source and choose **Recompile**. Look for a build error. The last good PDF remains visible after a failure. If a package is missing, check network access and retry.
+
+## Images or references are missing
+
+Leave draft mode and check the path and filename case. Inspect the first error in the [compiler output](/docs/compilation/diagnostics). For question marks in place of references, compare the exact citation key or label with its definition, then recompile.
+
+## The assistant cannot connect
+
+Confirm the provider, endpoint, protocol and selected model in [Integrations](/docs/assistant/providers). Try a short request without attachments. If that succeeds, add one source at a time. For a session-only credential, check whether your operating system credential store is available.
+
+## Report a reproducible problem
+
+Try the same steps in [a minimal project](/docs/getting-started/first-project). Include the Prism version, OS, actions, expected result and first relevant error in a [GitHub issue](https://github.com/hieunguyen1053/prism/issues/new). Replace private manuscript text with a small example.

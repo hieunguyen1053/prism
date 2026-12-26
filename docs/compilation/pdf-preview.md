@@ -1,0 +1,18 @@
+---
+title: "Live PDF preview"
+description: "Build with Tectonic, navigate between source and output and check the most recent successful PDF."
+order: 1
+status: published
+---
+
+## Compile a document
+
+Choose **Recompile** or press **⌘Enter** on macOS or **Ctrl+Enter** on Windows and Linux. Prism compiles with Tectonic and renders the result with MuPDF. Use **Compile as you type** to rebuild after edits. When working offline, a new package may need to be downloaded before a build can succeed.
+
+## Move between source and PDF
+
+After a full build, place the cursor on a line of prose and use **Show in PDF**. On main, you can find it under **View**. Double-click on the typeset text to navigate back to the source. SyncTeX maps positions to nearby source lines, so a generated heading or complex macro may lead to its invocation.
+
+## Know which PDF you are reading
+
+A failed build leaves the previous successful PDF in place. If the preview looks stale, check the [problems panel](/docs/compilation/diagnostics) and recompile. A draft may show placeholders and cannot be used to check final pagination.
