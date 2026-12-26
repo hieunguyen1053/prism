@@ -25,7 +25,7 @@ pub(in crate::workspace) struct Picker {
 
 impl Picker {
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let field = input("Search key, author, title or year…", w, cx);
+        let field = input("input.citation", w, cx);
         cx.subscribe_in(&field, w, |s, _, ev: &InputEvent, w, cx| {
             if s.dialog != Some(Dialog::Citations) {
                 return;
@@ -149,7 +149,7 @@ impl Workspace {
         self.dialog = Some(Dialog::Citations);
         self.citations.clear();
         self.citations.target = Some(target);
-        self.citations.message = "Reading local references…".into();
+        self.citations.message = tr!("citations.reading").into();
         set_input(&self.citations.field, initial.clone(), w, cx);
         self.citations.field.update(cx, |f, cx| {
             f.set_selected_range(0..initial.len(), cx);
@@ -173,7 +173,7 @@ impl Workspace {
                         s.citations.files = files;
                         s.citations.message.clear();
                     }
-                    Err(e) => s.citations.message = format!("Could not load references. {e}"),
+                    Err(e) => s.citations.message = tr!("citations.load", e = e),
                 }
                 cx.notify()
             });
@@ -196,9 +196,10 @@ impl Workspace {
         if let Some(t) = self.tabs.iter().find(|t| t.rel == path) {
             ensure!(
                 project::read(&self.root, path)? == t.saved,
-                "Bibliography changed on disk. Resolve the conflict before importing."
+                "{}",
+                tr!("citations.conflict")
             );
-            let editor = t.editor.clone().context("Bibliography is unavailable")?;
+            let editor = t.editor.clone().context(tr!("citations.unavailable"))?;
             let at = t.syntax.text.len();
             editor.update(cx, |ed, cx| {
                 ed.set_selected_range(at..at, cx);
@@ -245,12 +246,13 @@ impl Workspace {
             .citations
             .target
             .as_ref()
-            .context("Reopen reference search.")?;
+            .context(tr!("citations.reopen"))?;
         ensure!(
             self.active_editor().is_some_and(
                 |e| e.entity_id() == target.editor && e.read(cx).text() == &target.source
             ),
-            "The source changed. Reopen reference search."
+            "{}",
+            tr!("citations.changed")
         );
         let range = target.slot.clone();
         let new_text = if target.inside {
@@ -268,7 +270,7 @@ impl Workspace {
                 return Ok(());
             }
             let destinations = self.citations.destinations();
-            let path = destinations.get(i).context("Choose a destination.")?;
+            let path = destinations.get(i).context(tr!("citations.choose"))?;
             let files = std::mem::take(&mut self.citations.files);
             let result = self.import_record(&entry, path, &files, w, cx);
             self.citations.files = files;
@@ -277,7 +279,8 @@ impl Workspace {
             let current = bib::files(&self.root, &self.files, self.bib_buffers())?;
             ensure!(
                 current.get(&entry.origin) == self.citations.files.get(&entry.origin),
-                "Bibliography changed. Reopen reference search."
+                "{}",
+                tr!("citations.refresh")
             );
         }
         self.dismiss(w, cx);
@@ -291,9 +294,9 @@ impl Workspace {
         let mut card = card.w(px(600.)).p(px(16.)).gap(px(10.)).child(
             row()
                 .child(title(if picker.import.is_some() {
-                    "Import from Zotero"
+                    tr!("citations.zotero")
                 } else {
-                    "Find a reference"
+                    tr!("citations.title")
                 }))
                 .child(spacer())
                 .when(picker.import.is_none(), |s| {
@@ -301,7 +304,7 @@ impl Workspace {
                         button("import-doi")
                             .h(px(26.))
                             .text_color(p.focus)
-                            .child("Import DOI…")
+                            .child(tr!("citations.doi"))
                             .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
                     )
                 })
@@ -343,19 +346,12 @@ impl Workspace {
                     .text_color(p.secondary)
                     .truncate(),
                 )
-                .child(label(
-                    format!(
-                        "Add {} to the selected bibliography and cite it in the document.",
-                        entry.key
-                    ),
-                    13.,
-                    19.,
-                ));
+                .child(label(tr!("citations.add_note", key = entry.key), 13., 19.));
             for (i, path) in picker.destinations().into_iter().enumerate() {
                 let name = if picker.files.contains_key(&path) {
                     path
                 } else {
-                    format!("{path} (new file)")
+                    tr!("doi.new", path = path)
                 };
                 list = list.child(
                     row()
@@ -369,7 +365,7 @@ impl Workspace {
                         .child(icon("file-text", 15.))
                         .child(label(name, 14., 20.).truncate())
                         .child(spacer())
-                        .child(label("Import and cite", 13., 18.).text_color(p.focus))
+                        .child(label(tr!("citations.cite"), 13., 18.).text_color(p.focus))
                         .cursor_pointer()
                         .hover(move |s| s.bg(p.hover))
                         .on_click(cx.listener(move |s, _, w, cx| s.pick_reference(i, w, cx))),
@@ -383,7 +379,7 @@ impl Workspace {
                     center()
                         .py(px(16.))
                         .text_color(p.muted)
-                        .child("No matching references"),
+                        .child(tr!("citations.empty")),
                 );
             }
             for (i, entry) in hits.into_iter().enumerate() {
@@ -442,10 +438,7 @@ impl Workspace {
                 .when(!picker.message.is_empty(), |s| {
                     s.child(label(picker.message.clone(), 13., 18.).text_color(p.secondary))
                 })
-                .child(
-                    label("↑ ↓  Choose     Enter  Select     Esc  Cancel", 12., 18.)
-                        .text_color(p.muted),
-                ),
+                .child(label(tr!("citations.shortcuts"), 12., 18.).text_color(p.muted)),
         )
     }
 }

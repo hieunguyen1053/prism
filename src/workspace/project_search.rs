@@ -44,12 +44,12 @@ fn search(
         let source = if let Some(text) = open.get(path) {
             text.to_string()
         } else if file.large() || file.size > 8 * 1024 * 1024 {
-            out.skipped.push(format!("{path} (large file)"));
+            out.skipped.push(tr!("search.large", path = path));
             continue;
         } else if let Ok(text) = project::read(root, path) {
             text.replace("\r\n", "\n")
         } else {
-            out.skipped.push(format!("{path} (unreadable or binary)"));
+            out.skipped.push(tr!("search.binary", path = path));
             continue;
         };
         let mut start = 0;
@@ -94,7 +94,7 @@ pub(super) struct Search {
 
 impl Search {
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let input = input("Search project text…", w, cx);
+        let input = input("input.project", w, cx);
         cx.subscribe_in(&input, w, |s, _, event: &InputEvent, w, cx| {
             if s.dialog != Some(Dialog::ProjectSearch) {
                 return;
@@ -138,11 +138,11 @@ impl Workspace {
         state.results = Results::default();
         let query = value(&state.input, cx);
         if query.is_empty() {
-            state.status = "Search visible text files, including unsaved changes".into();
+            state.status = tr!("search.note").into();
             cx.notify();
             return;
         }
-        state.status = "Searching…".into();
+        state.status = tr!("search.searching").into();
         state.cancel = Arc::new(AtomicBool::new(false));
         let token = state.cancel.clone();
         cx.notify();
@@ -178,19 +178,16 @@ impl Workspace {
                     Ok(results) => {
                         let count = results.hits.len();
                         state.status = if results.truncated {
-                            format!(
-                                "Showing the first {count} matches. Refine your search for more."
-                            )
+                            tr!("search.limited", count = count)
                         } else {
                             match count {
-                                0 => "No matches".into(),
-                                1 => "1 match".into(),
-                                _ => format!("{count} matches"),
+                                0 => tr!("search.empty").into(),
+                                _ => crate::i18n::count("noun.matches", count),
                             }
                         };
                         state.results = results;
                     }
-                    Err(err) => state.status = format!("Search failed. {err}"),
+                    Err(err) => state.status = tr!("search.error", err = err),
                 }
                 cx.notify();
             });
@@ -212,11 +209,7 @@ impl Workspace {
             ed.update(cx, |ed, cx| folding::reveal(ed, hit.range, cx));
         } else {
             self.modal(Dialog::ProjectSearch, w, cx);
-            self.msg(
-                "The file changed. Search results have been refreshed.",
-                false,
-                cx,
-            );
+            self.msg(tr!("search.changed"), false, cx);
         }
     }
 
@@ -282,12 +275,14 @@ impl Workspace {
                 .child(
                     row()
                         .gap(px(10.))
-                        .child(title("Search project"))
+                        .child(title(tr!("search.title")))
                         .child(spacer())
                         .child(
-                            button("search-by-file").label("File names").on_click(
-                                cx.listener(|s, _, w, cx| s.modal(Dialog::Search, w, cx)),
-                            ),
+                            button("search-by-file")
+                                .label(tr!("search.filenames"))
+                                .on_click(
+                                    cx.listener(|s, _, w, cx| s.modal(Dialog::Search, w, cx)),
+                                ),
                         )
                         .child(
                             icon_btn("close-text-search", "x", p)
@@ -304,7 +299,7 @@ impl Workspace {
                         .child(spacer())
                         .when(!skipped.is_empty(), |r| {
                             r.child(
-                                label(format!("{} skipped", skipped.len()), 12., 18.)
+                                label(tr!("common.skipped", count = skipped.len()), 12., 18.)
                                     .id("skipped-files")
                                     .tooltip(tip(skipped
                                         .iter()

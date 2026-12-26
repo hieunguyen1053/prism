@@ -414,7 +414,7 @@ pub fn formula(source: &str) -> Result<Arc<gpui::Image>> {
         body
     };
     let data = format!(
-        "\\documentclass[12pt]{{article}}\n\\usepackage{{amsmath,amssymb}}\n\\pagestyle{{empty}}\n\\begin{{document}}\n${inner}$\n\\end{{document}}\n"
+        "\\documentclass[12pt]{{article}}\n\\XeTeXinputnormalization=1\n\\usepackage{{amsmath,amssymb}}\n\\pagestyle{{empty}}\n\\begin{{document}}\n${inner}$\n\\end{{document}}\n"
     );
     let tmp = tempfile::tempdir()?;
     std::fs::write(tmp.path().join("equation.tex"), data)?;
@@ -471,4 +471,14 @@ pub fn formula(source: &str) -> Result<Arc<gpui::Image>> {
 fn hover_formula() {
     formula(r"$x+y$").unwrap();
     assert!(formula(r"$\input{example}$").is_err());
+}
+
+#[test]
+fn hover_preserves_vietnamese_accents_in_math_text() {
+    use unicode_normalization::UnicodeNormalization;
+    let source = r"$v = \text{vận tốc ở Huế}$";
+    let composed = formula(source).unwrap();
+    let decomposed = formula(&source.nfd().collect::<String>()).unwrap();
+    assert!(composed.bytes == decomposed.bytes);
+    assert!(composed.bytes != formula(r"$v = \text{van toc o Hue}$").unwrap().bytes);
 }

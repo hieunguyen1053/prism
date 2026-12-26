@@ -30,7 +30,7 @@ impl Template {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let (mut start, end, display) = shell(text).context("Select a complete equation.")?;
+        let (mut start, end, display) = shell(text).context(tr!("equation.select"))?;
         if text.starts_with(r"\begin") {
             // Keep an environment's optional parameters and alignat pair count out of the editor.
             let rest = &text[start..end];
@@ -45,7 +45,7 @@ impl Template {
                     .trim_start()
                     .strip_prefix('{')
                     .and_then(|s| s.split_once('}'))
-                    .context("Missing alignat column count.")?
+                    .context(tr!("equation.columns"))?
                     .1;
                 start = end - after.len();
             }
@@ -67,10 +67,7 @@ impl Template {
         if fields.is_empty() {
             fields.push(end..end);
         }
-        ensure!(
-            fields.len() <= 64,
-            "This equation has too many labelled parts. Edit it in source."
-        );
+        ensure!(fields.len() <= 64, "{}", tr!("equation.complex"));
         Ok(Self {
             original: text.to_owned(),
             fields,

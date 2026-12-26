@@ -23,7 +23,7 @@ pub(super) struct Changes {
 }
 impl Changes {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let field = input("HEAD, tag or commit…", w, cx);
+        let field = input("input.revision", w, cx);
         cx.subscribe_in(&field, w, |s, _, event: &InputEvent, w, cx| {
             if s.panel == Panel::Version
                 && s.collaboration.page == Page::Track
@@ -71,7 +71,7 @@ impl Workspace {
         let revision = requested.unwrap_or_else(|| state.baseline.clone());
         self.collaboration.changes.remove = false;
         self.collaboration.changes.recent = false;
-        self.collaboration.working("Reading saved changes…");
+        self.collaboration.working(tr!("changes.reading"));
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
             let result = cx
@@ -139,7 +139,7 @@ impl Workspace {
             .find(|e| vcs::relative(&e.rel) == change.path())
             .map(|e| e.rel.clone())
         else {
-            self.msg("Source moved. Refresh the review.", true, cx);
+            self.msg(tr!("changes.moved"), true, cx);
             return;
         };
         let (line, end) = (change.line, change.end);
@@ -148,11 +148,7 @@ impl Workspace {
             .iter()
             .any(|t| t.rel == rel && (t.dirty || Some(t.saved.as_str()) != change.working()))
         {
-            self.msg(
-                "This tab changed. Save it and refresh the review.",
-                true,
-                cx,
-            );
+            self.msg(tr!("changes.changed"), true, cx);
             return;
         }
         self.jump(&rel, line, w, cx);
@@ -177,16 +173,17 @@ impl Workspace {
     ) -> Result<()> {
         ensure!(
             !self.collaboration.busy && !self.chat.busy(),
-            "Wait for the current operation to finish."
+            "{}",
+            tr!("changes.wait")
         );
         let state = &self.collaboration.changes;
-        let review = state.review.as_ref().context("Refresh the review.")?;
+        let review = state.review.as_ref().context(tr!("changes.refresh"))?;
         let pos = state.current;
         let change = review
             .changes
             .get(pos)
             .filter(|c| c.key == key)
-            .context("The selected change moved. Refresh the review.")?;
+            .context(tr!("changes.selection"))?;
         let path = change.path().to_owned();
         let tab = self.tabs.iter().position(|t| vcs::relative(&t.rel) == path);
         ensure!(
@@ -197,7 +194,8 @@ impl Workspace {
                     .files
                     .iter()
                     .any(|f| vcs::relative(&f.path) == path),
-            "Save or review pending edits to {path} first, then refresh."
+            "{}",
+            tr!("changes.save", path = path)
         );
         if keep {
             change.verify(&self.root)?;
@@ -209,9 +207,7 @@ impl Workspace {
             let review = state.review.as_mut().unwrap();
             review.changes.remove(pos);
             review.accepted += 1;
-            self.collaboration.finish(Ok(
-                "Accepted locally. The source and Git index are unchanged.",
-            ));
+            self.collaboration.finish(Ok(tr!("changes.accepted")));
             self.show_git_change(pos, true, w, cx);
         } else {
             if change.added_file() && !state.remove {
@@ -246,7 +242,7 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .child(title("Compare saved files to"))
+            .child(title(tr!("changes.compare_to")))
             .child(
                 row()
                     .gap(px(6.))
@@ -255,8 +251,8 @@ impl Workspace {
                     .child(spacer().child(Input::new(&state.field).text_size(px(13.))))
                     .when(state.review.is_some(), |r| {
                         r.child(
-                            action("recent-revisions", "Recent")
-                                .tooltip("Choose a recent commit")
+                            action("recent-revisions", tr!("changes.recent"))
+                                .tooltip(tr!("changes.choose"))
                                 .on_click(cx.listener(|s, _, _, cx| {
                                     s.collaboration.changes.recent =
                                         !s.collaboration.changes.recent;
@@ -265,7 +261,7 @@ impl Workspace {
                         )
                     })
                     .child(
-                        action("git-compare", "Compare")
+                        action("git-compare", tr!("changes.compare"))
                             .on_click(cx.listener(|s, _, w, cx| s.compare_to_field(w, cx))),
                     ),
             );
@@ -311,27 +307,20 @@ impl Workspace {
         );
         let n = review.changes.len();
         let count = if n == 0 {
-            "No undecided changes".into()
+            tr!("changes.empty").into()
         } else {
-            format!("{n} undecided")
+            tr!("changes.pending", n = n)
         };
         list = list.child(label(
-            format!("{count} · {} accepted", review.accepted),
+            tr!("changes.summary", count = count, accepted = review.accepted),
             13.,
             18.,
         ));
         if review.skipped > 0 || self.tabs.iter().any(|t| t.dirty) {
             list = list.child(
-                label(
-                    format!(
-                        "{} unavailable or large files skipped. Unsaved buffers are excluded.",
-                        review.skipped
-                    ),
-                    12.,
-                    18.,
-                )
-                .whitespace_normal()
-                .text_color(p.secondary),
+                label(crate::i18n::count("noun.skipped", review.skipped), 12., 18.)
+                    .whitespace_normal()
+                    .text_color(p.secondary),
             );
         }
         let i = state.current;
@@ -351,9 +340,9 @@ impl Workspace {
                     icon_btn(id, sym, p)
                         .size(px(26.))
                         .tooltip(if sym == "chevron-up" {
-                            "Previous change"
+                            tr!("changes.prev")
                         } else {
-                            "Next change"
+                            tr!("changes.next")
                         })
                         .on_click(
                             cx.listener(move |s, _, w, cx| s.show_git_change(next, true, w, cx)),
@@ -361,11 +350,11 @@ impl Workspace {
                 );
             }
             let kind = if change.added_file() {
-                "New file"
+                tr!("changes.new")
             } else if change.deleted_file() {
-                "Deleted file"
+                tr!("changes.deleted")
             } else {
-                "Modified"
+                tr!("changes.modified")
             };
             let mut card = col()
                 .w_full()
@@ -384,9 +373,13 @@ impl Workspace {
                         .gap(px(6.))
                         .child(icon("file-text", 15.))
                         .child(
-                            title(format!("{} · line {}", change.path(), change.line))
-                                .truncate()
-                                .flex_1(),
+                            title(tr!(
+                                "changes.line",
+                                file = change.path(),
+                                line = change.line
+                            ))
+                            .truncate()
+                            .flex_1(),
                         )
                         .when(!change.deleted_file(), |r| {
                             r.child(icon("arrow-up-right", 14.))
@@ -406,22 +399,26 @@ impl Workspace {
                 .child(diff_view(preview.clone(), scroll.clone(), i, px(245.), p));
             let mut footer = row().w_full().gap(px(8.)).flex_wrap();
             if state.remove {
-                let warning = "Rejecting this added file will move it to Trash. Its staged version, if any, will stay in Git.";
+                let warning = tr!("changes.reject_note");
                 card = card.child(label(warning, 12., 18.).whitespace_normal());
             }
             for (keep, id, text) in [
                 (
                     true,
                     "git-accept",
-                    if state.remove { "Cancel" } else { "Accept" },
+                    if state.remove {
+                        tr!("common.cancel")
+                    } else {
+                        tr!("changes.accept")
+                    },
                 ),
                 (
                     false,
                     "git-reject",
                     if state.remove {
-                        "Move to Trash"
+                        tr!("common.trash")
                     } else {
-                        "Reject"
+                        tr!("changes.reject")
                     },
                 ),
             ] {
@@ -476,7 +473,7 @@ impl Workspace {
             }
             list = list.child(files);
         }
-        let help = "Accept keeps this version locally. Reject restores the selected change from the baseline. Neither stages nor commits files.";
+        let help = tr!("changes.help");
         list = list.child(
             label(help, 12., 18.)
                 .whitespace_normal()

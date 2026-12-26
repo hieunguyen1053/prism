@@ -13,7 +13,7 @@ FIXED = (
     "assets/Prism.icns", "assets/logitropic.svg", "assets/patterns.txt", "assets/templates/registry.json",
 )
 PATTERNS = (
-    "src/**/*.rs", "src/agent/*.sb", "patches/*.patch", "scripts/*.sh", "scripts/*.ps1", "scripts/*.py",
+    "locales/*.json", "src/**/*.rs", "src/agent/*.sb", "src/conversation/research/*.md", "patches/*.patch", "scripts/*.sh", "scripts/*.ps1", "scripts/*.py",
     "assets/fonts/*.ttf", "assets/mcp/*.svg", "assets/templates/*.pdf", "tests/fixtures/*/main.tex",
     "tests/fixtures/*/*.bib", "tests/documents/*", "tests/tex-resources/*.tex", "tests/*.py", "licenses/*.txt",
 )

@@ -1,5 +1,4 @@
 use super::*;
-use anyhow::Context as _;
 use windows::{
     Win32::{
         Globalization::{GetUserDefaultLocaleName, ISpellCheckerFactory, SpellCheckerFactory},
@@ -18,22 +17,41 @@ impl Drop for Apartment {
         unsafe { CoUninitialize() }
     }
 }
-pub(super) fn check(words: &[String], found: &mut Corrections) -> Result<()> {
+pub(super) fn check(
+    dictionary: Dictionary,
+    words: &[String],
+    found: &mut Corrections,
+) -> Result<()> {
     unsafe {
-        CoInitializeEx(None, COINIT_MULTITHREADED)
-            .ok()
-            .context("Windows spelling service is unavailable")?;
+        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
+            return Ok(());
+        }
         let _apartment = Apartment;
-        let factory: ISpellCheckerFactory =
+        let Ok(factory): windows::core::Result<ISpellCheckerFactory> =
             CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER)
-                .context("Windows spelling service is unavailable")?;
-        let mut locale = [0u16; 85];
-        let len = GetUserDefaultLocaleName(&mut locale);
-        anyhow::ensure!(len > 1, "No Windows proofing language selected");
-        let language = HSTRING::from_wide(&locale[..len as usize - 1]);
-        let checker = factory
-            .CreateSpellChecker(&language)
-            .with_context(|| format!("Install Windows spelling support for {language}."))?;
+        else {
+            return Ok(());
+        };
+        let language = match dictionary {
+            Dictionary::System => {
+                let mut locale = [0u16; 85];
+                let len = GetUserDefaultLocaleName(&mut locale);
+                if len <= 1 {
+                    return Ok(());
+                }
+                HSTRING::from_wide(&locale[..len as usize - 1])
+            }
+            Dictionary::Vietnamese => HSTRING::from("vi-VN"),
+        };
+        if !factory
+            .IsSupported(&language)
+            .is_ok_and(|supported| supported.as_bool())
+        {
+            return Ok(());
+        }
+        let Ok(checker) = factory.CreateSpellChecker(&language) else {
+            return Ok(());
+        };
         for word in words {
             let value = HSTRING::from(word.as_str());
             let errors = checker.Check(&value)?;

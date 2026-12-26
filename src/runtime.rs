@@ -135,9 +135,8 @@ pub fn tex_cache() -> Result<PathBuf> {
     let journal_fonts = target.join(".journal-fonts-2");
     let mut refresh = seed.is_dir() && !journal_fonts.is_file();
     let _guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    // Seed revision 2 adds fonts for converted Markdown, including italic
-    // and monospaced text, to installations on the same app version.
-    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-2"));
+    // Existing installations need the bundled Vietnamese language and font files.
+    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-vi1"));
     if !marker.is_file() && seed.is_dir() {
         refresh = true;
     }

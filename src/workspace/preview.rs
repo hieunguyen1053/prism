@@ -8,18 +8,20 @@ pub(super) enum Zoom {
     Height,
     Percent(f32),
 }
-pub(super) const ZOOMS: [(Zoom, &str); 10] = [
-    (Zoom::Width, "Fit to width"),
-    (Zoom::Height, "Fit to height"),
-    (Zoom::Percent(0.50), "50%"),
-    (Zoom::Percent(0.75), "75%"),
-    (Zoom::Percent(1.), "100%"),
-    (Zoom::Percent(1.25), "125%"),
-    (Zoom::Percent(1.50), "150%"),
-    (Zoom::Percent(2.), "200%"),
-    (Zoom::Percent(3.), "300%"),
-    (Zoom::Percent(4.), "400%"),
-];
+pub(super) fn zooms() -> [(Zoom, &'static str); 10] {
+    [
+        (Zoom::Width, tr!("pdf.width")),
+        (Zoom::Height, tr!("pdf.height")),
+        (Zoom::Percent(0.50), "50%"),
+        (Zoom::Percent(0.75), "75%"),
+        (Zoom::Percent(1.), "100%"),
+        (Zoom::Percent(1.25), "125%"),
+        (Zoom::Percent(1.50), "150%"),
+        (Zoom::Percent(2.), "200%"),
+        (Zoom::Percent(3.), "300%"),
+        (Zoom::Percent(4.), "400%"),
+    ]
+}
 struct Page {
     width: f32,
     height: f32,
@@ -54,12 +56,18 @@ pub(super) struct Preview {
     error: Option<String>,
 }
 impl Preview {
+    #[cfg(feature = "visual-tests")]
+    pub(super) fn has_raster(&self) -> bool {
+        self.pages
+            .get(self.page)
+            .is_some_and(|page| page.raster.is_some())
+    }
     pub(super) fn can_capture(&self) -> bool {
         !self.pages.is_empty()
     }
 
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let page_input = input("1", w, cx);
+        let page_input = cx.new(|cx| InputState::new(w, cx).placeholder("1"));
         cx.subscribe_in(&page_input, w, |v, ent, event: &InputEvent, w, cx| {
             let inline = v.preview.page_input != *ent;
             let Some(pdf) = v.pdf_mut(inline) else { return };
@@ -296,9 +304,9 @@ impl Workspace {
             pdf::Destination::External(url) => {
                 let answer = w.prompt(
                     PromptLevel::Info,
-                    "Open in browser?",
+                    tr!("pdf.browser"),
                     Some(url),
-                    &["Open", "Cancel"],
+                    &[tr!("comments.open"), tr!("common.cancel")],
                     cx,
                 );
                 let url = url.clone();
@@ -319,7 +327,7 @@ impl Workspace {
             let line = e.read(cx).cursor_position().line as usize + 1;
             self.show_panel(Panel::Pdf, cx);
             if !self.preview.show_line(&rel, line) {
-                self.msg("Recompile to enable SyncTeX", true, cx)
+                self.msg(tr!("pdf.sync"), true, cx)
             }
         }
     }
@@ -355,7 +363,7 @@ impl Workspace {
                 let rel = name.to_string();
                 self.jump(&rel, line, w, cx)
             } else {
-                self.msg("Recompile to enable SyncTeX", true, cx)
+                self.msg(tr!("pdf.sync"), true, cx)
             }
         } else {
             view.drag = Some(Drag {
@@ -393,7 +401,7 @@ impl Workspace {
                 v.capture = false;
                 match pdf::capture_page(&v.data, drag.page, r) {
                     Ok(png) => {
-                        self.pin_image(format!("Page {}", drag.page + 1), png, cx);
+                        self.pin_image(tr!("pdf.page", page = drag.page + 1), png, cx);
                         self.focus_chat(w, cx)
                     }
                     Err(e) => self.error(e, cx),
@@ -553,13 +561,18 @@ impl Workspace {
                     .shadow_sm()
                     .child(icon(if busy { "loader" } else { "refresh-cw" }, 14.))
                     .when(width >= 440. || view.pages.is_empty(), |s| {
-                        s.child(if busy { "Compiling..." } else { "Recompile" })
+                        s.child(if busy {
+                            tr!("pdf.compiling")
+                        } else {
+                            tr!("command.compile")
+                        })
                     })
                     .tooltip(if busy {
-                        "Cancel compilation".to_owned()
+                        tr!("pdf.cancel").to_owned()
                     } else {
                         format!(
-                            "Build final PDF and SyncTeX  {}",
+                            "{}  {}",
+                            tr!("pdf.build"),
                             crate::runtime::shortcut_label("↵")
                         )
                     })
@@ -574,9 +587,9 @@ impl Workspace {
             if width > 307. {
                 let draft = self.build.draft;
                 let help = if draft {
-                    "Build the final PDF with images and SyncTeX"
+                    tr!("pdf.build")
                 } else {
-                    "Preview with graphics placeholders. Custom drawing commands and explicit final overrides may still render."
+                    tr!("dialog.draft_note")
                 };
                 bar = bar.child(
                     button("draft-mode")
@@ -585,7 +598,7 @@ impl Workspace {
                         .h(px(30.))
                         .text_size(px(12.))
                         .when(draft, |b| b.bg(p.btn).text_color(p.btn_text))
-                        .child("Draft")
+                        .child(tr!("pdf.draft_label"))
                         .tooltip(help)
                         .on_click(cx.listener(|s, _, w, cx| s.toggle_draft(w, cx))),
                 );
@@ -605,7 +618,7 @@ impl Workspace {
                 bar = bar.child(
                     item(if inline { "up-i" } else { "up" }, "chevron-up")
                         .when(page == 0, |s| s.opacity(0.5))
-                        .tooltip("Page Up")
+                        .tooltip(tr!("pdf.up"))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if let Some(pdf) = v.pdf_mut(inline) {
                                 pdf.go(page.saturating_sub(1));
@@ -638,7 +651,7 @@ impl Workspace {
                         .min_w(px(32.))
                         .h(px(24.))
                         .child((page + 1).to_string())
-                        .tooltip("Click to jump to page")
+                        .tooltip(tr!("pdf.jump"))
                         .on_click(cx.listener(move |v, _, w, cx| {
                             if let Some(pdf) = v.pdf_mut(inline) {
                                 pdf.editing_page = true;
@@ -658,7 +671,7 @@ impl Workspace {
                 bar = bar.child(
                     item(if inline { "down-i" } else { "down" }, "chevron-down")
                         .when(page + 1 >= count, |s| s.opacity(0.5))
-                        .tooltip("Page Down")
+                        .tooltip(tr!("pdf.down"))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if let Some(pdf) = v.pdf_mut(inline) {
                                 pdf.go(page + 1);
@@ -668,8 +681,8 @@ impl Workspace {
                 );
             }
             let zoom = match view.zoom {
-                Zoom::Width => "Fit width".to_string(),
-                Zoom::Height => "Fit height".to_string(),
+                Zoom::Width => tr!("pdf.fit_width").to_string(),
+                Zoom::Height => tr!("pdf.fit_height").to_string(),
                 Zoom::Percent(n) => format!("{:.0}%", n * 100.),
             };
             bar = bar
@@ -681,7 +694,14 @@ impl Workspace {
                         .bg(p.hover)
                         .text_size(px(12.))
                         .font_weight(FontWeight::NORMAL)
-                        .child(zoom)
+                        .map(|b| {
+                            if !inline && width < 300. {
+                                b.child(icon("search", 14.))
+                                    .tooltip(tr!("pdf.zoom", zoom = zoom))
+                            } else {
+                                b.child(zoom)
+                            }
+                        })
                         .child(icon("chevron-down", 14.).text_color(muted))
                         .on_click(cx.listener(move |s, e: &ClickEvent, _, cx| {
                             s.menu(Popup::Zoom(inline), e.position(), cx)
@@ -696,7 +716,7 @@ impl Workspace {
                     .text_color(p.text)
                     .child(icon("rotate-ccw-clock", 16.))
                     .when(open, |s| s.bg(p.active))
-                    .tooltip("History")
+                    .tooltip(tr!("git.history"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |s, e: &MouseDownEvent, _, cx| {
@@ -725,7 +745,17 @@ impl Workspace {
             self.right_width(w).max(110.)
         };
         let badge = !inline && (self.preview.draft || self.build.draft);
+        let missing_glyphs = !inline
+            && !self.preview.draft
+            && self.build.report.as_ref().is_some_and(|report| {
+                report.pdf.as_ref() == Some(&self.preview.file)
+                    && report
+                        .issues
+                        .iter()
+                        .any(|d| compiler::missing_character(&d.message))
+            });
         let height = crate::menus::content_height(w)
+            - if missing_glyphs { 32. } else { 0. }
             - if badge { 28. } else { 0. }
             - if inline {
                 2. * FRAME_GAP + 64. + 48.
@@ -744,11 +774,11 @@ impl Workspace {
             .child(self.pdf_toolbar(inline, width, p, cx));
         if badge {
             let status = if view.draft {
-                "DRAFT  ·  Image placeholders  ·  Recompile for final PDF"
+                tr!("pdf.shown")
             } else if self.build.job.is_some() {
-                "Preparing draft…  ·  Final PDF unchanged"
+                tr!("pdf.preparing")
             } else {
-                "Draft unavailable  ·  Final PDF unchanged"
+                tr!("pdf.unavailable")
             };
             root = root.child(
                 center()
@@ -763,6 +793,24 @@ impl Workspace {
                     ),
             );
         }
+        if missing_glyphs {
+            root = root.child(
+                button("missing-glyphs")
+                    .w_full()
+                    .h(px(32.))
+                    .px(px(10.))
+                    .rounded(px(0.))
+                    .flex_shrink_0()
+                    .bg(rgb(if p.dark { 0x55390e } else { 0xfef3c7 }))
+                    .text_color(rgb(if p.dark { 0xfde68a } else { 0x854d0e }))
+                    .child(icon("triangle-alert", 15.))
+                    .child(label(tr!("pdf.missing_glyphs"), 12., 18.).truncate())
+                    .child(icon("chevron-right", 14.))
+                    .accessibility_label(tr!("pdf.missing_glyphs"))
+                    .tooltip(tr!("problems.glyph"))
+                    .on_click(cx.listener(|s, _, _, cx| s.show_missing_character(cx))),
+            );
+        }
         if let Some(error) = &view.error {
             return root.child(
                 center()
@@ -770,14 +818,14 @@ impl Workspace {
                     .flex_1()
                     .gap(px(12.))
                     .p(px(18.))
-                    .child(title("Could not render PDF"))
+                    .child(title(tr!("pdf.render_error")))
                     .child(label(error.clone(), 12., 18.).line_clamp(6))
                     .child(
                         button(if inline { "retry-inline" } else { "retry-pdf" })
                             .bg(p.panel_control)
                             .px(px(14.))
                             .h(px(34.))
-                            .child("Retry")
+                            .child(tr!("common.retry"))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 if let Some(v) = s.pdf_mut(inline) {
                                     v.error = None;
@@ -796,7 +844,7 @@ impl Workspace {
                         .gap(px(12.))
                         .px(px(20.))
                         .child(icon("circle-alert", 42.).text_color(error_color))
-                        .child(title("Compilation Error"))
+                        .child(title(tr!("pdf.error")))
                         .child(label(e.clone(), 12., 18.).text_center().line_clamp(6))
                         .child(
                             row()
@@ -806,7 +854,7 @@ impl Workspace {
                                         .h(px(32.))
                                         .px(px(12.))
                                         .bg(p.panel_control)
-                                        .child("Fix with Chat")
+                                        .child(tr!("pdf.fix"))
                                         .on_click(cx.listener(|v, _, w, cx| v.fix_build(w, cx))),
                                 )
                                 .child(
@@ -814,7 +862,7 @@ impl Workspace {
                                         .h(px(32.))
                                         .px(px(12.))
                                         .bg(p.panel_control)
-                                        .child("Retry")
+                                        .child(tr!("common.retry"))
                                         .on_click(
                                             cx.listener(|v, _, w, cx| v.compile(true, w, cx)),
                                         ),
@@ -829,12 +877,12 @@ impl Workspace {
                     .gap(px(12.))
                     .text_color(p.secondary)
                     .child(icon("file-text", 64.))
-                    .child(label("PDF Preview", 18., 26.))
+                    .child(label(tr!("command.pdf"), 18., 26.))
                     .child(
                         label(
-                            format!(
-                                "Press {} to compile your document",
-                                crate::runtime::shortcut_label("Enter")
+                            tr!(
+                                "pdf.hint",
+                                shortcut = crate::runtime::shortcut_label("Enter")
                             ),
                             14.,
                             20.,
@@ -905,7 +953,7 @@ impl Workspace {
                     for (n, link) in r.links.iter().enumerate() {
                         let target = link.destination.clone();
                         let description = match &target {
-                            pdf::Destination::Page(i) => format!("Go to page {}", i + 1),
+                            pdf::Destination::Page(i) => tr!("pdf.goto", page = i + 1),
                             pdf::Destination::External(url) => url.clone(),
                         };
                         paper = paper.child(
@@ -1019,10 +1067,7 @@ impl Workspace {
                         .shadow_md()
                         .text_size(px(12.))
                         .child(icon("scan", 14.))
-                        .child(format!(
-                            "Drag to capture   Esc or {}X to cancel",
-                            crate::runtime::shortcut_label("")
-                        ))
+                        .child(tr!("pdf.capture", key = crate::runtime::shortcut_label("")))
                         .on_click(cx.listener(|s, _, w, cx| s.toggle_capture(w, cx))),
                 ),
             );
@@ -1036,7 +1081,7 @@ impl Workspace {
                         .bg(rgb(if p.dark { 0x3c2023 } else { 0xfef2f2 }))
                         .text_color(error_color)
                         .child(icon("circle-alert", 14.))
-                        .child("Compilation failed · View log")
+                        .child(tr!("pdf.failed"))
                         .on_click(cx.listener(|s, _, _, cx| s.show_panel(Panel::Log, cx))),
                 ),
             );

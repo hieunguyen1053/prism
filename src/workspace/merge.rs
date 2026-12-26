@@ -221,7 +221,7 @@ impl Workspace {
                 .unwrap_or("")
                 .trim();
             if source.is_empty() {
-                "Delete selected text".to_owned()
+                tr!("merge.delete").to_owned()
             } else {
                 source.to_owned()
             }
@@ -327,13 +327,13 @@ impl Workspace {
             (
                 "previous-edit",
                 "chevron-up",
-                "Previous change",
+                tr!("changes.prev"),
                 (current + total - 1) % total,
             ),
             (
                 "next-edit",
                 "chevron-down",
-                "Next change",
+                tr!("changes.next"),
                 (current + 1) % total,
             ),
         ] {
@@ -347,8 +347,8 @@ impl Workspace {
         }
         controls = controls.child(sep());
         for (keep, id, symbol, tooltip, color) in [
-            (true, "accept-edit", "check", "Accept this change", 0x4ade80),
-            (false, "reject-edit", "x", "Reject this change", 0xf87171),
+            (true, "accept-edit", "check", tr!("merge.accept"), 0x4ade80),
+            (false, "reject-edit", "x", tr!("merge.reject"), 0xf87171),
         ] {
             controls = controls.child(
                 icon_btn(id, symbol, p)

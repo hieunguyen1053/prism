@@ -214,28 +214,31 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let Some(Comparison::Timeline(view)) = &self.tools.compare else {
-            anyhow::bail!("Preview the entry again.");
+            anyhow::bail!("{}", tr!("history.preview_again"));
         };
         let plan = view
             .page
             .as_ref()
-            .context("Wait for the preview.")?
+            .context(tr!("history.wait_preview"))?
             .plan
             .clone();
         ensure!(
             view.mode.compares_file() && plan.rel == rel,
-            "Preview this restore again."
+            "{}",
+            tr!("history.preview_restore")
         );
         ensure!(
             !self.chat.busy()
                 && self.chat.review.for_file(rel).is_none()
                 && !self.collaboration.busy
                 && !self.tabs.iter().any(|t| t.rel == rel && t.merge.is_some()),
-            "Finish pending changes before restoring this file."
+            "{}",
+            tr!("history.review")
         );
         ensure!(
             self.history_draft(rel) == plan.draft,
-            "The editor changed. Preview the entry again."
+            "{}",
+            tr!("history.changed")
         );
         let options = self.settings.local_history.clone();
         let archive = Archive::new(&self.root);
@@ -255,15 +258,13 @@ impl Workspace {
                 Err(error) => {
                     self.remove_tab(i, w, cx);
                     transaction.commit()?;
-                    return Err(error.context("Restored the file, but could not reopen it."));
+                    return Err(error.context(tr!("history.reopen")));
                 }
             }
         }
         self.load_files(cx);
         self.open_tab(rel.into(), w, cx);
-        transaction
-            .commit()
-            .context("Restored the file, but could not clear its recovery record.")?;
+        transaction.commit().context(tr!("history.recovery"))?;
         self.show_timeline(cx);
         self.refresh_git_view(w, cx);
         if self.settings.realtime
@@ -275,12 +276,9 @@ impl Workspace {
             self.compile(false, w, cx);
         }
         if let Some(error) = warning {
-            self.error(
-                format!("File restored. Could not record the new entry. {error}"),
-                cx,
-            );
+            self.error(tr!("history.record_error", error = error), cx);
         } else {
-            self.msg(format!("Restored {}", basename(rel)), false, cx);
+            self.msg(tr!("history.restored", file = basename(rel)), false, cx);
         }
         Ok(())
     }
@@ -322,7 +320,7 @@ impl Workspace {
                 bar = bar.child(
                     icon_btn("copy-history", "copy", p)
                         .size(px(26.))
-                        .tooltip("Copy Contents")
+                        .tooltip(tr!("history.copy"))
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(
                                 contents.contents.clone(),
@@ -334,7 +332,7 @@ impl Workspace {
                 let version = item.clone();
                 bar = bar.child(
                     button("compare-history")
-                        .label("Compare with File")
+                        .label(tr!("history.compare"))
                         .h(px(26.))
                         .px(px(8.))
                         .text_size(px(12.))
@@ -350,7 +348,7 @@ impl Workspace {
                         .text_size(px(12.))
                         .bg(p.btn)
                         .text_color(p.btn_text)
-                        .label("Restore…")
+                        .label(tr!("history.restore_button"))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.modal(Dialog::HistoryRestore(rel.clone()), w, cx)
                         })),
@@ -360,7 +358,7 @@ impl Workspace {
         bar = bar.child(
             icon_btn("close-history", "x", p)
                 .size(px(26.))
-                .tooltip("Close preview")
+                .tooltip(tr!("history.close"))
                 .on_click(cx.listener(|s, _, w, cx| {
                     s.tools.compare = None;
                     if let Some(editor) = s.active_editor() {
@@ -375,19 +373,19 @@ impl Workspace {
                 center()
                     .size_full()
                     .text_color(p.secondary)
-                    .child("Loading version…"),
+                    .child(tr!("history.loading")),
             );
         };
         let current = if page.plan.draft.is_some() {
-            "Unsaved changes"
+            tr!("history.unsaved")
         } else if page.plan.disk.is_some() {
-            "Current file"
+            tr!("history.current")
         } else {
-            "Deleted file"
+            tr!("changes.deleted")
         };
         let origin = format!("{} · {}", item.title, item.date());
         let text = match &view.mode {
-            Mode::Contents => format!("Read-only · {origin}"),
+            Mode::Contents => tr!("history.readonly", origin = origin),
             Mode::File => format!("{origin} → {current}"),
             Mode::Restore => format!("{current} → {origin}"),
             Mode::With(other) => format!("{} · {} → {origin}", other.title, other.date()),
@@ -413,7 +411,7 @@ impl Workspace {
             )
             .when(!matches!(view.mode, Mode::Contents), |r| {
                 if page.additions + page.deletions == 0 {
-                    r.child(label("No changes", 12., 18.).text_color(p.secondary))
+                    r.child(label(tr!("history.no_changes"), 12., 18.).text_color(p.secondary))
                 } else {
                     r.child(
                         label(format!("+{}", page.additions), 12., 18.)
@@ -433,7 +431,12 @@ impl Workspace {
                 .w_full()
                 .overflow_hidden()
                 .when(lines.is_empty(), |d| {
-                    d.child(center().size_full().text_color(p.muted).child("Empty file"))
+                    d.child(
+                        center()
+                            .size_full()
+                            .text_color(p.muted)
+                            .child(tr!("chat.empty_file")),
+                    )
                 })
                 .when(!lines.is_empty(), |d| {
                     d.child(

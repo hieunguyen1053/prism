@@ -96,20 +96,61 @@ impl SettingsWindow {
                     ),
             )
         };
-        col().w_full().flex_shrink_0().gap(px(14.))
-            .child(section_label("Local History",p))
-            .child(self.toggle("local-history","Enable Local History",
-                "Keep saved versions of text files on this device. Find them in Files → Timeline.",
-                |s|&mut s.local_history.enabled,p,cx))
-            .child(number("Max file size (KB)","Skip files larger than this limit.",&fields.size))
-            .child(number("Max entries per file","Keep the newest versions, including named entries.",&fields.entries))
-            .child(number("Merge window (seconds)","Group nearby saves from the same source. Use 0 to keep each save.",&fields.window))
-            .child(col().w_full().gap(px(5.)).child(title("Exclude"))
-                .child(label("One glob per line, such as drafts/** or *.private.tex.",14.,20.).text_color(p.muted))
-                .child(col().w_full().h(px(88.)).border_1().border_color(p.border).bg(p.hover).rounded(px(12.))
-                    .child(Textarea::new(&fields.exclude).appearance(false).bordered(false).font_family(MONO)
-                        .text_size(px(14.)).line_height(px(20.)).h(px(88.))))
-                .when(self.settings.local_history.exclusions().is_err(),|s|s.child(
-                    label("Invalid pattern. History recording is paused until you correct it.",13.,18.).text_color(rgb(0xdc2626)))))
+        col()
+            .w_full()
+            .flex_shrink_0()
+            .gap(px(14.))
+            .child(section_label(tr!("history.title"), p))
+            .child(self.toggle(
+                "local-history",
+                tr!("history.enable"),
+                tr!("history.note"),
+                |s| &mut s.local_history.enabled,
+                p,
+                cx,
+            ))
+            .child(number(
+                tr!("history.max_size"),
+                tr!("history.size_note"),
+                &fields.size,
+            ))
+            .child(number(
+                tr!("history.max_entries"),
+                tr!("history.entries_note"),
+                &fields.entries,
+            ))
+            .child(number(
+                tr!("history.window"),
+                tr!("history.window_note"),
+                &fields.window,
+            ))
+            .child(
+                col()
+                    .w_full()
+                    .gap(px(5.))
+                    .child(title(tr!("history.exclude")))
+                    .child(label(tr!("history.exclude_note"), 14., 20.).text_color(p.muted))
+                    .child(
+                        col()
+                            .w_full()
+                            .h(px(88.))
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.hover)
+                            .rounded(px(12.))
+                            .child(
+                                Textarea::new(&fields.exclude)
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .font_family(MONO)
+                                    .text_size(px(14.))
+                                    .line_height(px(20.))
+                                    .h(px(88.)),
+                            ),
+                    )
+                    .when(self.settings.local_history.exclusions().is_err(), |s| {
+                        s.child(label(tr!("history.invalid"), 13., 18.).text_color(rgb(0xdc2626)))
+                    }),
+            )
     }
 }

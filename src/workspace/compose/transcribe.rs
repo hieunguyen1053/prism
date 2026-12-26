@@ -12,11 +12,11 @@ pub(super) struct PreviewImage {
 }
 
 fn preview(url: &str) -> Result<Arc<Image>> {
-    let (mime, data) = url.split_once(',').context("Invalid image attachment")?;
+    let (mime, data) = url.split_once(',').context(tr!("transcribe.invalid"))?;
     let format = match mime {
         "data:image/png;base64" => ImageFormat::Png,
         "data:image/jpeg;base64" => ImageFormat::Jpeg,
-        _ => anyhow::bail!("Choose a PNG or JPEG image."),
+        _ => anyhow::bail!("{}", tr!("transcribe.choose")),
     };
     Ok(Arc::new(Image::from_bytes(format, STANDARD.decode(data)?)))
 }
@@ -109,7 +109,7 @@ impl Workspace {
                     .map(|(_, p)| p.image_bytes())
                     .sum();
                 if other + pin.image_bytes() > crate::reader::MAX_IMAGES {
-                    return s.msg("Images exceed 24 MB. Choose a smaller image.", true, cx);
+                    return s.msg(tr!("transcribe.size"), true, cx);
                 }
                 let Some(previous) = s.chat.pins.get_mut(i) else {
                     return;
@@ -146,13 +146,13 @@ impl Workspace {
                             Transcription::Table,
                             "image-to-table",
                             "grid-2x2",
-                            "Image to Table",
+                            tr!("transcribe.table"),
                         ),
                         (
                             Transcription::Equation,
                             "image-to-equation",
                             "sigma",
-                            "Image to Equation",
+                            tr!("transcribe.equation"),
                         ),
                     ]
                     .into_iter()
@@ -171,8 +171,8 @@ impl Workspace {
             })
             .when_some(prepared, |row, target| {
                 let name = match target {
-                    Transcription::Table => "Table · Read only",
-                    Transcription::Equation => "Equation · Read only",
+                    Transcription::Table => tr!("transcribe.table_pin"),
+                    Transcription::Equation => tr!("transcribe.equation_pin"),
                 };
                 row.child(label(name, 12., 16.).text_color(p.muted))
             })
@@ -181,7 +181,7 @@ impl Workspace {
                 button("replace-image")
                     .px(px(8.))
                     .h(px(26.))
-                    .child(label("Replace…", 12., 16.))
+                    .child(label(tr!("common.replace"), 12., 16.))
                     .on_click(cx.listener(move |_, _, w, cx| {
                         let old = image.clone();
                         paths(false, false, w, cx, move |s, mut files, _, cx| {
@@ -224,7 +224,7 @@ impl Workspace {
                         .border_color(p.border)
                         .bg(white())
                         .cursor_pointer()
-                        .tooltip(tip("Resize image preview"))
+                        .tooltip(tip(tr!("transcribe.resize")))
                         .child(
                             img(active.image.clone())
                                 .h(px(height - 2.))

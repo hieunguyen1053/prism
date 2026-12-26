@@ -82,7 +82,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some((label, _)) = self.selected_text(cx) else {
-            self.msg("Select a passage in the editor first.", false, cx);
+            self.msg(tr!("selection.select"), false, cx);
             return;
         };
         let tab = self.active_tab().unwrap();
@@ -120,11 +120,7 @@ impl Workspace {
             return;
         }
         if self.chat.busy() {
-            self.msg(
-                "Wait for the current reply to finish or stop it.",
-                false,
-                cx,
-            );
+            self.msg(tr!("selection.wait"), false, cx);
             return;
         }
         set_input(&self.selection_input, "", w, cx);
@@ -164,13 +160,13 @@ impl Workspace {
                 .child(label(name, 14., 20.))
         };
         let mut actions = col().w_full().py(px(4.)).child(
-            item("selection-proof", "spell-check", "Proofread")
+            item("selection-proof", "spell-check", tr!("selection.proofread"))
                 .on_click(cx.listener(|s, _, w, cx| s.send_selection(true, w, cx))),
         );
         if from_page {
             let target = selected.source;
             actions = actions.child(
-                item("selection-source", "file-text", "Navigate to source")
+                item("selection-source", "file-text", tr!("selection.source"))
                     .child(spacer())
                     .child(label("dbl-click", 12., 16.).text_color(p.muted))
                     .on_click(cx.listener(move |s, _, w, cx| {
@@ -178,11 +174,7 @@ impl Workspace {
                         if let Some((path, line)) = &target {
                             s.jump(path, *line, w, cx)
                         } else {
-                            s.msg(
-                                "No matching source in SyncTeX. Try recompiling the document.",
-                                true,
-                                cx,
-                            )
+                            s.msg(tr!("selection.recompile"), true, cx)
                         }
                     })),
             );
@@ -191,14 +183,14 @@ impl Workspace {
                 (
                     "rewrite",
                     "sparkles",
-                    "Rewrite",
+                    tr!("selection.rewrite"),
                     "Rewrite the selected passage for clarity, preserving its meaning.",
                     Intent::Revise,
                 ),
                 (
                     "shorten",
                     "arrow-right",
-                    "Shorten",
+                    tr!("selection.shorten"),
                     "Shorten the selected passage without losing any claims or qualifications.",
                     Intent::Revise,
                 ),
@@ -212,7 +204,7 @@ impl Workspace {
                 (
                     "explain",
                     "book-open",
-                    "Explain",
+                    tr!("selection.explain"),
                     "Explain the selected passage in plain language.",
                     Intent::Explain,
                 ),
@@ -222,15 +214,15 @@ impl Workspace {
                 ));
             }
             actions = actions.child(
-                item("verify-claim", "search", "Citation Verification").on_click(cx.listener(
-                    |s, _, w, cx| {
+                item("verify-claim", "search", tr!("selection.verification")).on_click(
+                    cx.listener(|s, _, w, cx| {
                         s.prepare_research(
                             crate::conversation::research::Builtin::Verification,
                             w,
                             cx,
                         )
-                    },
-                )),
+                    }),
+                ),
             );
         }
         Some(

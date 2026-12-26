@@ -102,18 +102,20 @@ impl Workspace {
                         };
                         if !session.active() {
                             access.clear_session();
-                            access.failure = Some("Session ended. Enable access again and replace the previous configuration.".into());
-                            s.msg("MCP access ended. Enable access to reconnect.", true, cx);
+                            access.failure = Some(tr!("mcp.session").into());
+                            s.msg(tr!("mcp.ended"), true, cx);
                             return false;
                         }
-                        if let Some(offer) = session.offer() && access.preview.is_none() {
+                        if let Some(offer) = session.offer()
+                            && access.preview.is_none()
+                        {
                             s.tools.metrics_scroll.scroll_to_bottom();
                             access.preview = Some(ListState::new(
                                 offer.preview.lines.len(),
                                 ListAlignment::Top,
                                 px(128.),
                             ));
-                            s.msg("MCP proposal ready for review in Project Info.", false, cx);
+                            s.msg(tr!("mcp.ready"), false, cx);
                         }
                         cx.notify();
                         true
@@ -142,7 +144,7 @@ impl Workspace {
         access.clear_session();
         access.failure = None;
         if revoked {
-            self.msg("MCP access revoked.", false, cx);
+            self.msg(tr!("mcp.revoked"), false, cx);
         }
         cx.notify();
     }
@@ -156,16 +158,14 @@ impl Workspace {
     ) -> Result<()> {
         let path = offer.preview.path.clone();
         if apply {
-            ensure!(
-                !self.chat.busy(),
-                "Finish the active chat before applying a proposal."
-            );
+            ensure!(!self.chat.busy(), "{}", tr!("mcp.chat"));
             ensure!(
                 !self
                     .tabs
                     .iter()
                     .any(|t| t.rel == path && (t.dirty || t.merge.is_some())),
-                "Save or review pending changes first."
+                "{}",
+                tr!("mcp.pending")
             );
         }
         let session = self
@@ -173,7 +173,7 @@ impl Workspace {
             .access
             .session
             .as_ref()
-            .context("This MCP session has ended.")?;
+            .context(tr!("mcp.expired"))?;
         session.decide(offer, apply, &self.root, &mut self.chat.review)?;
         self.tools.access.preview = None;
         if apply {
@@ -192,11 +192,7 @@ impl Workspace {
             self.chat.mode = ChatMode::Minimal;
             self.prepare_merge(self.p(w), cx);
             self.go_to_change(0, w, cx);
-            self.msg(
-                "Applied for review. Keep or undo in Proposed Changes.",
-                false,
-                cx,
-            );
+            self.msg(tr!("mcp.applied"), false, cx);
         }
         cx.notify();
         Ok(())
@@ -205,18 +201,18 @@ impl Workspace {
     fn mcp_status(&self, p: Palette) -> Div {
         let access = &self.tools.access;
         let (state, color) = match &access.session {
-            Some(session) if session.offer().is_some() => ("Pending review", link_color(p)),
+            Some(session) if session.offer().is_some() => (tr!("mcp.review"), link_color(p)),
             Some(session) if session.connected() => (
-                "Connected",
+                tr!("mcp.connected"),
                 rgb(if p.dark { 0x48d470 } else { 0x26a34c }).into(),
             ),
             Some(_) => (
-                "Waiting for connection",
+                tr!("mcp.waiting"),
                 rgb(if p.dark { 0xffc04a } else { 0xd58a09 }).into(),
             ),
-            None if access.starting => ("Preparing…", link_color(p)),
-            None if access.failure.is_some() => ("Connection error", error_color(p)),
-            None => ("Off", p.secondary),
+            None if access.starting => (tr!("mcp.preparing"), link_color(p)),
+            None if access.failure.is_some() => (tr!("mcp.error"), error_color(p)),
+            None => (tr!("mcp.off"), p.secondary),
         };
         row()
             .gap(px(6.))
@@ -231,7 +227,7 @@ impl Workspace {
                 "files",
                 disclosure(
                     "mcp-files",
-                    "Shared Files",
+                    tr!("mcp.shared"),
                     session.sources().count(),
                     expanded,
                     p,
@@ -260,7 +256,9 @@ impl Workspace {
                                 .text_ellipsis_start()
                                 .flex_1(),
                         )
-                        .when(name == session.main(), |r| r.child(hint("Main", p))),
+                        .when(name == session.main(), |r| {
+                            r.child(hint(tr!("mcp.main"), p))
+                        }),
                 );
             }
             view = view.child(list);

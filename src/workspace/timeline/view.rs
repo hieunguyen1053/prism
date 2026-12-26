@@ -7,12 +7,12 @@ pub(super) const ROW: f32 = 30.;
 fn relative_time(when: i64) -> String {
     let seconds = local_history::now().saturating_sub(when) / 1000;
     match seconds {
-        ..60 => "now".into(),
-        60..3600 => format!("{} min", seconds / 60),
-        3600..86400 => format!("{} hr", seconds / 3600),
-        86400..604800 => format!("{} d", seconds / 86400),
+        ..60 => tr!("history.now").into(),
+        60..3600 => tr!("history.minutes", count = seconds / 60),
+        3600..86400 => tr!("history.hours", count = seconds / 3600),
+        86400..604800 => tr!("history.days", count = seconds / 86400),
         _ => DateTime::from_timestamp_millis(when)
-            .map(|d| d.with_timezone(&Local).format("%b %-d").to_string())
+            .map(|d| crate::i18n::date(d.with_timezone(&Local), false))
             .unwrap_or_default(),
     }
 }
@@ -51,7 +51,7 @@ impl Workspace {
         let toggle = row()
             .id("toggle-timeline")
             .role(Role::Button)
-            .aria_label("Timeline")
+            .aria_label(tr!("history.timeline"))
             .aria_expanded(state.open)
             .h(px(30.))
             .flex_1()
@@ -74,7 +74,7 @@ impl Workspace {
                 ),
             )
             .child(
-                label("Timeline", 13., 18.)
+                label(tr!("history.timeline"), 13., 18.)
                     .font_weight(FontWeight::MEDIUM)
                     .flex_shrink_0(),
             )
@@ -111,8 +111,8 @@ impl Workspace {
                         .child(
                             icon_btn("timeline-filter", "list-filter", p)
                                 .size(px(28.))
-                                .tooltip("Filter Timeline")
-                                .accessibility_label("Filter Timeline")
+                                .tooltip(tr!("history.filter"))
+                                .accessibility_label(tr!("history.filter"))
                                 .aria_expanded(filter)
                                 .when(
                                     filter || state.hide_local || (state.has_git && state.hide_git),
@@ -125,8 +125,8 @@ impl Workspace {
                         .child(
                             icon_btn("timeline-actions", "ellipsis", p)
                                 .size(px(28.))
-                                .tooltip("Timeline actions")
-                                .accessibility_label("Timeline actions")
+                                .tooltip(tr!("history.actions"))
+                                .accessibility_label(tr!("history.actions"))
                                 .aria_expanded(more)
                                 .when(more, |b| b.bg(p.active).text_color(p.text))
                                 .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
@@ -146,7 +146,7 @@ impl Workspace {
             return button("timeline-more-git")
                 .w_full()
                 .h(px(ROW))
-                .label("Load older commits")
+                .label(tr!("history.older"))
                 .on_click(cx.listener(|s, _, _, cx| {
                     s.timeline.limit = s.timeline.limit.max(50) + 50;
                     s.refresh_git_rows(cx);
@@ -208,42 +208,39 @@ impl Workspace {
     fn timeline_message(&self) -> String {
         let t = &self.timeline;
         let Some(path) = &t.path else {
-            return "Select a text file to see its history.".into();
+            return tr!("history.select_file").into();
         };
         if !local_history::supported(path) {
-            return "Timeline is available for editable text files.".into();
+            return tr!("history.editable").into();
         }
         if let Some(error) = t.error.as_ref().or(t.git_error.as_ref()) {
             return error.clone();
         }
         if t.local_loading || t.git_loading {
-            return "Loading history…".into();
+            return tr!("history.searching").into();
         }
         if t.hide_local {
             return if t.has_git && !t.hide_git {
-                "No commits for this file."
+                tr!("history.no_commits")
             } else {
-                "All sources hidden. Check the filter."
+                tr!("history.hidden")
             }
             .into();
         }
         let options = &self.settings.local_history;
         if !options.enabled {
-            return "Local History is turned off in Settings.".into();
+            return tr!("history.disabled").into();
         }
         if self
             .active_tab()
             .is_some_and(|tab| tab.saved.len() > options.max_bytes())
         {
-            return format!(
-                "File exceeds the {} KB Local History limit.",
-                options.max_file_size_kb
-            );
+            return tr!("history.exceeds", size = options.max_file_size_kb);
         }
         if !options.allows(path).unwrap_or(false) {
-            return "This file is excluded from Local History.".into();
+            return tr!("history.excluded").into();
         }
-        "Saved changes will appear here.".into()
+        tr!("history.placeholder").into()
     }
 
     pub(in crate::workspace) fn timeline_panel(
@@ -291,7 +288,7 @@ impl Workspace {
             div()
                 .id("timeline")
                 .role(Role::List)
-                .aria_label("File history")
+                .aria_label(tr!("history.file"))
                 .flex_1()
                 .min_h_0()
                 .w_full()

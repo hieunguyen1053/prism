@@ -33,7 +33,7 @@ impl Workspace {
             .is_some_and(|e| !e.read(cx).selected_range().is_empty());
         let wrap = |i: usize| {
             let (name, icon, _, _) = editor::WRAPS[i];
-            item(("wrap", i), icon, name, p).on_click(cx.listener(move |s, _, w, cx| {
+            item(("wrap", i), icon, tr!(name), p).on_click(cx.listener(move |s, _, w, cx| {
                 s.menu = None;
                 s.wrap(i, w, cx)
             }))
@@ -44,68 +44,70 @@ impl Workspace {
                 .flex_shrink_0()
         };
 
-        let formatting = group("Text formatting")
+        let formatting = group(tr!("editor.formatting"))
             .child(wrap(0).when(latex, |b| b.child(shortcut(Command::Bold))))
             .child(wrap(1).when(latex, |b| b.child(shortcut(Command::Italic))))
             .child(wrap(2));
-        let structure = group("Document structure")
+        let structure = group(tr!("editor.structure"))
             .children((3..6).map(wrap))
             .when(tex, |g| {
                 g.child(
-                    item("new-table", "grid-2x2", "Insert table…", p)
+                    item("new-table", "grid-2x2", tr!("editor.table"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.new_table(w, cx))),
                 )
             });
-        let math = group("Math").children((6..8).map(wrap)).when(latex, |g| {
-            g.child(
-                item("symbol-palette", "sigma", "Math symbols", p)
-                    .child(shortcut(Command::Symbols))
-                    .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::Symbols, w, cx))),
-            )
-        });
-        let references = group("Citations and references")
+        let math = group(tr!("editor.math"))
+            .children((6..8).map(wrap))
+            .when(latex, |g| {
+                g.child(
+                    item("symbol-palette", "sigma", tr!("editor.symbols"), p)
+                        .child(shortcut(Command::Symbols))
+                        .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::Symbols, w, cx))),
+                )
+            });
+        let references = group(tr!("editor.citations"))
             .child(wrap(8))
             .when(tex, |g| {
                 g.child(
-                    item("citation", "search", "Find reference…", p)
+                    item("citation", "search", tr!("editor.reference"), p)
                         .child(shortcut(Command::Citation))
                         .on_click(cx.listener(|s, _, w, cx| s.open_citations(w, cx))),
                 )
             })
             .when(matches!(kind, Some(Kind::Tex | Kind::Bib)), |g| {
                 g.child(
-                    item("doi", "book-open", "Import from DOI…", p)
+                    item("doi", "book-open", tr!("command.doi"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
                 )
             });
-        let review = group("Review")
+        let review = group(tr!("editor.review"))
             .when(has_selection, |g| {
                 g.child(
-                    item("discussion", "message-square", "Comment on selection", p)
+                    item("discussion", "message-square", tr!("comments.new"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.open_collaboration(true, w, cx))),
                 )
             })
             .child(
-                item("proof", "spell-check", "Proofread with AI", p).on_click(cx.listener(
+                item("proof", "spell-check", tr!("editor.proofread"), p).on_click(cx.listener(
                     |s, _, w, cx| {
                         s.menu = None;
                         s.selection_prompt("Proofread and fix any errors in this text", w, cx)
                     },
                 )),
             );
-        let mut source = group("Source tools").child(
-            item("forward", "locate-fixed", "Show in PDF", p)
+        let mut source = group(tr!("editor.source")).child(
+            item("forward", "locate-fixed", tr!("command.show_in_pdf"), p)
                 .on_click(cx.listener(|s, _, _, cx| s.show_in_pdf(cx))),
         );
         if matches!(kind, Some(Kind::Tex | Kind::Bib | Kind::Style)) {
             source = source.child(
-                item("rename-symbol", "pencil", "Rename symbol…", p)
+                item("rename-symbol", "pencil", tr!("editor.rename"), p)
                     .child(shortcut(Command::Rename))
                     .on_click(cx.listener(|s, _, w, cx| s.open_rename(false, w, cx))),
             );
             if self.rename.can_undo() {
                 source = source.child(
-                    item("undo-rename", "undo-2", "Revert last rename…", p)
+                    item("undo-rename", "undo-2", tr!("editor.revert"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.open_rename(true, w, cx))),
                 );
             }
@@ -114,7 +116,7 @@ impl Workspace {
         let mut list = col()
             .id("editor-menu")
             .role(Role::Menu)
-            .aria_label("Editor actions")
+            .aria_label(tr!("editor.actions"))
             .max_h(w.viewport_size().height - px(24.))
             .overflow_y_scroll();
         for (i, section) in [formatting, structure, math, references, review, source]

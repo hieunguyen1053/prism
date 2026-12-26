@@ -1,5 +1,7 @@
 //! Run Tectonic off the GPUI thread. Publish a complete build only on success.
 mod draft;
+mod glyphs;
+pub(crate) use glyphs::missing_character;
 mod report;
 use crate::{project, runtime, synctex::SyncMap};
 use anyhow::{Context, Result, bail, ensure};

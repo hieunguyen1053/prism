@@ -18,8 +18,8 @@ fn guide(client: Client) -> Guide {
             name: "Codex",
             publisher: "OpenAI",
             destination: "~/.codex/config.toml",
-            instructions: "Open your personal Codex configuration. Add the tables below or replace the existing prism tables.",
-            verify: "Save and restart Codex. Run /mcp to check for prism.",
+            instructions: tr!("mcp.codex"),
+            verify: tr!("mcp.codex_restart"),
             help: "https://developers.openai.com/codex/mcp/",
         },
         Client::Claude => Guide {
@@ -32,32 +32,32 @@ fn guide(client: Client) -> Guide {
             } else {
                 "~/.config/Claude/claude_desktop_config.json"
             },
-            instructions: "In Claude Desktop, open Settings → Developer → Edit Config.",
-            verify: "Save, quit Claude Desktop and reopen it. Look for prism in the connectors menu.",
+            instructions: tr!("mcp.claude"),
+            verify: tr!("mcp.claude_restart"),
             help: "https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers",
         },
         Client::Cursor => Guide {
             name: "Cursor",
             publisher: "Anysphere",
             destination: "~/.cursor/mcp.json",
-            instructions: "Open your global MCP configuration in Cursor.",
-            verify: "Save and reload Cursor. Check MCP settings for prism.",
+            instructions: tr!("mcp.cursor"),
+            verify: tr!("mcp.cursor_restart"),
             help: "https://cursor.com/guides/coding-agent-mcp",
         },
         Client::VsCode => Guide {
             name: "Visual Studio Code",
             publisher: "Microsoft",
             destination: "~/.copilot/mcp-config.json",
-            instructions: "Open the local Copilot Global configuration for VS Code. If COPILOT_HOME is set, use its mcp-config.json.",
-            verify: "Save and reload VS Code. Ask Copilot to use the prism list_sources tool.",
+            instructions: tr!("mcp.vscode"),
+            verify: tr!("mcp.vscode_restart"),
             help: "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
         },
         Client::Manual => Guide {
-            name: "Manual Configuration",
+            name: tr!("mcp.manual"),
             publisher: "",
             destination: "",
-            instructions: "Create a local stdio server named prism. Paste the JSON or enter the command, argument and environment variable separately.",
-            verify: "Start the server in your client and check for the list_sources tool.",
+            instructions: tr!("mcp.manual_note"),
+            verify: tr!("mcp.manual_check"),
             help: "https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers",
         },
     }
@@ -87,10 +87,10 @@ impl Workspace {
     fn mcp_client_picker(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let access = &self.tools.access;
         let mut options = group(p);
-        let mut content = col().gap(px(10.)).flex_shrink_0().child(hint(
-            "Choose the app you want to connect to this project.",
-            p,
-        ));
+        let mut content = col()
+            .gap(px(10.))
+            .flex_shrink_0()
+            .child(hint(tr!("mcp.choose"), p));
         for client in Client::ALL {
             let g = guide(client);
             let manual = client == Client::Manual;
@@ -99,16 +99,16 @@ impl Workspace {
                 action(
                     g.name,
                     if manual {
-                        "Manual Configuration…"
+                        tr!("mcp.manual_config")
                     } else {
-                        "Set Up…"
+                        tr!("mcp.setup")
                     },
                     p,
                 )
                 .accessibility_label(if manual {
                     g.name.into()
                 } else {
-                    format!("Set up {}", g.name)
+                    tr!("mcp.setup_name", client = g.name)
                 })
                 .on_click(cx.listener(move |s, _, _, cx| {
                     s.tools.access.client = Some(client);
@@ -146,9 +146,9 @@ impl Workspace {
         let name = self.root.file_name().unwrap_or_default().to_string_lossy();
         let mut permissions = group(p);
         for (i, (name, status)) in [
-            ("Read Saved Source Files", "Allowed"),
-            ("Compile Offline", "Allowed"),
-            ("Propose Edits", "Requires your approval"),
+            (tr!("mcp.read"), tr!("mcp.allowed")),
+            (tr!("mcp.compile"), tr!("mcp.allowed")),
+            (tr!("mcp.proposal"), tr!("mcp.approval")),
         ]
         .into_iter()
         .enumerate()
@@ -162,13 +162,9 @@ impl Workspace {
         col()
             .gap(px(12.))
             .flex_shrink_0()
-            .child(label(format!("Allow access to “{name}” while this project is open?"), 14., 20.)
-                .whitespace_normal())
+            .child(label(tr!("mcp.prompt", name = name), 14., 20.).whitespace_normal())
             .child(permissions)
-            .child(hint(
-                "Prism shares a snapshot of saved files with one local client at a time. To end access, choose Off in Project Info or close this project.",
-                p,
-            ))
+            .child(hint(tr!("mcp.privacy"), p))
     }
 
     pub(in crate::workspace) fn mcp_setup_card(
@@ -190,8 +186,8 @@ impl Workspace {
         let mut content = if let Some(client) = client {
             let back = icon_btn("mcp-back", "chevron-left", p)
                 .size(px(26.))
-                .accessibility_label("Choose a different client")
-                .tooltip("Choose a different client")
+                .accessibility_label(tr!("mcp.change"))
+                .tooltip(tr!("mcp.change"))
                 .disabled(access.starting)
                 .on_click(cx.listener(|s, _, _, cx| {
                     s.tools.access.client = None;
@@ -207,8 +203,8 @@ impl Workspace {
                 self.mcp_permissions(p)
             }
         } else {
-            header = header
-                .child(label("Configure MCP Client", 16., 22.).font_weight(FontWeight::SEMIBOLD));
+            header =
+                header.child(label(tr!("mcp.header"), 16., 22.).font_weight(FontWeight::SEMIBOLD));
             self.mcp_client_picker(p, cx)
         };
         if let Some(reason) = &access.failure {
@@ -219,7 +215,11 @@ impl Workspace {
         }
         let close = action(
             "mcp-dismiss",
-            if configuring { "Done" } else { "Cancel" },
+            if configuring {
+                tr!("mcp.done")
+            } else {
+                tr!("common.cancel")
+            },
             p,
         )
         .min_w(px(74.))
@@ -231,11 +231,11 @@ impl Workspace {
             let enable = action(
                 "mcp-enable",
                 if access.starting {
-                    "Preparing…"
+                    tr!("mcp.preparing")
                 } else if access.failure.is_some() {
-                    "Try Again"
+                    tr!("mcp.retry")
                 } else {
-                    "Enable"
+                    tr!("mcp.enable")
                 },
                 p,
             )
@@ -249,7 +249,7 @@ impl Workspace {
         overlay().child(
             card.id("mcp-dialog")
                 .role(Role::Dialog)
-                .aria_label("Configure MCP Client")
+                .aria_label(tr!("mcp.header"))
                 .w(px(if configuring { 652. } else { 488. }))
                 .rounded(px(15.))
                 .max_h(relative(0.94))

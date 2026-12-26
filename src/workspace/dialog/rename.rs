@@ -13,7 +13,7 @@ pub(in crate::workspace) struct Rename {
 }
 impl Rename {
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let name = input("New label or citation key", w, cx);
+        let name = input("input.rename", w, cx);
         cx.subscribe(&name, |s, _, ev: &InputEvent, cx| {
             if s.dialog == Some(Dialog::RenameSymbol)
                 && matches!(ev, InputEvent::Change)
@@ -92,11 +92,7 @@ impl Workspace {
             })
         };
         let Some(symbol) = target else {
-            self.msg(
-                "Place the caret on a label or citation key to rename it.",
-                true,
-                cx,
-            );
+            self.msg(tr!("rename.caret"), true, cx);
             return;
         };
         self.dialog = Some(Dialog::RenameSymbol);
@@ -166,12 +162,13 @@ impl Workspace {
             .rename
             .preview
             .clone()
-            .context("Preview the changes first.")?;
+            .context(tr!("rename.preview_first"))?;
         ensure!(
             self.rename.reversing || value(&self.rename.name, cx).trim() == plan.replacement,
-            "The key changed. Preview again."
+            "{}",
+            tr!("rename.changed")
         );
-        ensure!(!self.chat.busy(), "Stop the current reply before renaming.");
+        ensure!(!self.chat.busy(), "{}", tr!("rename.stop"));
         ensure!(
             !self
                 .chat
@@ -179,19 +176,18 @@ impl Workspace {
                 .files
                 .iter()
                 .any(|f| plan.edits.contains_key(&f.path)),
-            "Review pending edits in the affected files first."
+            "{}",
+            tr!("rename.review")
         );
         let open = self.symbol_buffers();
         let mut updates = vec![];
         for (path, change) in &plan.edits {
             if let Some(t) = self.tabs.iter().find(|t| &t.rel == path) {
-                let editor = t
-                    .editor
-                    .clone()
-                    .context("One of the target documents is unavailable.")?;
+                let editor = t.editor.clone().context(tr!("rename.unavailable"))?;
                 ensure!(
                     editor.read(cx).value().as_ref() == change.before,
-                    "{path} changed. Preview again."
+                    "{}",
+                    tr!("rename.file_changed", path = path)
                 );
                 updates.push((editor, change));
             }
@@ -232,11 +228,11 @@ impl Workspace {
         self.load_files(cx);
         self.dismiss(w, cx);
         self.msg(
-            format!(
-                "Renamed {} to {} in {} files",
-                plan.symbol.name,
-                plan.replacement,
-                plan.edits.len()
+            tr!(
+                "rename.done",
+                old = plan.symbol.name,
+                new = plan.replacement,
+                files = crate::i18n::count("noun.files", plan.edits.len())
             ),
             false,
             cx,
@@ -252,9 +248,9 @@ impl Workspace {
         let mut card = card.w(px(620.)).p(px(18.)).gap(px(12.)).child(
             row()
                 .child(title(if state.reversing {
-                    "Revert last rename"
+                    tr!("rename.revert")
                 } else {
-                    "Rename symbol"
+                    tr!("rename.title")
                 }))
                 .child(spacer())
                 .child(
@@ -280,11 +276,12 @@ impl Workspace {
             let count: usize = plan.edits.values().map(|e| e.sites.len()).sum();
             card = card.child(
                 label(
-                    format!(
-                        "{} → {}  ·  {count} changes in {} files",
-                        plan.symbol.name,
-                        plan.replacement,
-                        plan.edits.len()
+                    tr!(
+                        "rename.summary",
+                        old = plan.symbol.name,
+                        new = plan.replacement,
+                        changes = crate::i18n::count("noun.changes", count),
+                        files = crate::i18n::count("noun.files", plan.edits.len())
                     ),
                     13.,
                     18.,
@@ -330,7 +327,11 @@ impl Workspace {
                                 .child(spacer())
                                 .child(
                                     label(
-                                        if site.definition { "Definition" } else { "Use" },
+                                        if site.definition {
+                                            tr!("rename.definition")
+                                        } else {
+                                            tr!("rename.use")
+                                        },
                                         12.,
                                         17.,
                                     )
@@ -380,38 +381,31 @@ impl Workspace {
                             )),
                     );
             }
-            card = card.child(
-                label(
-                    "Closed files are saved immediately. Open editors follow normal autosave.",
-                    13.,
-                    18.,
-                )
-                .text_color(p.secondary),
-            );
+            card = card.child(label(tr!("rename.note"), 13., 18.).text_color(p.secondary));
         }
         if let Some(error) = &state.error {
             card = card.child(label(error.clone(), 13., 18.).text_color(p.secondary))
         }
         let buttons = row().gap(px(8.)).child(spacer()).child(
             button("cancel-rename")
-                .child("Cancel")
+                .child(tr!("common.cancel"))
                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
         );
         let button = button("apply-rename").bg(p.active).px(px(14.)).h(px(32.));
         let action = if state.preview.is_some() {
             button
                 .child(if state.reversing {
-                    "Revert changes"
+                    tr!("rename.revert_button")
                 } else {
-                    "Apply rename"
+                    tr!("rename.apply")
                 })
                 .on_click(cx.listener(|s, _, w, cx| s.confirm_rename(w, cx)))
         } else {
             button
                 .child(if state.pending.is_some() {
-                    "Checking…"
+                    tr!("rename.checking")
                 } else {
-                    "Preview changes"
+                    tr!("rename.preview")
                 })
                 .on_click(cx.listener(|s, _, _, cx| s.preview_rename(cx)))
         };

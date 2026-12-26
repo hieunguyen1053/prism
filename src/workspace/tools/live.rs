@@ -46,7 +46,7 @@ impl Workspace {
         }));
     }
 
-    fn mark_live(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn mark_live(&mut self, cx: &mut Context<Self>) {
         for tab in &mut self.tabs {
             let Some(ed) = tab.editor.as_ref().filter(|_| tab.kind == Kind::Tex) else {
                 continue;
@@ -88,8 +88,8 @@ impl Workspace {
                             "info" => DiagnosticSeverity::INFORMATION,
                             _ => DiagnosticSeverity::ERROR,
                         }),
-                        source: Some("Code Check".into()),
-                        message: item.problem.message.clone(),
+                        source: Some(tr!("problems.code").into()),
+                        message: item.problem.message.text_in(&rust_i18n::locale()),
                         ..Default::default()
                     });
                 }
@@ -131,6 +131,7 @@ Tiếng Việt \input{no-chapter}
         })?;
         d.until("live findings", |s, _| s.tools.live.items.len() == 4)
             .await?;
+        let duplicate = tr!("latex.duplicate", label = "same");
         ensure!(
             d.read(|s, cx| {
                 s.active_editor()
@@ -140,6 +141,11 @@ Tiếng Việt \input{no-chapter}
                     .is_some_and(|items| {
                         items.len() == 4
                             && items.iter().any(|i| &bad[i.range.clone()] == "no-chapter")
+                            && items
+                                .iter()
+                                .filter(|i| i.message.starts_with(&duplicate))
+                                .count()
+                                == 2
                     })
                     && s.active_tab()
                         .unwrap()
@@ -151,7 +157,7 @@ Tiếng Việt \input{no-chapter}
                         .syntax
                         .problems
                         .iter()
-                        .any(|i| i.message.contains("Expected"))
+                        .any(|i| matches!(i.message, latex::ProblemText::ExpectedEnd { .. }))
             })?,
             "Diagnostic ranges should preserve Unicode offsets"
         );

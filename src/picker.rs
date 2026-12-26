@@ -112,16 +112,21 @@ impl Picker {
                     .unwrap_or_else(|| store.home.clone())
                     .join("Prism")
             });
-        let query = cx.new(|cx| {
-            InputState::new(w, cx).placeholder(format!(
-                "Search templates...  {}",
-                crate::runtime::shortcut_label("K")
-            ))
+        let query = cx.new(|cx: &mut Context<InputState>| {
+            let hint = || {
+                tr!(
+                    "input.templates",
+                    shortcut = crate::runtime::shortcut_label("K")
+                )
+            };
+            cx.observe_global_in::<crate::i18n::Language>(w, move |state, w, cx| {
+                state.set_placeholder(hint(), w, cx);
+            })
+            .detach();
+            InputState::new(w, cx).placeholder(hint())
         });
         let name = cx.new(|cx| {
-            InputState::new(w, cx)
-                .default_value(project::random_name())
-                .placeholder("Project name")
+            localized_input("input.project_name", w, cx).default_value(project::random_name())
         });
         let description = cx.new(|cx| TextareaState::new(w, cx).rows(4).soft_wrap(true));
         cx.subscribe(&query, |_, _, _: &InputEvent, cx| cx.notify())
@@ -140,6 +145,7 @@ impl Picker {
                 .global::<crate::workspace::settings::SettingsUpdate>()
                 .values;
             let theme_changed = v.settings.theme != settings.theme;
+            let language_changed = v.settings.language != settings.language;
             let account_changed = v.settings.github_user != settings.github_user;
             v.settings.clone_from(settings);
             if account_changed {
@@ -147,6 +153,8 @@ impl Picker {
             }
             if theme_changed {
                 Palette::for_theme(&v.settings.theme, w).apply(w, cx);
+            }
+            if theme_changed || language_changed {
                 cx.notify()
             }
         })
@@ -220,7 +228,7 @@ impl Picker {
                 .detach();
             }
             if this.step == Step::Blank {
-                this.selected = 5;
+                this.selected = REGISTRY.blank_index();
                 this.settings.theme = "Dark".into();
                 Palette::for_theme("Dark", w).apply(w, cx);
             }
@@ -543,7 +551,7 @@ impl Picker {
         cx: &mut Context<Self>,
     ) {
         if !root.is_dir() {
-            self.error = Some("Project folder is unavailable.".into());
+            self.error = Some(tr!("picker.unavailable").into());
             cx.notify();
             return;
         }
@@ -612,15 +620,16 @@ impl Picker {
 
     fn version_badge(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let (symbol, message) = if self.checking {
-            ("loader", "Checking installation…")
+            ("loader", tr!("picker.checking"))
         } else if self.version_error.is_some() {
-            ("refresh-cw", "Retry")
+            ("refresh-cw", tr!("common.retry"))
         } else {
-            ("circle-check", "Up to date")
+            ("circle-check", tr!("picker.current"))
         };
-        let help = self.version_error.clone().unwrap_or_else(|| {
-            "Check the bundled components for this version of Prism. No online update channel is configured.".into()
-        });
+        let help = self
+            .version_error
+            .clone()
+            .unwrap_or_else(|| tr!("picker.install_note").into());
         row()
             .gap(px(8.))
             .text_size(px(12.))
@@ -672,7 +681,7 @@ impl Picker {
                     .border_color(p.border)
                     .text_color(p.text)
                     .child(icon("folder-plus", 20.))
-                    .child("New Project")
+                    .child(tr!("picker.new"))
                     .on_click(cx.listener(|s, _, w, cx| s.go(Step::Mode, w, cx))),
             )
             .child(
@@ -682,7 +691,7 @@ impl Picker {
                     .bg(rgb(BLUE))
                     .text_color(white())
                     .child(icon("folder-open", 20.))
-                    .child("Open Folder")
+                    .child(tr!("picker.open"))
                     .on_click(cx.listener(|s, _, w, cx| s.choose_path(true, w, cx))),
             );
         // The window itself is the surface. There is no outer sheet or shadow.
@@ -761,7 +770,7 @@ impl Picker {
                             .gap(px(8.))
                             .text_color(p.nav)
                             .child(icon("clock", 16.))
-                            .child("Recent Projects"),
+                            .child(tr!("picker.recent")),
                     )
                     .child(list.overflow_y_scrollbar()),
             );
@@ -784,15 +793,15 @@ impl Picker {
         for (id, name, desc, symbol, step) in [
             (
                 "guided",
-                "Guided Setup",
-                "Pick a template and let AI help you get started",
+                tr!("picker.guided"),
+                tr!("picker.guided_note"),
                 "sparkles",
                 Step::Gallery,
             ),
             (
                 "blank",
-                "Blank Document",
-                "Start with an empty LaTeX file",
+                tr!("picker.blank"),
+                tr!("picker.blank_note"),
                 "file-text",
                 Step::Blank,
             ),
@@ -831,7 +840,7 @@ impl Picker {
                     )
                     .when(guided, |d| {
                         d.child(
-                            label("Recommended", 10., 15.)
+                            label(tr!("picker.recommended"), 10., 15.)
                                 .mt(px(12.))
                                 .px(px(8.))
                                 .py(px(2.))
@@ -843,7 +852,7 @@ impl Picker {
                     })
                     .on_click(cx.listener(move |s, _, w, cx| {
                         s.category = None;
-                        s.selected = if guided { 0 } else { 5 };
+                        s.selected = if guided { 0 } else { REGISTRY.blank_index() };
                         s.query.update(cx, |q, cx| q.set_value("", w, cx));
                         s.go(step, w, cx)
                     })),
@@ -852,7 +861,7 @@ impl Picker {
         col()
             .size_full()
             .bg(p.code)
-            .child(self.top(p, "Create New Project", cx))
+            .child(self.top(p, tr!("picker.new"), cx))
             .child(
                 col()
                     .id("project-mode")
@@ -861,7 +870,7 @@ impl Picker {
                     .px(px(20.))
                     .pt(px(14.))
                     .pb(px(20.))
-                    .child(label("How would you like to start?", 14., 20.).text_color(p.muted))
+                    .child(label(tr!("picker.start"), 14., 20.).text_color(p.muted))
                     .child(choices)
                     .child(
                         button("import-github")
@@ -872,7 +881,7 @@ impl Picker {
                             .border_1()
                             .border_color(p.border)
                             .child(icon("github", 16.))
-                            .child("Import from GitHub")
+                            .child(tr!("import.title"))
                             .on_click(cx.listener(|s, _, w, cx| s.go(Step::GitHub, w, cx))),
                     ),
             )
@@ -917,19 +926,24 @@ impl Picker {
             .pt(px(16.))
             .px(px(12.))
             .gap(px(4.));
-        for i in 0usize..=4 {
+        for i in 0usize..=CATEGORIES.len() {
             let cat = i.checked_sub(1);
-            let text = cat.map(|idx| CATEGORIES[idx]).unwrap_or("All Templates");
+            let text = cat
+                .map(|idx| project::category_name(CATEGORIES[idx]))
+                .unwrap_or(tr!("picker.all"));
             let icon_name = [
                 "sparkles",
                 "graduation-cap",
                 "briefcase",
                 "palette",
                 "sparkles",
+                "book-open",
             ][i];
             let count = templates
                 .iter()
-                .filter(|t| cat.is_none() || t.category.eq_ignore_ascii_case(text))
+                .filter(|t| {
+                    cat.is_none_or(|index| t.category.eq_ignore_ascii_case(CATEGORIES[index]))
+                })
                 .count();
             let active = self.category == cat;
             side = side.child(
@@ -950,8 +964,8 @@ impl Picker {
                     })
                     .when(!active, |s| s.hover(move |s| s.bg(p.hover)))
                     .child(icon(icon_name, 16.))
-                    .child(text)
-                    .child(spacer())
+                    .child(label(text, 13., 18.).flex_1().truncate())
+                    .tooltip(tip(text))
                     .child(label(count.to_string(), 12., 16.).text_color(p.secondary))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.category = cat;
@@ -972,11 +986,11 @@ impl Picker {
         let mut any = false;
         for cat in CATEGORIES {
             let heading = if let Some(i) = self.category {
-                CATEGORIES[i].to_owned()
+                project::category_name(CATEGORIES[i]).to_owned()
             } else if filtered {
-                format!("Results for \"{query}\"")
+                tr!("picker.results", query = query)
             } else {
-                cat.to_owned()
+                project::category_name(cat).to_owned()
             };
             let indexes = templates
                 .iter()
@@ -1026,14 +1040,14 @@ impl Picker {
                             .cursor_pointer()
                             .child(thumb)
                             .child(
-                                label(t.name.clone(), 14., 18.)
+                                label(t.labels().0.to_owned(), 14., 18.)
                                     .w_full()
                                     .font_weight(FontWeight::MEDIUM)
                                     .px(px(2.))
                                     .mt(px(8.)),
                             )
                             .child(
-                                label(t.description.clone(), 12., 16.5)
+                                label(t.labels().1.to_owned(), 12., 16.5)
                                     .w_full()
                                     .px(px(2.))
                                     .mt(px(2.))
@@ -1063,15 +1077,13 @@ impl Picker {
                     .gap(px(6.))
                     .text_color(p.muted)
                     .child(icon("search", 32.))
-                    .child(title("No templates found"))
-                    .child(
-                        label("Try a different search term or category", 12., 16.).text_center(),
-                    ),
+                    .child(title(tr!("picker.no_templates")))
+                    .child(label(tr!("picker.try_again"), 12., 16.).text_center()),
             )
         }
         col()
             .size_full()
-            .child(self.top(p, "Choose a Template", cx))
+            .child(self.top(p, tr!("picker.choose_template"), cx))
             .child(
                 center()
                     .h(px(61.))
@@ -1123,9 +1135,9 @@ impl Picker {
         col()
             .flex_1()
             .gap(px(2.))
-            .child(title(t.name.clone()).truncate())
+            .child(title(t.labels().0.to_owned()).truncate())
             .child(
-                label(t.description.clone(), 12., 16.)
+                label(t.labels().1.to_owned(), 12., 16.)
                     .text_color(p.muted)
                     .truncate(),
             )
@@ -1182,7 +1194,7 @@ impl Picker {
                         })),
                 );
         } else {
-            page = page.child("Preview not available");
+            page = page.child(tr!("picker.preview"));
         }
         shade(&self.blurred).child(
             col()
@@ -1210,7 +1222,7 @@ impl Picker {
                                 .bg(p.btn)
                                 .text_color(p.btn_text)
                                 .child(icon("sparkles", 14.))
-                                .child("Use Template")
+                                .child(tr!("picker.use_template"))
                                 .on_click(cx.listener(|s, _, w, cx| s.go(Step::Details, w, cx))),
                         ),
                 )
@@ -1263,8 +1275,8 @@ impl Picker {
             .overflow_hidden()
             .flex_shrink_0();
         for (i, (symbol, text, opened)) in [
-            ("file-text", "Reference files", self.show_refs),
-            ("map-pin", "Project location", self.show_location),
+            ("file-text", tr!("picker.references"), self.show_refs),
+            ("map-pin", tr!("picker.location"), self.show_location),
         ]
         .into_iter()
         .enumerate()
@@ -1359,7 +1371,7 @@ impl Picker {
                             .rounded(px(8.))
                             .text_color(p.muted)
                             .child(icon("upload", 16.))
-                            .child(label("Drop files here or click to browse", 12., 16.))
+                            .child(label(tr!("picker.drop"), 12., 16.))
                             .on_click(cx.listener(|_, _, w, cx| {
                                 paths(false, true, w, cx, |s, files, _, _| s.attach(files))
                             })),
@@ -1386,7 +1398,7 @@ impl Picker {
                                         .flex_1()
                                         .truncate(),
                                 )
-                                .child(label("Change", 12., 16.).text_color(rgb(BLUE)))
+                                .child(label(tr!("common.change"), 12., 16.).text_color(rgb(BLUE)))
                                 .on_click(cx.listener(|_, _, w, cx| {
                                     paths(true, false, w, cx, |s, paths, _, _| {
                                         s.folder = paths[0].clone()
@@ -1402,24 +1414,70 @@ impl Picker {
             .bg(p.btn)
             .text_color(p.btn_text)
             .rounded(px(if blank { 20. } else { 12. }))
-            .child("Create Project")
+            .child(tr!("picker.create_project"))
             .shadow_sm()
             .when(name.trim().is_empty(), |s| s.opacity(0.5))
             .when(!name.trim().is_empty(), |s| {
                 s.on_click(cx.listener(|v, _, w, cx| v.create(w, cx)))
             });
         let height = if blank { 71. } else { 94. };
-        let form=col().id("form").overflow_y_scroll().w_full().max_h(px((crate::menus::content_height(w)-168.).max(150.))).p(px(if blank{0.}else{20.}))
-            .child(title("What are you writing?").font_weight(FontWeight::SEMIBOLD))
-            .child(label("Describe your document and OpenAI will generate tailored content.",12.,20.).text_color(p.muted).mt(px(2.)).w_full().when(!blank,|d|d.max_w(px(358.))))
-            .child(col().flex_shrink_0().h(px(height)).w_full().bg(p.code).rounded(px(12.)).border_1().border_color(p.border).relative().px(px(2.)).py(px(5.)).mt(px(if blank{11.}else{8.})).mb(px(16.))
-             .child(Textarea::new(&self.description).appearance(false).bordered(false).h(px(height-12.)).text_size(px(14.)).line_height(px(22.4)))
-             .when(self.description.read(cx).value().is_empty(),|d|d.child(label("e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025...",14.,22.4).text_color(p.muted.opacity(0.54)).absolute().inset(px(12.)).when(!blank,|s|s.max_w(px(338.))).on_mouse_down(MouseButton::Left,cx.listener(|v,_,w,cx|v.description.update(cx,|s,cx|s.focus(w,cx)))))))
+        let form = col()
+            .id("form")
+            .overflow_y_scroll()
+            .w_full()
+            .max_h(px((crate::menus::content_height(w) - 168.).max(150.)))
+            .p(px(if blank { 0. } else { 20. }))
+            .child(title(tr!("picker.ai_prompt")).font_weight(FontWeight::SEMIBOLD))
+            .child(
+                label(tr!("picker.description_hint"), 12., 20.)
+                    .text_color(p.muted)
+                    .mt(px(2.))
+                    .w_full()
+                    .when(!blank, |d| d.max_w(px(358.))),
+            )
+            .child(
+                col()
+                    .flex_shrink_0()
+                    .h(px(height))
+                    .w_full()
+                    .bg(p.code)
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(p.border)
+                    .relative()
+                    .px(px(2.))
+                    .py(px(5.))
+                    .mt(px(if blank { 11. } else { 8. }))
+                    .mb(px(16.))
+                    .child(
+                        Textarea::new(&self.description)
+                            .appearance(false)
+                            .bordered(false)
+                            .h(px(height - 12.))
+                            .text_size(px(14.))
+                            .line_height(px(22.4)),
+                    )
+                    .when(self.description.read(cx).value().is_empty(), |d| {
+                        d.child(
+                            label(tr!("picker.example"), 14., 22.4)
+                                .text_color(p.muted.opacity(0.54))
+                                .absolute()
+                                .inset(px(12.))
+                                .when(!blank, |s| s.max_w(px(338.)))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|v, _, w, cx| {
+                                        v.description.update(cx, |s, cx| s.focus(w, cx))
+                                    }),
+                                ),
+                        )
+                    }),
+            )
             .child(extras);
         if blank {
             col()
                 .size_full()
-                .child(self.top(p, "New Document", cx))
+                .child(self.top(p, tr!("picker.new_document"), cx))
                 .child(
                     col()
                         .w_full()

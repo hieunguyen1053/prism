@@ -26,7 +26,7 @@ enum Draft {
 }
 
 fn edit_field(
-    hint: &str,
+    hint: &'static str,
     initial: &str,
     w: &mut Window,
     cx: &mut Context<Workspace>,
@@ -106,10 +106,7 @@ impl Workspace {
         if !self.active_editor().is_some_and(|editor| {
             editor.entity_id() == state.editor && *editor.read(cx).text() == state.source
         }) {
-            self.error(
-                "The document changed. Reopen the preview at the intended position.",
-                cx,
-            );
+            self.error(tr!("insert.changed"), cx);
             return;
         }
         if let Draft::Equation(eq) = &state.draft
@@ -174,34 +171,42 @@ impl Workspace {
         };
         let (heading, submit, content, source) = match &state.draft {
             Draft::Note(note) => (
-                "Insert Markdown selection",
-                "Insert",
+                tr!("insert.markdown"),
+                tr!("menu.insert"),
                 note.render(p, cx),
                 note.source(),
             ),
             Draft::Equation(eq) => (
                 if eq.editing {
-                    "Edit equation"
+                    tr!("insert.edit_equation")
                 } else {
-                    "Insert equation"
+                    tr!("insert.equation")
                 },
-                if eq.editing { "Update" } else { "Insert" },
+                if eq.editing {
+                    tr!("insert.update")
+                } else {
+                    tr!("menu.insert")
+                },
                 eq.render(p),
                 Ok(eq.source(cx)),
             ),
             Draft::Figure(figure) => (
-                "Insert figure",
-                "Insert",
+                tr!("insert.figure"),
+                tr!("menu.insert"),
                 figure.render(&self.files, p, cx),
                 figure.source(cx),
             ),
             Draft::Table(grid) => (
                 if grid.editing() {
-                    "Edit table"
+                    tr!("insert.edit_table")
                 } else {
-                    "Insert table"
+                    tr!("insert.table")
                 },
-                if grid.editing() { "Update" } else { "Insert" },
+                if grid.editing() {
+                    tr!("insert.update")
+                } else {
+                    tr!("menu.insert")
+                },
                 grid.render(p, cx),
                 grid.source(cx),
             ),
@@ -237,7 +242,7 @@ impl Workspace {
                     actions
                         .child(
                             button("cancel-insert")
-                                .child("Cancel")
+                                .child(tr!("common.cancel"))
                                 .on_click(cx.listener(|s, _, w, cx| s.cancel_dialog(w, cx))),
                         )
                         .child(

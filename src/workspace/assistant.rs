@@ -118,11 +118,7 @@ impl Workspace {
                             && !s.chat.extra_dirs.contains(&d)
                         {
                             s.chat.extra_dirs.push(d);
-                            s.msg(
-                                "The selected folder is available to this chat for reading.",
-                                false,
-                                cx,
-                            );
+                            s.msg(tr!("chat.folder"), false, cx);
                         }
                     }
                     s.chat.set(String::new(), w, cx);
@@ -150,7 +146,7 @@ impl Workspace {
                 || self.settings.provider == Provider::ChatGPT
                     && self.settings.chatgpt_account.is_none())
         {
-            self.chat.error="Connect ChatGPT or choose an API model in Settings → Integrations to send this message.".into();
+            self.chat.error = tr!("chat.connect").into();
             self.expand_chat(w, cx);
             self.open_settings(Some(3), w, cx);
             return;
@@ -158,7 +154,7 @@ impl Workspace {
         if !self.chat.current.id.is_empty()
             && self.chat.current.scope != conversation::scope(&self.settings)
         {
-            self.chat.error="This conversation belongs to another connection. Switch back or start a new chat to keep the history separate.".into();
+            self.chat.error = tr!("chat.mismatch").into();
             self.expand_chat(w, cx);
             return;
         }
@@ -178,9 +174,7 @@ impl Workspace {
         if let Some(scope) = self.chat.pins.iter().find_map(|p| p.passage.as_ref()) {
             let valid = match self.tabs.iter().find(|t| t.rel == scope.path) {
                 Some(t) if t.dirty && t.merge.is_none() => scope.current(&t.syntax.text),
-                Some(t) if t.merge.is_some() => Err(anyhow::anyhow!(
-                    "Resolve the file conflict and select the text again."
-                )),
+                Some(t) if t.merge.is_some() => Err(anyhow::anyhow!("{}", tr!("chat.conflict"))),
                 _ => project::read(&self.root, &scope.path)
                     .and_then(|s| scope.current(&s.replace("\r\n", "\n"))),
             };
@@ -287,7 +281,7 @@ impl Workspace {
             }
             let _ = this.update_in(cx, |s, w, cx| {
                 s.process_agent(
-                    Event::End(Err(anyhow::anyhow!("Agent turn was interrupted"))),
+                    Event::End(Err(anyhow::anyhow!("{}", tr!("chat.interrupted")))),
                     w,
                     cx,
                 )
@@ -412,8 +406,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let approve = match action {
-            ApprovalAction::Edit(_) => "Allow edit",
-            ApprovalAction::Shell(_) => "Run once",
+            ApprovalAction::Edit(_) => tr!("chat.allow"),
+            ApprovalAction::Shell(_) => tr!("chat.run"),
         };
         let mut choices = row()
             .gap(px(6.))
@@ -421,7 +415,7 @@ impl Workspace {
             .w_full()
             .flex_shrink_0()
             .justify_end();
-        for (i, text) in ["Deny", approve].into_iter().enumerate() {
+        for (i, text) in [tr!("chat.deny"), approve].into_iter().enumerate() {
             choices = choices.child(
                 button(("approval", i))
                     .h(px(30.))
@@ -461,7 +455,7 @@ impl Workspace {
                         row()
                             .gap(px(8.))
                             .child(icon("terminal", 15.).text_color(p.secondary))
-                            .child(title("Run this read-only command in your project?").flex_1()),
+                            .child(title(tr!("chat.shell")).flex_1()),
                     )
                     .child(
                         col()
@@ -548,7 +542,7 @@ impl Workspace {
             .child(header);
         if preview.lines.is_empty() {
             card = card.child(
-                label("Empty file", 13., 22.)
+                label(tr!("chat.empty_file"), 13., 22.)
                     .px(px(12.))
                     .text_color(p.secondary),
             );
@@ -577,9 +571,9 @@ impl Workspace {
                             s.child(
                                 label(
                                     if preview_creating {
-                                        "Create this file?"
+                                        tr!("chat.new_file")
                                     } else {
-                                        "Apply this change?"
+                                        tr!("chat.edit_file")
                                     },
                                     13.,
                                     18.,
@@ -610,15 +604,11 @@ impl Workspace {
             return;
         };
         if self.chat.busy() {
-            self.msg("Wait for the agent to finish or stop the reply.", false, cx);
+            self.msg(tr!("chat.wait"), false, cx);
             return;
         }
         if !keep && self.tabs.iter().any(|t| t.rel == file && t.dirty) {
-            self.msg(
-                "The current file contains new edits. Keep or save them before reviewing.",
-                true,
-                cx,
-            );
+            self.msg(tr!("chat.pending"), true, cx);
             return;
         }
         match self.chat.review.resolve(&self.root, &file, hunk, keep) {
@@ -691,14 +681,14 @@ impl Workspace {
             .border_color(p.border)
             .flex_shrink_0()
             .when(self.editor_width > 530., |d| {
-                d.child(title("Proposed Changes"))
+                d.child(title(tr!("chat.review")))
             })
             .when(n > 1, |d| {
                 d.child(
                     button("next-change")
                         .bg(p.active)
                         .px(px(6.))
-                        .child(label(format!("{}/{n} files", i + 1), 12., 18.))
+                        .child(label(tr!("chat.progress", index = i + 1, n = n), 12., 18.))
                         .on_click(cx.listener(move |s, _, w, cx| s.open_tab(next.clone(), w, cx))),
                 )
             })
@@ -742,7 +732,11 @@ impl Workspace {
                     .when(self.editor_width > 362., |d| {
                         d.child(format!(
                             "{}  {}",
-                            if keep { "Keep All" } else { "Undo All" },
+                            if keep {
+                                tr!("chat.keep_all")
+                            } else {
+                                tr!("chat.undo_all")
+                            },
                             crate::runtime::shortcut_label(key)
                         ))
                     })

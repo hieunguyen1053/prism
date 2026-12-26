@@ -35,11 +35,52 @@ pub static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../assets/templates/registry.json"))
         .expect("bundled templates")
 });
-pub const CATEGORIES: [&str; 4] = ["Academic", "Professional", "Creative", "Starter"];
+pub const CATEGORIES: [&str; 5] = [
+    "Academic",
+    "Professional",
+    "Creative",
+    "Starter",
+    "Vietnamese",
+];
 pub const LARGE_FILE: u64 = 1024 * 1024;
 pub const GUIDE: &str = "# Prism LaTeX project\n\nAssist with academic writing and precise LaTeX edits. Preserve the author's intent and document language. Do not invent citations or results. Edit project files directly, preserving the preamble. Prism compiles with Tectonic. Save edits to disk and let the author stage, commit and publish them in Git. Use figures/ for images and attachments/ for references. Leave Git metadata and local configuration untouched.\n";
 
+impl Registry {
+    pub fn blank_index(&self) -> usize {
+        self.templates
+            .iter()
+            .position(|t| t.id == "blank-starter")
+            .expect("bundled blank template")
+    }
+}
+
+pub fn category_name(category: &str) -> &str {
+    match category {
+        "Academic" => tr!("template.academic"),
+        "Professional" => tr!("template.professional"),
+        "Creative" => tr!("template.creative"),
+        "Starter" => tr!("template.starter"),
+        "Vietnamese" => tr!("template.vietnamese"),
+        _ => category,
+    }
+}
+
 impl Template {
+    /// Stable English metadata remains available to search and to the project generator.
+    pub fn labels(&self) -> (&str, &str) {
+        match self.id.as_str() {
+            "paper-standard" => (tr!("template.paper"), tr!("template.paper_note")),
+            "thesis-standard" => (tr!("template.thesis"), tr!("template.thesis_note")),
+            "cv-modern" => (tr!("template.cv"), tr!("template.cv_note")),
+            "report-technical" => (tr!("template.report"), tr!("template.report_note")),
+            "newsletter-creative" => (tr!("template.newsletter"), tr!("template.newsletter_note")),
+            "blank-starter" => (tr!("template.blank"), tr!("template.blank_note")),
+            "vietnamese-report" => (tr!("template.vi_report"), tr!("template.vi_report_note")),
+            "vietnamese-cv" => (tr!("template.vi_cv"), tr!("template.vi_cv_note")),
+            _ => (&self.name, &self.description),
+        }
+    }
+
     pub fn preview(&self) -> &'static [u8] {
         match self.id.as_str() {
             "paper-standard" => include_bytes!("../assets/templates/paper-standard.pdf"),
@@ -47,22 +88,28 @@ impl Template {
             "cv-modern" => include_bytes!("../assets/templates/cv-modern.pdf"),
             "report-technical" => include_bytes!("../assets/templates/report-technical.pdf"),
             "newsletter-creative" => include_bytes!("../assets/templates/newsletter.pdf"),
+            "vietnamese-report" => include_bytes!("../assets/templates/vietnamese-report.pdf"),
+            "vietnamese-cv" => include_bytes!("../assets/templates/vietnamese-cv.pdf"),
             _ => include_bytes!("../assets/templates/blank.pdf"),
         }
     }
     pub fn matches(&self, query: &str) -> bool {
-        let text = format!(
-            "{} {} {} {} {} {}",
+        let (name, description) = self.labels();
+        let category = CATEGORIES
+            .iter()
+            .find(|c| self.category.eq_ignore_ascii_case(c))
+            .map(|c| category_name(c))
+            .unwrap_or(&self.category);
+        let text = crate::i18n::search_key(&format!(
+            "{name} {description} {category} {} {} {} {} {} {}",
             self.name,
             self.category,
             self.subcategory,
             self.description,
             self.tags.join(" "),
             self.document_class
-        )
-        .to_lowercase();
-        query
-            .to_lowercase()
+        ));
+        crate::i18n::search_key(query)
             .split_whitespace()
             .all(|term| text.contains(term))
     }
@@ -102,7 +149,8 @@ pub fn create(
     let name = name.trim();
     ensure!(
         !name.is_empty() && !name.contains(['/', ':', '\\', '\0']) && !name.starts_with('.'),
-        "Choose a valid project name"
+        "{}",
+        tr!("project.name_error")
     );
     fs::create_dir_all(parent)?;
     let root = parent.canonicalize()?.join(name);
@@ -111,18 +159,26 @@ pub fn create(
     }
     ensure!(
         root.is_dir() && !root.is_symlink(),
-        "Invalid project location"
+        "{}",
+        tr!("project.location_error")
     );
     ensure!(
         fs::read_dir(&root)?.next().is_none(),
-        "A project already exists here. Choose another name or open the existing folder."
+        "{}",
+        tr!("project.exists")
     );
     let write_new = |name: &str, s: &str| -> Result<()> {
         let path = project_path(&root, name)?;
         fs::File::create_new(path)?.write_all(s.as_bytes())?;
         Ok(())
     };
-    write_new(&template.main_file_name, &template.skeleton())?;
+    // Vietnamese templates include a complete, editable example. Guided
+    // generation only needs the preamble and the user's own description.
+    if template.category == "vietnamese" && purpose.trim().is_empty() {
+        write_new(&template.main_file_name, &template.content)?;
+    } else {
+        write_new(&template.main_file_name, &template.skeleton())?;
+    }
     if template.has_bibliography {
         write_new("references.bib", &REGISTRY.bibliography)?;
     }
@@ -551,11 +607,18 @@ mod tests {
     #[test]
     fn project_wizard_preserves_files() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        assert_eq!(REGISTRY.templates.len(), 6);
+        assert_eq!(REGISTRY.templates.len(), 8);
         for t in &REGISTRY.templates {
             let (root, p) = create(tmp.path(), &t.id, t, &[], "")?;
             assert_eq!(p, None);
-            assert!(read(&root, "main.tex")?.contains("\\mbox{}"));
+            let source = read(&root, "main.tex")?;
+            assert!(source.contains(r"\XeTeXinputnormalization=1"));
+            if t.category == "vietnamese" {
+                assert_eq!(source, t.content);
+                assert!(t.matches("tieng viet"));
+            } else {
+                assert!(source.contains(r"\mbox{}"));
+            }
             assert_eq!(root.join("references.bib").exists(), t.has_bibliography);
             assert!(t.preview().starts_with(b"%PDF"));
             atomic_write(&root.join("main.tex"), b"original")?;

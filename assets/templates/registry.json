@@ -33,7 +33,7 @@
           "description": "Page layout customization"
         }
       ],
-      "content": "\\documentclass[12pt]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n\\usepackage{amsmath,amssymb}\n\\usepackage{graphicx}\n\\usepackage[margin=1in]{geometry}\n\n\\title{Research Paper}\n\\author{Prism}\n\\date{\\today}\n\n\\begin{document}\n\\maketitle\n\\begin{abstract}\nWrite a concise abstract here.\n\\end{abstract}\n\n\\section{Introduction}\nThis is the first section.\n\n\\end{document}\n"
+      "content": "\\documentclass[12pt]{article}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\\usepackage{amsmath,amssymb}\n\\usepackage{graphicx}\n\\usepackage[margin=1in]{geometry}\n\n\\title{Research Paper}\n\\author{Prism}\n\\date{\\today}\n\n\\begin{document}\n\\maketitle\n\\begin{abstract}\nWrite a concise abstract here.\n\\end{abstract}\n\n\\section{Introduction}\nThis is the first section.\n\n\\end{document}\n"
     },
     {
       "id": "thesis-standard",
@@ -63,7 +63,7 @@
           "description": "Hyperlinks and PDF metadata"
         }
       ],
-      "content": "\\documentclass[12pt]{report}\n\\begin{document}\n\\chapter{Introduction}\nStart your thesis here.\n\\end{document}\n"
+      "content": "\\documentclass[12pt]{report}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\\begin{document}\n\\chapter{Introduction}\nStart your thesis here.\n\\end{document}\n"
     },
     {
       "id": "cv-modern",
@@ -89,7 +89,7 @@
           "description": "Page layout customization"
         }
       ],
-      "content": "\\documentclass[11pt]{article}\n\\begin{document}\n\\section*{Your Name}\nContact details and experience.\n\\end{document}\n"
+      "content": "\\documentclass[11pt]{article}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\\begin{document}\n\\section*{Your Name}\nContact details and experience.\n\\end{document}\n"
     },
     {
       "id": "report-technical",
@@ -115,7 +115,7 @@
           "description": "Professional table formatting"
         }
       ],
-      "content": "\\documentclass{article}\n\\begin{document}\n\\section{Overview}\nSummarize the project here.\n\\end{document}\n"
+      "content": "\\documentclass{article}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\\begin{document}\n\\section{Overview}\nSummarize the project here.\n\\end{document}\n"
     },
     {
       "id": "newsletter-creative",
@@ -140,7 +140,7 @@
           "description": "Multiple columns"
         }
       ],
-      "content": "\\documentclass{article}\n\\begin{document}\n\\section*{Newsletter}\nWeekly updates go here.\n\\end{document}\n"
+      "content": "\\documentclass{article}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\\begin{document}\n\\section*{Newsletter}\nWeekly updates go here.\n\\end{document}\n"
     },
     {
       "id": "blank-starter",
@@ -160,7 +160,43 @@
       "hasBibliography": false,
       "aspectRatio": "3/4",
       "packages": [],
-      "content": "\\documentclass{article}\n\\begin{document}\nHello, Prism.\n\\end{document}\n"
+      "content": "\\documentclass{article}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\\begin{document}\nHello, Prism.\n\\end{document}\n"
+    },
+    {
+      "id": "vietnamese-report",
+      "name": "Báo cáo học phần",
+      "description": "A Vietnamese course report with a cover page, figure and table.",
+      "category": "vietnamese",
+      "subcategory": "reports",
+      "tags": [
+        "Tiếng Việt",
+        "Vietnamese",
+        "report",
+        "babel",
+        "XeTeX"
+      ],
+      "documentClass": "article",
+      "content": "%----------------------------------------------------------------------------------------\n%\tPACKAGES AND OTHER DOCUMENT CONFIGURATIONS\n%----------------------------------------------------------------------------------------\n\n\\documentclass[12pt]{article}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\\usepackage{babel}\n\\babelprovide[import,main]{vietnamese}\n\\usepackage{amsmath}\n\\usepackage{graphicx}\n\n\n\\usepackage[hypertexnames=false]{hyperref}\n\\hypersetup{\n    colorlinks=true,\n    linkcolor=blue,\n    filecolor=magenta,\n    urlcolor=cyan,\n}\n\n\n\\begin{document}\n\n\\begin{titlepage}\n\n\\newcommand{\\HRule}{\\rule{\\linewidth}{0.5mm}}\n\n\\centering % Căn lề giữa\n\n%----------------------------------------------------------------------------------------\n%\tHEADING\n%----------------------------------------------------------------------------------------\n\n% Tên trường\n\\textbf{\\LARGE Đại học quốc gia TP.HCM}\n\\\\[0.2cm]\n\\textbf{\\Large Trường Đại học Công nghệ Thông tin}\\\\[1.5cm]\n\n% Logo trường\n\n% Để thêm logo, thay dòng dưới bằng \\includegraphics[height=3cm]{logo.png}\n\\fbox{\\parbox[c][3cm][c]{3.6cm}{\\centering Logo}}\\\\[1.5cm]\n\n% Chuyên ngành\n\\textbf{\\Large Ngành ...}\\\\[0.5cm]\n\n% Môn học\n\\textbf{\\large Môn học: ... }\\\\[1.0cm]\n\n%----------------------------------------------------------------------------------------\n%\tTITLE\n%----------------------------------------------------------------------------------------\n\n\\HRule \\\\[0.4cm]\n{ \\huge \\bfseries Tiêu đề ...}\\\\[0.4cm]\n\\HRule \\\\[1.5cm]\n\n%----------------------------------------------------------------------------------------\n%\tTÁC GIẢ\n%----------------------------------------------------------------------------------------\n\n\\begin{minipage}{0.4\\textwidth}\n\\begin{flushleft} \\large\n\\emph{Học viên:}\\\\\nTên SV1 -- MSSV1 % Tên SV\n\\end{flushleft}\n\\end{minipage}\n~\n\\begin{minipage}{0.4\\textwidth}\n\\begin{flushright} \\large\n\\emph{Giảng viên:} \\\\\nTên Giảng Viên % Tên GV\n\\end{flushright}\n\\end{minipage}\\\\[2cm]\n\n\n%----------------------------------------------------------------------------------------\n%\tNỘI DUNG\n%----------------------------------------------------------------------------------------\n\n\n\\vfill\n\n\\end{titlepage}\n\n\n\\section{Mục thứ nhất}\n\nViết nội dung tại đây\n\n\n\\section{Mục thứ hai}\n\n\\begin{figure}[h]\n    \\centering\n    \\fbox{\\parbox[c][4cm][c]{0.5\\textwidth}{\\centering Hình minh họa}}\n    \\caption{Chèn ảnh}\n\\end{figure}\n\n\\section{Mục thứ ba}\n\n\n\\begin{table}[h!]\n\\begin{center}\n\\begin{tabular}{ |c| c| c| c| }\n\\hline\n & Cột 1 & Cột 2 & Cột 3 \\\\\n\\hline\n Hàng 1 & 276.27 & 326.55 & 237.86 \\\\\n \\hline\n\n\\end{tabular}\n\\end{center}\n\\caption{Thêm bảng số liệu}\n\\end{table}\n\n\n\\end{document}\n\n% Adapted from Template báo cáo ĐHCNTT - ĐHQGTPHCM by Ho Sy Tuyen.\n% https://www.overleaf.com/latex/templates/template-bao-cao-dhcntt-dhqgtphcm/hxcjxvvhvcbb\n% CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/\n% Updated for Unicode input and Tectonic. Replaced institutional artwork and example photo with editable placeholders. Enabled Unicode Vietnamese.\n",
+      "mainFileName": "main.tex",
+      "hasBibliography": false
+    },
+    {
+      "id": "vietnamese-cv",
+      "name": "Lý lịch khoa học",
+      "description": "A Vietnamese academic CV with education, research experience and publications.",
+      "category": "vietnamese",
+      "subcategory": "cv",
+      "tags": [
+        "Tiếng Việt",
+        "Vietnamese",
+        "cv",
+        "babel",
+        "XeTeX"
+      ],
+      "documentClass": "article",
+      "content": "\\documentclass[a4paper, 11pt]{article}\n\\ifdefined\\XeTeXinputnormalization\\XeTeXinputnormalization=1\\fi\n\n% Your full name\n\\def\\name{Hoàng Anh Đức}\n\n% Vietnamese in LaTeX\n\\usepackage{babel}\n\\babelprovide[import,main]{vietnamese}\n\n% Redefine Maketitle\n\n\\makeatletter\n\\def\\@maketitle{%\n  \\newpage\n  \\null\n  \\vskip 2em%\n  \\begin{center}%\n  \\let \\footnote \\thanks\n    {\\bf CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM \\\\\n    \t\t\t\\underline{Độc lập -- Tự do -- Hạnh phúc}\n    }\n    \\vskip 1.5em%\n    {\\Large\\bf \\@title \\par}%\n    \\vskip 2em%\n%    {\\large\n%      \\lineskip .5em%\n%      \\begin{tabular}[t]{c}%\n%        \\@author\n%      \\end{tabular}\\par}%\n%    \\vskip 1em%\n%    {\\large \\@date}%\n  \\end{center}%\n  \\par\n  \\vskip 1.5em}\n\\makeatother\n\n% Table\n\\usepackage{tabularx}\n\\usepackage{multirow}\n\n% Section/Subsection Numbering\n\\renewcommand\\thesection{\\Roman{section}.}\n\\renewcommand\\thesubsection{\\arabic{subsection}.}\n\n% Adjust paper's margins\n\\usepackage{geometry}\n\\geometry{\n    a4paper,\n    total={170mm,257mm},\n    left=20mm,\n    top=20mm,\n}\n\n%% Hyperlinks\n\\usepackage{hyperref, color}\t\t\t\t\t\t\t\t% to use hyperlinks\n\\definecolor{linkcolour}{rgb}{0,0.2,0.6}\t\t\t% hyperlinks setup\n\\hypersetup{colorlinks,\n\t\t\tbreaklinks,\n\t\t\turlcolor=linkcolour,\n\t\t\tlinkcolor=linkcolour,\n\t\t\tunicode=true,\n\t\t\tpdfauthor={\\name},\n\t\t\tpdftitle={Lý lịch khoa học: \\name},\n\t\t\tpdfsubject={Lý lịch khoa học: \\name},\n\t\t\tpdfkeywords={\\name, Lý lịch khoa học},\n\t\t\tpdfproducer={LaTeX},\n\t\t\tpdfcreator={Tectonic}\n}\n\n\\title{LÝ LỊCH KHOA HỌC \\\\ \\tiny\\emph{(Dựa theo mẫu tại Thông tư số 09/2017/TT-BGDĐT ngày 04/04/2017 của Bộ trưởng Bộ GDĐT)}}\n\n\\begin{document}\n\\pagestyle{empty}\n\n\\maketitle\n\\thispagestyle{empty}\n\n\\section{LÝ LỊCH SƠ LƯỢC}\n\n\\begin{tabularx}{\\columnwidth}{XXXX}\n\\multicolumn{2}{l}{Họ và tên: } & \\multicolumn{2}{l}{Giới tính: }\\\\\n\\multicolumn{2}{l}{Ngày, tháng, năm sinh: } & \\multicolumn{2}{l}{Nơi sinh:} \\\\\n\\multicolumn{2}{l}{Quê quán:} & \\multicolumn{2}{l}{Dân tộc:} \\\\\n\\multicolumn{2}{l}{Học vị cao nhất: } & \\multicolumn{2}{l}{Năm, nơi nhận học vị: }\\\\\n\\multicolumn{2}{l}{Chức danh khoa học cao nhất: } & \\multicolumn{2}{l}{Năm bổ nhiệm:} \\\\\n\\multicolumn{4}{l}{Chức vụ (hiện tại hoặc trước khi nghỉ hưu):} \\\\\n\\multicolumn{4}{l}{Đơn vị công tác (hiện tại hoặc trước khi nghỉ hưu):} \\\\\n\\multicolumn{4}{l}{Chỗ ở riêng hoặc địa chỉ liên lạc:} \\\\\nĐiện thoại liên hệ: & CQ: & NR: & DĐ: \\\\\n\\multicolumn{2}{l}{Fax:} & \\multicolumn{2}{l}{Email (cá nhân): } \\\\\n\\multicolumn{2}{l}{Trang cá nhân: } & \\multicolumn{2}{l}{Email (công việc):} \\\\\nSố CMND: & Nơi cấp: & Ngày cấp: & \\\\\n\\end{tabularx}\n\n\\section{QUÁ TRÌNH ĐÀO TẠO}\n\n\\subsection{Đại học}\n\n\\begin{tabularx}{\\columnwidth}{XX}\nNgành học:  & Hệ đào tạo: \\\\\n\\multicolumn{2}{l}{Nơi đào tạo: } \\\\\nNước đào tạo:  & Năm tốt nghiệp: \\\\\n\\end{tabularx}\n\n\\subsection{Sau đại học}\n\n\\begin{tabularx}{\\columnwidth}{p{0.45cm}p{12cm}X}\n$-$ & \\multicolumn{2}{l}{Thạc sĩ chuyên ngành: }\\\\\n & Nơi đào tạo:  & Năm cấp bằng: \\\\\n & \\multicolumn{2}{l}{Tên luận văn: }\\\\\n$-$ & \\multicolumn{2}{l}{Tiến sĩ chuyên ngành: }\\\\\n & Nơi đào tạo: & Năm cấp bằng: \\\\\n & \\multicolumn{2}{l}{Tên luận văn: }\\\\\n\\end{tabularx}\n\n\\subsection{Ngoại ngữ}\n\n\\begin{tabularx}{\\columnwidth}{p{0.45cm}XX}\n1. &  & Mức độ sử dụng: \\\\\n2. &  & Mức độ sử dụng: \\\\\n\\end{tabularx}\n\n\\section{QUÁ TRÌNH CÔNG TÁC}\n\n\\begin{tabularx}{\\columnwidth}{|X|X|X|}\n\\hline\nThời gian & Nơi công tác & Công việc đảm nhiệm \\\\\n\\hline\n& & \\\\\n\\hline\n\\end{tabularx}\n\n\\section{QUÁ TRÌNH NGHIÊN CỨU KHOA HỌC}\n\n\\subsection{Các đề tài nghiên cứu khoa học đã và đang tham gia}\n\n\\begin{tabularx}{\\columnwidth}{|p{0.65cm}|>{\\raggedright\\arraybackslash}X|>{\\raggedright\\arraybackslash}X|>{\\raggedright\\arraybackslash}X|}\n\\hline\nTT & Năm bắt đầu/Năm hoàn thành & Đề tài cấp (NN, Bộ, ngành, trường) & Trách nhiệm tham gia trong đề tài \\\\\n\\hline\n& & & \\\\\n\\hline\n\\end{tabularx}\n\n\\subsection{Các công trình khoa học đã công bố}\n\n\\noindent{\\large Tạp chí khoa học}\n\\begin{enumerate}\n\\item Duc A. Hoang. The title of the work. The name of the journal \\textbf{2}(2) (2020). An optional note, 201--213.\n\\end{enumerate}\n\n\\noindent{\\large Kỷ yếu hội thảo}\n\\begin{enumerate}\n\\item Duc A. Hoang. The title of the work. In: Proceedings of A Very Important Conference. Vol. 0000. LNCS. 2019, pp.~201--213. An optional note.\n\\item Duc A. Hoang. The title of the works. In: Proceedings of A Very Important Conference. Vol. 0000. LNCS. 2019, pp.~214--220. doi: 10222.343535. Ghi chú về bài báo.\n\\end{enumerate}\n\n\\vskip 1em\n\n\\begin{flushright}\n\\begin{tabular}{c}\nHà Nội, \\today \\\\\n{\\bf Người khai ký tên} \\\\\n(Ghi rõ chức danh khoa học, học vị) \\\\\n\\\\\n\\\\\n\\\\\n\\\\\n\\\\\n\\name\n\\end{tabular}\n\\end{flushright}\n\n\\end{document}\n\n% Adapted from Lý lịch khoa học by Duc A. Hoang.\n% https://www.overleaf.com/latex/templates/ly-lich-khoa-hoc/tgxzgkzdsbpk\n% CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/\n% Updated for Unicode input and Tectonic. Restored sample publications from the published PDF as editable lists instead of requiring Biber.\n",
+      "mainFileName": "main.tex",
+      "hasBibliography": false
     }
   ],
   "bibliography": "@article{example,\n  title={Example Reference},\n  author={Doe, Jane},\n  journal={Journal of Examples},\n  year={2024}\n}\n"

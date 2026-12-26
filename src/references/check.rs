@@ -3,6 +3,7 @@ use super::{
     lookup::{self, KindOfKey},
     *,
 };
+use crate::latex::ProblemText;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -97,47 +98,35 @@ pub fn run(project: &Project, mut cache: Cache) -> (Vec<Finding>, Cache) {
                         } else {
                             entries[0]
                         };
-                        findings.push(finding(arg.range, "error",
-                            format!("Duplicate label “{}”. Also defined at {}:{}. Rename one definition.", brief(arg.value), other.path, other.line)));
+                        findings.push(finding(
+                            arg.range,
+                            "error",
+                            ProblemText::DuplicateLabel {
+                                label: brief(arg.value),
+                                location: format!("{}:{}", other.path, other.line),
+                            },
+                        ));
                     }
                 }
                 name if input(name) => {
                     if dynamic(arg.value) {
                         partial = true;
-                        findings.push(finding(
-                            arg.range,
-                            "info",
-                            "A macro determines this input. Compile to check the expanded path."
-                                .into(),
-                        ));
+                        findings.push(finding(arg.range, "info", ProblemText::DynamicInput));
                     } else if sources.resolve(from, arg.value, &["tex", "ltx"]).is_none() {
                         let tex = Path::new(arg.value.trim_matches('"'))
                             .extension()
                             .is_none_or(|ext| ext == "tex" || ext == "ltx");
                         let (level, message) = if tex {
-                            (
-                                "error",
-                                format!(
-                                    "Missing project input “{}”. Check the path or create the file.",
-                                    brief(arg.value)
-                                ),
-                            )
+                            ("error", ProblemText::MissingInput(brief(arg.value)))
                         } else {
-                            (
-                                "info",
-                                format!(
-                                    "“{}” is outside the source index. Check installed packages or generated files.",
-                                    brief(arg.value)
-                                ),
-                            )
+                            ("info", ProblemText::UnindexedInput(brief(arg.value)))
                         };
                         findings.push(finding(arg.range, level, message));
                     }
                 }
                 name if lookup::command(name) == Some(KindOfKey::Reference) => {
                     if dynamic(arg.value) {
-                        findings.push(finding(arg.range,"info",
-                            "This reference depends on expansion. Compile to check the generated key.".into()));
+                        findings.push(finding(arg.range, "info", ProblemText::DynamicReference));
                         continue;
                     }
                     for key in lookup::keys(&arg, KindOfKey::Reference) {
@@ -145,7 +134,10 @@ pub fn run(project: &Project, mut cache: Cache) -> (Vec<Finding>, Cache) {
                             break;
                         }
                         if !labels.contains_key(key.name.as_str()) {
-                            let message = format!("No local label “{}”.", brief(&key.name));
+                            let message = ProblemText::UnknownLabel {
+                                label: brief(&key.name),
+                                partial: false,
+                            };
                             unresolved.push(finding(key.range, "warning", message));
                         }
                     }
@@ -157,13 +149,9 @@ pub fn run(project: &Project, mut cache: Cache) -> (Vec<Finding>, Cache) {
     for mut item in unresolved {
         if partial {
             item.severity = "info";
-            item.problem
-                .message
-                .push_str(" Check macros, missing inputs or external labels during compilation.");
-        } else {
-            item.problem
-                .message
-                .push_str(" Check the spelling or add a matching label.");
+            if let ProblemText::UnknownLabel { partial, .. } = &mut item.problem.message {
+                *partial = true;
+            }
         }
         findings.push(item);
     }
@@ -205,7 +193,7 @@ Tiếng Việt \input{parts/one}\input{missing}
         assert_eq!(
             items
                 .iter()
-                .filter(|i| i.problem.message.contains("Duplicate label"))
+                .filter(|i| matches!(i.problem.message, ProblemText::DuplicateLabel { .. }))
                 .count(),
             2
         );
@@ -254,7 +242,7 @@ Tiếng Việt \input{parts/one}\input{missing}
         let (issues, cache) = run(&p, Cache::default());
         let item = &issues
             .iter()
-            .find(|f| f.problem.message.contains("Expected"))
+            .find(|f| matches!(f.problem.message, ProblemText::ExpectedEnd { .. }))
             .unwrap()
             .problem;
         assert_eq!(item.line, 2);

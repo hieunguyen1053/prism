@@ -20,8 +20,8 @@ pub(super) struct Find {
 }
 impl Find {
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let search = input("Search...", w, cx);
-        let replace = input("Replace", w, cx);
+        let search = input("input.search", w, cx);
+        let replace = input("input.replace", w, cx);
         cx.subscribe_in(&search, w, |s, _, ev: &InputEvent, w, cx| match ev {
             InputEvent::Change if s.find.visible => s.find_next(0, w, cx),
             InputEvent::PressEnter { shift, .. } => s.find_next(if *shift { -1 } else { 1 }, w, cx),
@@ -69,15 +69,20 @@ impl Find {
     }
 }
 pub(super) const WRAPS: [(&str, &str, &str, &str); 9] = [
-    ("Bold", "bold", "\\textbf{", "}"),
-    ("Italic", "italic", "\\textit{", "}"),
-    ("Code", "code", "\\texttt{", "}"),
-    ("Heading 1", "heading-1", "\\section{", "}"),
-    ("Heading 2", "heading-2", "\\subsection{", "}"),
-    ("List item", "list", "\\item ", ""),
-    ("Inline math", "sigma", "$", "$"),
-    ("Display math", "square-function", "\\[\n  ", "\n\\]"),
-    ("Citation", "quote", "\\cite{", "}"),
+    ("command.bold", "bold", "\\textbf{", "}"),
+    ("command.italic", "italic", "\\textit{", "}"),
+    ("command.code", "code", "\\texttt{", "}"),
+    ("editor.heading1", "heading-1", "\\section{", "}"),
+    ("editor.heading2", "heading-2", "\\subsection{", "}"),
+    ("command.list_item", "list", "\\item ", ""),
+    ("command.inline_math", "sigma", "$", "$"),
+    (
+        "command.display_math",
+        "square-function",
+        "\\[\n  ",
+        "\n\\]",
+    ),
+    ("command.insert_citation", "quote", "\\cite{", "}"),
 ];
 
 impl Workspace {
@@ -291,9 +296,9 @@ impl Workspace {
             .unwrap_or(0)
             + 1;
         let count = if matches.is_empty() {
-            "No results".to_string()
+            tr!("editor.empty").to_string()
         } else {
-            format!("{index} of {}", matches.len())
+            tr!("editor.match", index = index, total = matches.len())
         };
         let field = |search: &Entity<InputState>| {
             row()
@@ -379,12 +384,12 @@ impl Workspace {
                         )
                         .child(
                             icon_btn("replace", "replace", p)
-                                .tooltip("Replace")
+                                .tooltip(tr!("input.replace"))
                                 .on_click(cx.listener(|s, _, w, cx| s.replace_match(false, w, cx))),
                         )
                         .child(
                             icon_btn("replace-all", "replace-all", p)
-                                .tooltip("Replace All")
+                                .tooltip(tr!("editor.replace_all"))
                                 .on_click(cx.listener(|s, _, w, cx| s.replace_match(true, w, cx))),
                         ),
                 )
@@ -425,7 +430,7 @@ impl Workspace {
                             .size(px(18.))
                             .opacity(0.)
                             .group_hover("tab", |s| s.opacity(1.))
-                            .tooltip(format!("Close {}", t.rel))
+                            .tooltip(tr!("editor.close", file = t.rel))
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 cx.stop_propagation();
                                 v.close_tab(i, w, cx)
@@ -452,7 +457,7 @@ impl Workspace {
                     .size(px(32.))
                     .w(px(32.))
                     .h(px(32.))
-                    .tooltip("New chat tab")
+                    .tooltip(tr!("editor.new_chat"))
                     .on_click(cx.listener(|v, _, w, cx| v.expand_chat(w, cx))),
             )
             .when(
@@ -462,9 +467,9 @@ impl Workspace {
                     r.child(
                         label(
                             if self.editing.insert {
-                                "INSERT"
+                                tr!("editor.insert")
                             } else {
-                                "NORMAL"
+                                tr!("editor.normal")
                             },
                             11.,
                             18.,
@@ -482,14 +487,17 @@ impl Workspace {
             .child(
                 button("tools")
                     .h(px(32.))
-                    .w(px(81.))
+                    .min_w(px(81.))
+                    .flex_shrink_0()
+                    .px(px(10.))
                     .text_size(px(12.))
                     .bg(rgb(0xdbeafe))
                     .text_color(rgb(0x1d4ed8))
                     .border_1()
                     .border_color(rgb(0xcfe0fb))
                     .child(icon("grid-2x2", 14.))
-                    .child("Tools")
+                    .child(tr!("menu.tools"))
+                    .accessibility_label(tr!("menu.tools"))
                     .on_click(cx.listener(|v, _, _, cx| {
                         v.show_panel(
                             if v.panel == Panel::Pdf {
@@ -638,7 +646,7 @@ impl Workspace {
                     .border_color(p.border)
                     .rounded(px(8.))
                     .shadow(panel_shadows().to_vec())
-                    .child(label("Equation Preview", 12., 16.).text_color(p.muted))
+                    .child(label(tr!("editor.preview"), 12., 16.).text_color(p.muted))
                     .child(
                         img(img_data.clone())
                             .max_w(px(355.))
@@ -671,14 +679,30 @@ impl Workspace {
                     .map(|f| f.size)
                     .unwrap_or_default() as f32
                     / 1048576.;
-                center().size_full().flex_col().gap(px(14.)).child(icon("triangle-alert",28.))
-                       .child(title(t.rel.clone())).child(label(format!("This file is large ({size:.1} MB). Opening it may affect performance."),13.,20.).text_color(p.muted))
-                       .child(button("open-anyway").border_1().border_color(p.border).px(px(16.)).h(px(32.)).child("Open Anyway").on_click(cx.listener(|s,_,w,cx|s.confirm_large(w,cx))))
+                center()
+                    .size_full()
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(icon("triangle-alert", 28.))
+                    .child(title(t.rel.clone()))
+                    .child(
+                        label(tr!("editor.large", size = format!("{size:.1}")), 13., 20.)
+                            .text_color(p.muted),
+                    )
+                    .child(
+                        button("open-anyway")
+                            .border_1()
+                            .border_color(p.border)
+                            .px(px(16.))
+                            .h(px(32.))
+                            .child(tr!("editor.open"))
+                            .on_click(cx.listener(|s, _, w, cx| s.confirm_large(w, cx))),
+                    )
             } else if let Some(doc) = &t.document {
                 let text = doc
                     .get()
                     .cloned()
-                    .unwrap_or_else(|| "Reading document…".into());
+                    .unwrap_or_else(|| tr!("editor.reading").into());
                 col()
                     .size_full()
                     // End the scrollable preview above the floating chat input.
@@ -692,7 +716,7 @@ impl Workspace {
                             .gap(px(6.))
                             .text_color(p.muted)
                             .child(icon("file-text", 14.))
-                            .child(label("Read-only preview", 13., 18.)),
+                            .child(label(tr!("editor.read_only"), 13., 18.)),
                     )
                     .child(
                         div()
@@ -726,7 +750,7 @@ impl Workspace {
             center()
                 .size_full()
                 .text_color(p.muted)
-                .child("Select a file to start editing")
+                .child(tr!("editor.select"))
         };
         let bar = if self
             .active_tab()

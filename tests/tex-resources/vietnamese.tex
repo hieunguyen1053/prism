@@ -1,0 +1,14 @@
+\documentclass[12pt]{article}
+\ifdefined\XeTeXinputnormalization
+  \XeTeXinputnormalization=1
+\fi
+\newcommand{\sample}{Đường về Huế}
+\newcommand{\styles}{%
+  \sample, \textbf{\sample}, \textit{\sample},
+  \textbf{\textit{\sample}}, \texttt{\sample}, \textsf{\sample}.\par}
+\begin{document}
+\section{Tiếng Việt}
+{\fontsize{10}{12}\selectfont\styles}
+{\fontsize{11}{13}\selectfont\styles}
+{\fontsize{12}{14}\selectfont\styles}
+\end{document}

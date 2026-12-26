@@ -112,6 +112,7 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
     let mut seen = HashMap::<_, usize>::new();
     let mut located = HashMap::new();
     let mut tex_errors = Vec::new();
+    let mut glyphs = glyphs::Warnings::default();
     let key = |line: usize, message: &str| {
         (
             line,
@@ -133,6 +134,29 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
                 .captures(text)
                 .or_else(|| INPUT_LOCATION.captures(text))
         };
+        let path = loc.as_ref().and_then(|m| {
+            let name = m.get(1)?.as_str();
+            Some(resolve(name).unwrap_or_else(|| name.trim_start_matches("./")))
+        });
+        let line_number = loc.as_ref().and_then(|m| m[2].parse().ok());
+        let location_only = loc.as_ref().is_some_and(|m| m[0].len() == text.len());
+        // Tectonic sometimes prints a location and a missing character on
+        // separate stderr lines. Stdout can be interleaved between them.
+        // Do not consume unrelated warnings that only contain a location.
+        let detail = if location_only && text.starts_with("warning:") {
+            lines[i + 1..]
+                .iter()
+                .take(12)
+                .map(|line| line.trim())
+                .take_while(|s| !s.starts_with("warning:") && !s.starts_with("error:"))
+                .find(|s| s.starts_with("Missing character:"))
+                .unwrap_or(text)
+        } else {
+            text
+        };
+        if glyphs.record(detail, path.zip(line_number)) {
+            continue;
+        }
         let is_box = BOX.is_match(text);
         let warning = lower.starts_with("warning:")
             || lower.starts_with("latex warning:")
@@ -147,11 +171,7 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
         {
             continue;
         }
-        let file = loc.as_ref().map(|m| {
-            resolve(&m[1])
-                .unwrap_or_else(|| m[1].trim_start_matches("./"))
-                .to_owned()
-        });
+        let file = path.map(str::to_owned);
         // Tectonic writes to two pipes. A stderr summary can arrive between
         // the TeX message and "l.N" printed on stdout.
         let nearby = lines[i + 1..]
@@ -162,7 +182,7 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
             .filter(|s| !failure_summary(s) && !s.starts_with("error:") && !s.starts_with("Error:"))
             .take(4)
             .collect::<Vec<_>>();
-        let number = loc.as_ref().and_then(|m| m[2].parse().ok()).or_else(|| {
+        let number = line_number.or_else(|| {
             if is_box {
                 return BOX_LINE.captures(text).and_then(|m| m[1].parse().ok());
             }
@@ -228,6 +248,7 @@ pub fn diagnostics(lines: &[String], main: &str, files: &[project::Entry]) -> Ve
             result[index].message.clear();
         }
     }
+    glyphs.append(&mut result);
     let has_cause = result
         .iter()
         .any(|d| d.severity == "error" && !d.message.is_empty() && !failure_summary(&d.message));

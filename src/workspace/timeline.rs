@@ -55,18 +55,14 @@ impl Version {
 
     fn date(&self) -> String {
         DateTime::from_timestamp_millis(self.when)
-            .map(|date| {
-                date.with_timezone(&Local)
-                    .format("%b %-d, %Y · %H:%M:%S")
-                    .to_string()
-            })
+            .map(|date| crate::i18n::timestamp(date.with_timezone(&Local), true))
             .unwrap_or_default()
     }
 
     fn detail(&self) -> String {
         let origin = match &self.author {
             Some(author) => format!("{author} · {}", &self.id[..7]),
-            None => "Local History".into(),
+            None => tr!("history.title").into(),
         };
         format!("{}\n{} · {}\n{}", self.title, origin, self.date(), self.rel)
     }
@@ -74,8 +70,8 @@ impl Version {
     fn read(&self, root: &Path) -> Result<String> {
         if self.author.is_some() {
             let bytes = history::content(root, &self.id, &crate::vcs::relative(&self.rel))?;
-            ensure!(!bytes.contains(&0), "Cannot compare a binary file.");
-            Ok(String::from_utf8(bytes).context("Cannot compare non-UTF-8 text.")?)
+            ensure!(!bytes.contains(&0), "{}", tr!("history.binary"));
+            Ok(String::from_utf8(bytes).context(tr!("history.utf8"))?)
         } else {
             Archive::new(root).content(&self.rel, &self.id)
         }

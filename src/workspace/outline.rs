@@ -7,6 +7,7 @@ mod view;
 struct Target {
     path: String,
     title: String,
+    line_title: bool,
     line: usize,
     range: Range<usize>,
     object: Option<OutlineObject>,
@@ -18,11 +19,45 @@ struct Target {
 // Byte offsets in each editor, in source order rather than expanded document order.
 type Locations = HashMap<String, Vec<(usize, Option<usize>)>>;
 
+// The outline is cached across language changes. Preserve source text and
+// translate only when the warning tooltip is displayed.
+#[derive(Debug, PartialEq)]
+enum Warning {
+    Skipped(String),
+    Unavailable(String),
+    Unreadable(String),
+    Truncated,
+    Unresolved {
+        path: String,
+        line: usize,
+        input: String,
+    },
+}
+
+impl Warning {
+    fn text(&self) -> String {
+        match self {
+            Self::Skipped(path) => tr!("outline.skipped", path = path),
+            Self::Unavailable(path) => tr!("outline.skip", path = path),
+            Self::Unreadable(path) => tr!("outline.read", path = path),
+            Self::Truncated => tr!("outline.truncated").into(),
+            Self::Unresolved { path, line, input } => {
+                tr!(
+                    "outline.unresolved",
+                    path = path,
+                    line = line,
+                    input = input
+                )
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Outline {
     targets: Vec<Target>,
     locations: Locations,
-    warnings: Vec<String>,
+    warnings: Vec<Warning>,
     hidden: HashSet<OutlineObject>,
     collapsed: HashSet<usize>,
     has_branches: bool,
@@ -42,7 +77,7 @@ type Buffers = HashMap<String, (String, Arc<Vec<Heading>>)>;
 struct Walk {
     targets: Vec<Target>,
     locations: Locations,
-    warnings: Vec<String>,
+    warnings: Vec<Warning>,
     cache: Cache,
     sections: Vec<(usize, usize)>,
     depth: HashSet<String>,
@@ -53,8 +88,7 @@ impl Walk {
     fn visit(&mut self, root: &Path, sources: &project::Sources<'_>, open: &Buffers, path: &str) {
         // Bound expansion even for graphs which repeatedly include the same subtree.
         if self.visits >= 1024 || self.depth.len() >= 64 || !self.depth.insert(path.to_owned()) {
-            self.warnings
-                .push(format!("Skipped repeated or deeply nested input {path}"));
+            self.warnings.push(Warning::Skipped(path.to_owned()));
             return;
         }
         self.visits += 1;
@@ -69,12 +103,12 @@ impl Walk {
                 .copied()
                 .filter(|e| e.kind == Kind::Tex && e.size <= 4 * 1024 * 1024)
             else {
-                self.warnings.push(format!("Skipped {path}"));
+                self.warnings.push(Warning::Unavailable(path.to_owned()));
                 self.depth.remove(path);
                 return;
             };
             let Ok(text) = project::read(root, path) else {
-                self.warnings.push(format!("Cannot read {path}"));
+                self.warnings.push(Warning::Unreadable(path.to_owned()));
                 self.depth.remove(path);
                 return;
             };
@@ -87,12 +121,8 @@ impl Walk {
         let mut locations = vec![(0, self.parent())];
         for h in headings.iter() {
             if self.targets.len() >= 10000 || self.warnings.len() >= 1000 {
-                if !self
-                    .warnings
-                    .last()
-                    .is_some_and(|s| s == "Outline truncated")
-                {
-                    self.warnings.push("Outline truncated".into());
+                if self.warnings.last() != Some(&Warning::Truncated) {
+                    self.warnings.push(Warning::Truncated);
                 }
                 break;
             }
@@ -104,10 +134,11 @@ impl Walk {
                         self.visit(root, sources, open, rel);
                         locations.push((h.range.end, self.parent()));
                     } else {
-                        self.warnings.push(format!(
-                            "{}:{} · unresolved input {}",
-                            path, h.line, h.title
-                        ));
+                        self.warnings.push(Warning::Unresolved {
+                            path: path.to_owned(),
+                            line: h.line,
+                            input: h.title.clone(),
+                        });
                     }
                     continue;
                 }
@@ -124,6 +155,7 @@ impl Walk {
                 line: h.line,
                 range: h.range.clone(),
                 title: h.title.clone(),
+                line_title: h.line_title,
                 object,
                 level: self.sections.len(),
                 parent: self.parent(),
@@ -526,7 +558,7 @@ Text
         let text = "\\section{Topic}\n\\subsection{Details}\n".repeat(5_001);
         doc.apply(single_file(&text)?);
         assert_eq!(doc.rows.len(), 10_000);
-        assert_eq!(doc.warnings, ["Outline truncated"]);
+        assert_eq!(doc.warnings, [super::Warning::Truncated]);
         assert_eq!(doc.row_at("main.tex", 1), Some(0));
         let last = latex::line_range(&text, 10_000).start;
         assert_eq!(doc.row_at("main.tex", last), Some(9_999));

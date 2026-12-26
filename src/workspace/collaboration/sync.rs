@@ -32,16 +32,15 @@ impl Workspace {
                     .tabs
                     .iter()
                     .all(|t| !t.dirty && t.merge.is_none() && t.crop.is_none()),
-            "Save or resolve pending editor changes before updating project files."
+            "{}",
+            tr!("sync.save")
         );
         ensure!(
             !self.chat.busy() && self.chat.review.is_empty(),
-            "Finish the assistant edit review before updating project files."
+            "{}",
+            tr!("sync.review")
         );
-        ensure!(
-            self.build.job.is_none(),
-            "Wait for compilation to finish before updating project files."
-        );
+        ensure!(self.build.job.is_none(), "{}", tr!("sync.wait"));
         Ok(())
     }
 
@@ -89,7 +88,7 @@ impl Workspace {
             .sync
             .snapshot
             .as_ref()
-            .context("Refresh Git status.")?;
+            .context(tr!("sync.refresh"))?;
         let target = snapshot.allowed(action)?.clone();
         if action == Operation::Fetch {
             self.sync_work(Some((action, target)), w, cx);
@@ -132,10 +131,10 @@ impl Workspace {
         self.collaboration.sync.confirm = None;
         self.collaboration.sync.preview = None;
         self.collaboration.working(match operation {
-            None => "Reading project Git…",
-            Some(Operation::Fetch) => "Fetching the selected branch…",
-            Some(Operation::Pull) => "Checking the reviewed commit…",
-            Some(Operation::Push) => "Checking history and publishing…",
+            None => tr!("sync.reading"),
+            Some(Operation::Fetch) => tr!("sync.fetching"),
+            Some(Operation::Pull) => tr!("sync.pulling"),
+            Some(Operation::Push) => tr!("sync.pushing"),
         });
         cx.notify();
         let account = self.settings.github_user.clone();
@@ -177,11 +176,11 @@ impl Workspace {
             let _ = this.update_in(cx, |s, _, cx| {
                 let message = match operation {
                     None => "",
-                    Some(Operation::Fetch) => "Fetched the branch. Local files are unchanged.",
+                    Some(Operation::Fetch) => tr!("sync.fetched"),
                     Some(Operation::Pull) => {
-                        "Pulled the reviewed commits. Project files refreshed."
+                        tr!("sync.pulled")
                     }
-                    Some(Operation::Push) => "Published the reviewed commits.",
+                    Some(Operation::Push) => tr!("sync.pushed"),
                 };
                 match status {
                     Ok(snapshot) => {
@@ -218,8 +217,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.collaboration
-            .working("Reading the committed versions…");
+        self.collaboration.working(tr!("sync.commits"));
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
             let result = cx
@@ -272,7 +270,7 @@ impl Workspace {
                     status
                         .local
                         .map(short)
-                        .unwrap_or_else(|| "No commits".into()),
+                        .unwrap_or_else(|| tr!("git.no_commits").into()),
                     12.,
                     17.,
                 )
@@ -307,7 +305,7 @@ impl Workspace {
                             target
                                 .fetched
                                 .map(short)
-                                .unwrap_or_else(|| "Not fetched".into()),
+                                .unwrap_or_else(|| tr!("sync.unfetched").into()),
                             12.,
                             17.,
                         )
@@ -321,23 +319,27 @@ impl Workspace {
                 let local = short(reviewed.local);
                 let remote = reviewed.fetched.map(short);
                 let text = if is_pull {
-                    format!(
-                        "Fast-forward {} from {} to {} on {}? Only the reviewed commits will be applied.",
-                        reviewed.branch,
-                        local,
-                        remote.unwrap_or_default(),
-                        tracking
+                    tr!(
+                        "sync.fast_forward",
+                        branch = reviewed.branch,
+                        from = local,
+                        to = remote.unwrap_or_default(),
+                        remote = tracking
                     )
                 } else {
-                    let before = remote.unwrap_or_else(|| "no fetched tip".into());
+                    let before = remote.unwrap_or_else(|| tr!("sync.no_tip").into());
                     let upstream = if reviewed.set_upstream {
-                        " This also sets the upstream branch."
+                        tr!("sync.upstream")
                     } else {
                         ""
                     };
-                    format!(
-                        "Publish {} at {} to {} ({before})? This shares committed files and history.{upstream} Staged and unsaved work stays local.",
-                        reviewed.branch, local, tracking
+                    tr!(
+                        "sync.publish",
+                        branch = reviewed.branch,
+                        commit = local,
+                        remote = tracking,
+                        before = before,
+                        upstream = upstream
                     )
                 };
                 head = head.child(
@@ -350,36 +352,38 @@ impl Workspace {
                         .child(label(text, 13., 19.).whitespace_normal())
                         .child(note(endpoint)),
                 );
-                controls =
-                    controls
-                        .child(action("sync-cancel", "Cancel").disabled(busy).on_click(
-                            cx.listener(|s, _, _, cx| {
+                controls = controls
+                    .child(
+                        action("sync-cancel", tr!("common.cancel"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|s, _, _, cx| {
                                 s.collaboration.sync.confirm = None;
                                 cx.notify()
-                            }),
-                        ))
-                        .child(
-                            action(
-                                "sync-confirm",
-                                if is_pull {
-                                    "Confirm pull"
-                                } else {
-                                    "Confirm push"
-                                },
-                            )
-                            .disabled(busy)
-                            .on_click(cx.listener(|s, _, w, cx| s.confirm_sync(w, cx))),
-                        );
+                            })),
+                    )
+                    .child(
+                        action(
+                            "sync-confirm",
+                            if is_pull {
+                                tr!("sync.confirm_pull")
+                            } else {
+                                tr!("sync.confirm_push")
+                            },
+                        )
+                        .disabled(busy)
+                        .on_click(cx.listener(|s, _, w, cx| s.confirm_sync(w, cx))),
+                    );
             } else {
-                let counts = format!(
-                    "{} incoming  ·  {} outgoing",
-                    cmp.incoming.count, cmp.outgoing.count
+                let counts = tr!(
+                    "sync.count",
+                    incoming = cmp.incoming.count,
+                    outgoing = cmp.outgoing.count
                 );
                 head = head.child(label(counts, 13., 18.));
                 for (id, name, operation) in [
-                    ("sync-fetch", "Fetch", Operation::Fetch),
-                    ("sync-pull", "Pull…", Operation::Pull),
-                    ("sync-push", "Push…", Operation::Push),
+                    ("sync-fetch", tr!("git.fetch"), Operation::Fetch),
+                    ("sync-pull", tr!("sync.pull"), Operation::Pull),
+                    ("sync-push", tr!("git.push"), Operation::Push),
                 ] {
                     let unavailable = status.allowed(operation).err();
                     let help = unavailable
@@ -408,11 +412,9 @@ impl Workspace {
             });
             head = head.child(controls);
             if cmp.incoming.count != 0 && cmp.outgoing.count != 0 {
-                head = head.child(note(
-                    "Branches diverged. Resolve the differences in Git and fetch again.".into(),
-                ));
+                head = head.child(note(tr!("sync.diverged").into()));
             } else if target.fetched.is_none() {
-                head=head.child(note("Fetch to check for an existing branch. The outgoing preview shows local history.".into()));
+                head = head.child(note(tr!("sync.fetch").into()));
             } else if cmp.incoming.count != 0
                 && let Err(e) = status.allowed(Operation::Pull)
             {
@@ -422,9 +424,7 @@ impl Workspace {
             {
                 head = head.child(note(e.to_string()));
             } else if state.confirm.is_none() {
-                head = head.child(note(
-                    "Compared with the last fetched commit. Fetch to check for updates.".into(),
-                ));
+                head = head.child(note(tr!("sync.help").into()));
             }
         } else if !status.has_remote {
             head = head.child(self.github_setup(p, cx));
@@ -434,8 +434,8 @@ impl Workspace {
         list = list.child(head);
         if let Ok(cmp) = &status.comparison {
             for (operation, description, summary) in [
-                (Operation::Pull, "Incoming", &cmp.incoming),
-                (Operation::Push, "Outgoing", &cmp.outgoing),
+                (Operation::Pull, tr!("sync.incoming"), &cmp.incoming),
+                (Operation::Push, tr!("sync.outgoing"), &cmp.outgoing),
             ] {
                 if summary.count > 0 {
                     list = list.child(self.committed_files(operation, description, summary, p, cx));
@@ -443,30 +443,30 @@ impl Workspace {
             }
         }
         let work = &status.work;
-        let mut files =
-            col()
-                .gap(px(7.))
-                .w_full()
-                .flex_shrink_0()
-                .border_t_1()
-                .border_color(p.border)
-                .pt(px(10.))
-                .child(
-                    row()
-                        .gap(px(6.))
-                        .child(title("Local files"))
-                        .child(spacer())
-                        .child(action("review-saved", "Changes").disabled(busy).on_click(
-                            cx.listener(|s, _, w, cx| s.switch_git(Page::Changes, w, cx)),
-                        )),
-                );
+        let mut files = col()
+            .gap(px(7.))
+            .w_full()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(p.border)
+            .pt(px(10.))
+            .child(
+                row()
+                    .gap(px(6.))
+                    .child(title(tr!("sync.files")))
+                    .child(spacer())
+                    .child(
+                        action("review-saved", tr!("git.changes"))
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|s, _, w, cx| s.switch_git(Page::Changes, w, cx)),
+                            ),
+                    ),
+            );
         if work.conflicts > 0 || work.in_progress {
             files = files.child(
                 label(
-                    format!(
-                        "{} conflicts · Finish the current operation in Git.",
-                        work.conflicts
-                    ),
+                    crate::i18n::count("noun.conflicts", work.conflicts),
                     13.,
                     18.,
                 )
@@ -474,16 +474,17 @@ impl Workspace {
             );
         }
         let unsaved = self.tabs.iter().filter(|tab| tab.dirty).count();
-        files = files.child(note(format!(
-            "{} staged  ·  {} modified  ·  {} untracked  ·  {unsaved} unsaved",
-            work.staged, work.modified, work.untracked
+        files = files.child(note(tr!(
+            "sync.status",
+            staged = work.staged,
+            modified = work.modified,
+            untracked = work.untracked,
+            unsaved = unsaved
         )));
         for entry in &work.paths {
             files = files.child(label(entry.clone(), 12., 17.).truncate());
         }
-        files = files.child(note(
-            "Stage and commit in Changes. Share Git notes separately in Comments.".into(),
-        ));
+        files = files.child(note(tr!("sync.stage").into()));
         col().flex_1().min_h_0().child(list.child(files))
     }
 
@@ -513,11 +514,9 @@ impl Workspace {
                     .child(
                         label(
                             format!(
-                                "{} commit{}  ·  {} file{}",
-                                summary.count,
-                                if summary.count == 1 { "" } else { "s" },
-                                summary.total_files,
-                                if summary.total_files == 1 { "" } else { "s" }
+                                "{}  ·  {}",
+                                crate::i18n::count("noun.commits", summary.count),
+                                crate::i18n::count("noun.files", summary.total_files)
                             ),
                             12.,
                             18.,
@@ -567,7 +566,8 @@ impl Workspace {
             paths = paths.child(line);
             if let Some((_, _, preview, scroll)) = selected {
                 if preview.lines.is_empty() {
-                    paths = paths.child(label("No text changes", 12., 17.).text_color(p.secondary));
+                    paths =
+                        paths.child(label(tr!("git.no_text"), 12., 17.).text_color(p.secondary));
                 } else {
                     paths = paths.child(diff_view(
                         preview.clone(),
@@ -587,13 +587,9 @@ impl Workspace {
         card = card.child(paths);
         if summary.total_files > summary.files.len() || summary.count > summary.commits.len() {
             card = card.child(
-                label(
-                    "Preview limited. Review the complete history in Git.",
-                    12.,
-                    17.,
-                )
-                .text_color(p.secondary)
-                .whitespace_normal(),
+                label(tr!("sync.limited"), 12., 17.)
+                    .text_color(p.secondary)
+                    .whitespace_normal(),
             );
         }
         card

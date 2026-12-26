@@ -2,8 +2,8 @@ use super::*;
 impl Workspace {
     fn apply_crop(&mut self, index: usize, cx: &mut Context<Self>) -> Result<()> {
         let t = &mut self.tabs[index];
-        let region = t.crop.context("No crop selection")?;
-        let src = t.image.as_ref().context("No image")?;
+        let region = t.crop.context(tr!("image.no_selection"))?;
+        let src = t.image.as_ref().context(tr!("image.missing"))?;
         let image = image::load_from_memory(src.bytes())?.into_rgba8();
         let png = pdf::crop_png(&image, region)?;
         let file = project::project_path(&self.root, &t.rel)?;
@@ -16,17 +16,14 @@ impl Workspace {
         } else {
             output.write_to(&mut dest, fmt)?;
         }
-        ensure!(
-            fs::read(&file)? == src.bytes(),
-            "Image changed on disk. Reopen it before cropping."
-        );
+        ensure!(fs::read(&file)? == src.bytes(), "{}", tr!("image.disk"));
         project::atomic_write(&file, dest.get_ref())?;
         t.image_size = Some((output.width() as f32, output.height() as f32));
         t.crop = None;
         t.crop_from = None;
         src.clone().remove_asset(cx);
         t.image = Some(Arc::new(Image::from_bytes(src.format(), dest.into_inner())));
-        self.msg("Image cropped and saved", false, cx);
+        self.msg(tr!("image.saved"), false, cx);
         cx.notify();
         Ok(())
     }
@@ -227,7 +224,7 @@ impl Workspace {
                 .await;
             if !outcome.is_ok_and(|s| s.success()) {
                 let _ = this.update(cx, |s, cx| {
-                    s.msg(format!("Could not open {}.", editor.name), true, cx)
+                    s.msg(tr!("image.error", app = editor.name), true, cx)
                 });
             }
         })
@@ -309,15 +306,15 @@ impl Workspace {
                         .text_size(px(12.))
                         .when(t.crop.is_some(), |s| s.bg(p.btn).text_color(p.btn_text))
                         .child(icon("crop", 14.))
-                        .child("Crop")
+                        .child(tr!("image.crop"))
                         .on_click(cx.listener(|v, _, _, cx| v.toggle_crop(cx))),
                 );
         }
         if !EDITORS.is_empty() {
             let tip_text = if EDITORS.len() == 1 {
-                format!("Open in {}", EDITORS[0].name)
+                tr!("image.open", app = EDITORS[0].name)
             } else {
-                "Open in Editor".to_string()
+                tr!("image.editor").to_string()
             };
             strip = strip.child(
                 icon_btn("open-editor", "external-link", p)
@@ -428,7 +425,7 @@ impl Workspace {
                             .bg(p.btn)
                             .text_color(p.btn_text)
                             .child(icon("check", 14.))
-                            .child("Apply")
+                            .child(tr!("image.apply"))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 if let Err(e) = v.apply_crop(index, cx) {
                                     v.error(e, cx)
@@ -442,7 +439,7 @@ impl Workspace {
                             .h(px(28.))
                             .text_size(px(12.))
                             .child(icon("x", 14.))
-                            .child("Cancel")
+                            .child(tr!("common.cancel"))
                             .on_click(cx.listener(move |v, _, _, cx| v.toggle_crop(cx))),
                     ),
             );
@@ -582,7 +579,7 @@ impl Workspace {
                 |s| {
                     s.child(
                         center().absolute().w_full().top(px(8.)).child(
-                            label("Drag to select crop area. Press ESC to cancel.", 12., 16.)
+                            label(tr!("image.hint"), 12., 16.)
                                 .px(px(12.))
                                 .py(px(6.))
                                 .rounded(px(7.))

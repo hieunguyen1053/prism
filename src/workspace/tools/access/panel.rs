@@ -1,12 +1,11 @@
 use super::*;
 use crate::workspace::dialog::menu_item;
 
-const DURING_PROJECT: &str = "While Project Is Open";
 const TOOLS: [(&str, &str); 4] = [
-    ("list_sources", "List saved sources"),
-    ("read_source", "Read a saved file"),
-    ("compile", "Compile offline"),
-    ("propose_edit", "Request an edit for review"),
+    ("list_sources", "mcp.sources"),
+    ("read_source", "mcp.read_tool"),
+    ("compile", "mcp.compile_tool"),
+    ("propose_edit", "mcp.edit_tool"),
 ];
 
 impl Workspace {
@@ -22,7 +21,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let access = &self.tools.access;
-        for (enable, id, name) in [(false, "mcp-off", "Off"), (true, "mcp-on", DURING_PROJECT)] {
+        for (enable, id, name) in [
+            (false, "mcp-off", tr!("mcp.off")),
+            (true, "mcp-on", tr!("mcp.during")),
+        ] {
             let selected = enable == access.session.is_some();
             let item = menu_item(id, "", name, p)
                 .icon(icon("check", 14.).when(!selected, |v| v.opacity(0.)))
@@ -49,7 +51,11 @@ impl Workspace {
         let access = &self.tools.access;
         let enabled = access.session.is_some();
         let stacked = enabled && width < 374.;
-        let policy = if enabled { DURING_PROJECT } else { "Off" };
+        let policy = if enabled {
+            tr!("mcp.during")
+        } else {
+            tr!("mcp.off")
+        };
         let value = row().gap(px(8.)).child(label(policy, 13., 18.)).child(
             center()
                 .size(px(20.))
@@ -60,7 +66,7 @@ impl Workspace {
         let selector = col()
             .id("mcp-access")
             .role(Role::ComboBox)
-            .aria_label("Allow External Agents")
+            .aria_label(tr!("mcp.allow"))
             .aria_value(policy)
             .aria_expanded(matches!(self.menu, Some((Popup::McpAccess, _))))
             .focusable()
@@ -71,7 +77,7 @@ impl Workspace {
             .gap(px(6.))
             .when(!stacked, |v| v.flex_row().items_center().justify_between())
             .hover(|v| v.text_color(link_color(p)))
-            .child(label("Allow External Agents", 13., 18.))
+            .child(label(tr!("mcp.allow"), 13., 18.))
             .child(value.when(stacked, |v| v.justify_end()))
             .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
                 s.menu(Popup::McpAccess, e.position(), cx);
@@ -89,7 +95,7 @@ impl Workspace {
                 "tools",
                 disclosure(
                     "mcp-tools",
-                    "Available Tools",
+                    tr!("mcp.tools"),
                     TOOLS.len(),
                     access.tools_open,
                     p,
@@ -109,7 +115,7 @@ impl Workspace {
                             v.flex_row().items_center().justify_between()
                         })
                         .child(label(name, 12., 18.).font_family(MONO))
-                        .child(hint(detail, p)),
+                        .child(hint(tr!(detail), p)),
                 );
             }
             view = view.child(list);
@@ -129,7 +135,7 @@ impl Workspace {
             .pt(px(8.))
             .gap(px(9.))
             .flex_shrink_0()
-            .child(heading("Model Context Protocol"));
+            .child(heading(tr!("mcp.title")));
         let mut settings = self.access_setting(width, p, cx);
         let Some(session) = &access.session else {
             let mut details = col().py(px(10.)).items_start();
@@ -143,13 +149,9 @@ impl Workspace {
                 );
             }
             return panel.child(settings.child(
-                details.child(hint(
-                    "AI assistants can read saved files and compile this project offline. You review each proposed edit.",
-                    p,
-                ).w_full())
-                .child(link(
+                details.child(hint(tr!("mcp.note"), p).w_full()).child(link(
                     "mcp-learn",
-                    "Learn more about MCP…",
+                    tr!("mcp.learn"),
                     "https://modelcontextprotocol.io/docs/learn/server-concepts",
                     p,
                 )),
@@ -160,10 +162,10 @@ impl Workspace {
             col()
                 .py(px(8.))
                 .gap(px(4.))
-                .child(label("Connection", 13., 18.))
+                .child(label(tr!("mcp.connection"), 13., 18.))
                 .child(row().justify_end().child(self.mcp_status(p)))
         } else {
-            setting("Connection").child(self.mcp_status(p))
+            setting(tr!("mcp.connection")).child(self.mcp_status(p))
         };
         settings = settings
             .child(connection)
@@ -178,7 +180,7 @@ impl Workspace {
             settings = settings
                 .child(divider(p))
                 .child(
-                    label(format!("Proposed Edit · {}", offer.preview.path), 13., 18.)
+                    label(tr!("mcp.edit", file = offer.preview.path), 13., 18.)
                         .truncate()
                         .my(px(10.)),
                 )
@@ -191,8 +193,8 @@ impl Workspace {
                 ))
                 .pb(px(12.));
             for (apply, id, name) in [
-                (false, "mcp-deny", "Decline"),
-                (true, "mcp-apply", "Apply for Review"),
+                (false, "mcp-deny", tr!("mcp.decline")),
+                (true, "mcp-apply", tr!("mcp.apply")),
             ] {
                 let proposal = offer.clone();
                 actions = actions.child(access.control(
@@ -208,7 +210,7 @@ impl Workspace {
             actions = actions.child(
                 access.control(
                     "configure",
-                    action("mcp-configure", "Configure Client…", p)
+                    action("mcp-configure", tr!("mcp.configure"), p)
                         .on_click(cx.listener(|s, _, w, cx| s.configure_access(w, cx))),
                 ),
             );

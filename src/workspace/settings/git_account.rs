@@ -12,7 +12,7 @@ pub(super) struct Login {
 impl Login {
     pub(super) fn new(w: &mut Window, cx: &mut App) -> Self {
         Self {
-            client: input("GitHub OAuth client ID", w, cx),
+            client: input("input.github_client", w, cx),
             attempt: 0,
             busy: false,
             code: None,
@@ -41,16 +41,18 @@ impl SettingsWindow {
             .trim()
             .to_owned();
         if client.is_empty() {
-            login.message = "Enter a GitHub OAuth client ID to start sign-in.".into();
+            login.message = tr!("github.enter").into();
             cx.notify();
             return;
         }
         login.busy = true;
-        login.message = "Waiting for a sign-in code…".into();
+        login.message = tr!("github.waiting").into();
         let attempt = login.attempt;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let started = cx.background_spawn(async move { github::Device::begin(client) }).await;
+            let started = cx
+                .background_spawn(async move { github::Device::begin(client) })
+                .await;
             let mut device = match started {
                 Ok(device) => device,
                 Err(error) => {
@@ -63,29 +65,37 @@ impl SettingsWindow {
                     return;
                 }
             };
-            if !this.update(cx, |s, cx| {
-                let login = &mut s.prefs.github;
-                if !login.active(attempt) {
-                    return false;
-                }
-                login.code = Some(device.code.clone());
-                login.message = "Enter this code at github.com/login/device and approve access. Keep Settings open.".into();
-                s.prefs.integrations_scroll.scroll_to_bottom();
-                let _ = auth::open_browser(github::VERIFY);
-                cx.notify();
-                true
-            }).unwrap_or(false) {
+            if !this
+                .update(cx, |s, cx| {
+                    let login = &mut s.prefs.github;
+                    if !login.active(attempt) {
+                        return false;
+                    }
+                    login.code = Some(device.code.clone());
+                    login.message = tr!("github.code").into();
+                    s.prefs.integrations_scroll.scroll_to_bottom();
+                    let _ = auth::open_browser(github::VERIFY);
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false)
+            {
                 return;
             }
             loop {
                 cx.background_executor().timer(device.interval).await;
-                if !this.read_with(cx, |s, _| s.prefs.github.active(attempt)).unwrap_or(false) {
+                if !this
+                    .read_with(cx, |s, _| s.prefs.github.active(attempt))
+                    .unwrap_or(false)
+                {
                     return;
                 }
-                let (next, result) = cx.background_spawn(async move {
-                    let result = device.poll();
-                    (device, result)
-                }).await;
+                let (next, result) = cx
+                    .background_spawn(async move {
+                        let result = device.poll();
+                        (device, result)
+                    })
+                    .await;
                 device = next;
                 if matches!(result, Ok(None)) {
                     continue;
@@ -94,7 +104,8 @@ impl SettingsWindow {
                     if !s.prefs.github.active(attempt) {
                         return;
                     }
-                    match result.and_then(|auth| auth.map(github::Authorization::save).transpose()) {
+                    match result.and_then(|auth| auth.map(github::Authorization::save).transpose())
+                    {
                         Ok(Some(account)) => {
                             s.settings.github_user = Some(account);
                             s.prefs.github.finish(String::new());
@@ -107,7 +118,8 @@ impl SettingsWindow {
                 });
                 return;
             }
-        }).detach();
+        })
+        .detach();
     }
 
     fn disconnect_github(&mut self, cx: &mut Context<Self>) {
@@ -137,53 +149,55 @@ impl SettingsWindow {
                 .child(label)
         };
         let summary = user
-            .map(|a| format!("Connected as @{}", a.login))
-            .unwrap_or_else(|| {
-                "Import repositories and publish projects using your GitHub account.".into()
-            });
+            .map(|a| tr!("github.connected", user = a.login))
+            .unwrap_or_else(|| tr!("github.note").into());
         let mut header = option_row("GitHub", summary, p);
         if user.is_some() {
             header = header.child(
-                action("github-disconnect", "Disconnect")
+                action("github-disconnect", tr!("github.disconnect"))
                     .on_click(cx.listener(|s, _, _, cx| s.disconnect_github(cx))),
             );
         } else if login.busy {
-            header = header.child(action("github-cancel", "Cancel").on_click(cx.listener(
-                |s, _, _, cx| {
+            header = header.child(action("github-cancel", tr!("common.cancel")).on_click(
+                cx.listener(|s, _, _, cx| {
                     s.prefs.github.finish(String::new());
                     cx.notify();
-                },
-            )));
+                }),
+            ));
         } else {
             header = header.child(
-                action("github-signin", "Connect GitHub")
+                action("github-signin", tr!("import.github"))
                     .on_click(cx.listener(|s, _, _, cx| s.connect_github(cx))),
             );
         }
         card = card.child(header);
         if user.is_none() && !login.busy && github::configured_client().is_none() {
-            card = card.child(col().gap(px(6.)).child(field(&login.client, p))
-                .child(label("This build needs the public client ID of a GitHub OAuth app with Device Flow enabled. Never enter a client secret or token.", 12., 17.)
-                    .text_color(p.secondary).whitespace_normal()));
+            card = card.child(
+                col().gap(px(6.)).child(field(&login.client, p)).child(
+                    label(tr!("github.client"), 12., 17.)
+                        .text_color(p.secondary)
+                        .whitespace_normal(),
+                ),
+            );
         }
         if let Some(code) = login.code.clone() {
             card = card.child(
                 row()
                     .gap(px(10.))
                     .child(label(code.clone(), 18., 26.).font_weight(FontWeight::MEDIUM))
-                    .child(action("github-copy", "Copy code").on_click(cx.listener(
-                        move |_, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
-                        },
-                    )))
                     .child(
-                        action("github-browser", "Open GitHub").on_click(cx.listener(
+                        action("github-copy", tr!("github.copy")).on_click(cx.listener(
+                            move |_, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                            },
+                        )),
+                    )
+                    .child(
+                        action("github-browser", tr!("github.open")).on_click(cx.listener(
                             |s, _, _, cx| {
                                 if let Err(e) = auth::open_browser(github::VERIFY) {
-                                    s.prefs.github.message = format!(
-                                        "{e}. Visit {} to enter this code.",
-                                        github::VERIFY
-                                    );
+                                    s.prefs.github.message =
+                                        tr!("github.error", e = e, url = github::VERIFY);
                                     cx.notify();
                                 }
                             },

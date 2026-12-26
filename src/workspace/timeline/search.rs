@@ -132,9 +132,9 @@ impl Workspace {
         if search.filtered.is_empty() {
             body = body.child(center().size_full().text_color(p.secondary).child(
                 if search.loading {
-                    "Loading history…"
+                    tr!("history.searching")
                 } else {
-                    "No matching entries in this project"
+                    tr!("history.empty")
                 },
             ));
         } else {
@@ -184,7 +184,10 @@ impl Workspace {
                                         ),
                                 )
                                 .when(missing, |r| {
-                                    r.child(label("Deleted", 12., 18.).text_color(p.secondary))
+                                    r.child(
+                                        label(tr!("history.removed"), 12., 18.)
+                                            .text_color(p.secondary),
+                                    )
                                 })
                                 .on_click(cx.listener(move |s, _, w, cx| {
                                     s.search_index = i;
@@ -205,7 +208,7 @@ impl Workspace {
                 .child(
                     row()
                         .justify_between()
-                        .child(title("Find Entry to Restore"))
+                        .child(title(tr!("history.find")))
                         .child(
                             icon_btn("close-history-search", "x", p)
                                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
@@ -213,10 +216,7 @@ impl Workspace {
                 )
                 .child(field(&self.search, p))
                 .child(body)
-                .child(
-                    label("Select an entry to preview it before restoring.", 12., 18.)
-                        .text_color(p.secondary),
-                ),
+                .child(label(tr!("history.preview_note"), 12., 18.).text_color(p.secondary)),
         )
     }
 }

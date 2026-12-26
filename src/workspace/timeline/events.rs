@@ -75,7 +75,7 @@ impl Workspace {
                             s.msg(message, false, cx);
                         }
                     }
-                    Err(e) => s.error(format!("Local History · {e:#}"), cx),
+                    Err(e) => s.error(tr!("history.error", error = format!("{e:#}")), cx),
                 }
                 cx.notify();
             });
@@ -109,16 +109,13 @@ impl Workspace {
             &self.files,
         );
         trash::delete(&target)
-            .map_err(|e| anyhow::anyhow!("Could not move to the system Trash: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("{}", tr!("history.move_error", e = e)))?;
         match captured {
             Ok(Some(batch)) => {
                 let pending = worker::submit(move || batch.record());
                 self.history_result(pending, None, None, cx);
             }
-            Err(error) => self.error(
-                format!("Moved to Trash. Could not save Local History. {error}"),
-                cx,
-            ),
+            Err(error) => self.error(tr!("history.moved_error", error = error), cx),
             Ok(None) => {}
         }
         Ok(())

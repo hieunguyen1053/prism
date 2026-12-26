@@ -44,6 +44,11 @@ pub(super) fn attach(root: Div, p: Palette, w: &mut Window, cx: &mut App) -> Div
             }
         })
         .detach();
+        cx.observe_global_in::<crate::i18n::Language>(w, |bar: &mut Bar, w, cx| {
+            bar.close(w, cx);
+            bar.menus = cx.get_menus().unwrap_or_default();
+        })
+        .detach();
         Bar {
             menus: cx.get_menus().unwrap_or_default(),
             open: None,

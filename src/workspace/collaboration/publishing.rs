@@ -19,7 +19,7 @@ pub(super) struct Form {
 
 impl Form {
     fn new(root: &Path, account: &Account, w: &mut Window, cx: &mut App) -> Self {
-        let name = input("Repository name", w, cx);
+        let name = input("input.repository", w, cx);
         let suggested = root
             .file_name()
             .unwrap_or_default()
@@ -34,7 +34,7 @@ impl Form {
             owners: vec![account.login.clone()],
             owner: account.login.clone(),
             name,
-            description: input("Description (optional)", w, cx),
+            description: input("input.description", w, cx),
             private: true,
             message: String::new(),
         }
@@ -61,7 +61,7 @@ impl Workspace {
         }
         let mut form = Form::new(&self.root, &account, w, cx);
         let request = form.name.entity_id();
-        form.message = "Loading organizations…".into();
+        form.message = tr!("publish.loading").into();
         self.collaboration.publish = Some(form);
         self.collaboration.finish(Ok(""));
         cx.notify();
@@ -76,7 +76,7 @@ impl Workspace {
                             form.owners = owners;
                             form.message.clear();
                         }
-                        Err(e) => form.message = format!("Could not load organizations. {e}"),
+                        Err(e) => form.message = tr!("publish.error", e = e),
                     }
                     cx.notify();
                 }
@@ -99,14 +99,16 @@ impl Workspace {
         }
         let account = form.account.clone();
         let root = self.root.clone();
-        state.working("Creating an empty GitHub repository…");
+        state.working(tr!("publish.creating"));
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
-            let (created, status) = cx.background_spawn(async move {
-                let created = account.create(&root, &project);
-                let status = vcs::sync::status(&root);
-                (created, status)
-            }).await;
+            let (created, status) = cx
+                .background_spawn(async move {
+                    let created = account.create(&root, &project);
+                    let status = vcs::sync::status(&root);
+                    (created, status)
+                })
+                .await;
             let _ = this.update_in(cx, |s, _, cx| {
                 let state = &mut s.collaboration;
                 state.uninitialized = !s.root.join(".git").exists();
@@ -115,13 +117,14 @@ impl Workspace {
                 match created {
                     Ok(full_name) => {
                         state.publish = None;
-                        state.finish(Ok(&format!("Connected {full_name} as origin. Use Changes to stage and commit, then Sync to push.")));
+                        state.finish(Ok(&tr!("publish.connected", full_name = full_name)));
                     }
                     Err(error) => state.finish(Err(error)),
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     pub(super) fn github_setup(&self, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -151,17 +154,17 @@ impl Workspace {
         let Some(form) = &self.collaboration.publish else {
             let account = self.settings.github_user.as_ref();
             let help = match account {
-                Some(a) => format!("Connected as @{}. Create an empty repository for this project and add it as origin.", a.login),
-                None => "Connect your account to create a repository. You can also add a remote in Git and refresh this tab.".into(),
+                Some(a) => tr!("publish.account", user = a.login),
+                None => tr!("publish.connect").into(),
             };
             return card.child(note(help)).child(
                 row().child(
                     button(
                         "github-new",
                         if account.is_some() {
-                            "Create on GitHub…"
+                            tr!("publish.create")
                         } else {
-                            "Connect GitHub"
+                            tr!("import.github")
                         },
                     )
                     .on_click(cx.listener(|s, _, w, cx| s.new_github_repository(w, cx))),
@@ -188,21 +191,21 @@ impl Workspace {
             );
         }
         let privacy = if form.private {
-            "Private repository"
+            tr!("publish.private")
         } else {
-            "Public repository"
+            tr!("publish.public")
         };
         let help = if self.collaboration.uninitialized {
-            "Initializes local Git, creates an empty repository and connects origin. Files stay local until you push."
+            tr!("publish.initialize")
         } else {
-            "Creates an empty repository and connects origin. Files stay local until you push."
+            tr!("publish.origin")
         };
-        card.child(note("Owner".into()))
+        card.child(note(tr!("publish.owner").into()))
             .child(owners)
             .when(!form.message.is_empty(), |card| {
                 card.child(note(form.message.clone()))
             })
-            .child(note("Repository name".into()))
+            .child(note(tr!("input.repository").into()))
             .child(field(&form.name, p))
             .child(field(&form.description, p))
             .child(
@@ -210,7 +213,7 @@ impl Workspace {
                     .gap(px(8.))
                     .child(
                         Switch::new("github-private")
-                            .accessibility_label("Private repository")
+                            .accessibility_label(tr!("publish.private"))
                             .checked(form.private)
                             .disabled(busy)
                             .on_change(cx.listener(|s, private, _, cx| {
@@ -224,9 +227,7 @@ impl Workspace {
             )
             .child(note(help.into()))
             .when(!form.private, |card| {
-                card.child(note(
-                    "Anyone can see the repository and any commits you push.".into(),
-                ))
+                card.child(note(tr!("publish.visible").into()))
             })
             .child(
                 row()
@@ -236,9 +237,9 @@ impl Workspace {
                         button(
                             "github-create",
                             if form.private {
-                                "Create private repository"
+                                tr!("publish.create_private")
                             } else {
-                                "Create public repository"
+                                tr!("publish.create_public")
                             },
                         )
                         .bg(p.btn)
@@ -246,7 +247,7 @@ impl Workspace {
                         .on_click(cx.listener(|s, _, w, cx| s.create_github_repository(w, cx))),
                     )
                     .child(
-                        button("github-dismiss", "Cancel")
+                        button("github-dismiss", tr!("common.cancel"))
                             .bg(p.hover)
                             .on_click(cx.listener(|s, _, _, cx| {
                                 s.reset_github_form();

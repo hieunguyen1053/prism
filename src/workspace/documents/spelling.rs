@@ -32,58 +32,92 @@ impl Workspace {
             cx.background_executor()
                 .timer(Duration::from_millis(475))
                 .await;
+            // Read at most the main file's header after the debounce. Prefer
+            // unsaved edits. A closed file is read off the UI thread.
+            const LIMIT: usize = 65_536;
+            let Ok(main) = this.read_with(cx, |s, _| {
+                let main = &s.build.root;
+                if main.is_empty() || s.active_tab()?.rel == *main {
+                    return None;
+                }
+                let open = s.tabs.iter().find(|tab| tab.rel == *main).map(|tab| {
+                    let text = &tab.syntax.text;
+                    text[..text.floor_char_boundary(LIMIT)].to_owned()
+                });
+                Some((s.root.clone(), main.clone(), open))
+            }) else {
+                return;
+            };
             let text = buffer.clone();
-            let words = cx
-                .background_spawn(async move { spelling::prose(&text.to_string(), &math) })
+            let requests = cx
+                .background_spawn(async move {
+                    let header = main.and_then(|(root, rel, open)| {
+                        open.or_else(|| {
+                            let file = project::project_path(&root, &rel).ok()?;
+                            crate::reader::text_prefix(&file, LIMIT).ok()
+                        })
+                    });
+                    spelling::requests(&text.to_string(), &math, header.as_deref())
+                })
                 .await;
-            let checked = spelling::check(words.keys().cloned().collect(), cx).await;
+            let mut checked = Vec::new();
+            for (language, words) in requests {
+                let corrections = spelling::check(language, &words, cx).await;
+                checked.push((corrections, words));
+            }
             let _ = this.update(cx, |s, cx| {
                 if !s.settings.spelling
                     || s.active_editor().as_ref() != Some(&editor)
                     || editor.read(cx).text() != &buffer
+                    || editor.read(cx).is_composing()
                 {
                     return;
                 }
-                s.finish_spelling(checked, &editor, &words, cx);
+                s.finish_spelling(checked, &editor, cx);
             });
         }));
     }
 
     fn finish_spelling(
         &mut self,
-        checked: Result<spelling::Corrections>,
+        checked: impl IntoIterator<Item = (Result<spelling::Corrections>, spelling::Words)>,
         editor: &Entity<EditorState>,
-        words: &spelling::Words,
         cx: &mut Context<Self>,
     ) {
         self.spell.found.clear();
-        let found = match checked {
-            Err(e) => {
-                let message = format!("Spell check unavailable. {e}");
-                if self.spell.unavailable.as_ref() != Some(&message) {
-                    self.spell.unavailable = Some(message.clone());
-                    self.msg(message, true, cx);
+        let mut failed = false;
+        for (result, words) in checked {
+            let found = match result {
+                Err(e) => {
+                    let message = tr!("document.spell", e = e);
+                    if self.spell.unavailable.as_ref() != Some(&message) {
+                        self.spell.unavailable = Some(message.clone());
+                        self.msg(message, true, cx);
+                    }
+                    failed = true;
+                    continue;
                 }
-                return;
-            }
-            Ok(result) => result,
-        };
-        self.spell.unavailable = None;
-        for (word, guesses) in found {
-            let Some(ranges) = words.get(&word) else {
-                continue;
+                Ok(result) => result,
             };
-            let guesses = guesses
-                .into_iter()
-                .map(SharedString::from)
-                .collect::<Vec<_>>();
-            for range in ranges {
-                self.spell.found.push(Misspelling {
-                    range: range.clone(),
-                    word: word.clone().into(),
-                    guesses: guesses.clone(),
-                });
+            for (word, guesses) in found {
+                let Some(ranges) = words.get(&word) else {
+                    continue;
+                };
+                let guesses = guesses
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect::<Vec<_>>();
+                for range in ranges {
+                    self.spell.found.push(Misspelling {
+                        range: range.clone(),
+                        word: word.clone().into(),
+                        guesses: guesses.clone(),
+                    });
+                }
             }
+        }
+        if !failed {
+            self.spell.unavailable = None;
         }
         let decorations = self
             .spell
@@ -193,15 +227,20 @@ impl Workspace {
         // refresh and undo deterministically, without changing system settings.
         d.change(|s, w, cx| -> Result<()> {
             let editor = s.active_editor().unwrap();
-            let words = spelling::prose(sample, &[]);
+            let (_, words) = spelling::requests(sample, &[], None)
+                .into_iter()
+                .find(|(_, words)| words.contains_key("speling"))
+                .context("Missing sample word in both dictionary requests")?;
             for suggestion in ["spieling", "spelling"] {
                 s.finish_spelling(
-                    Ok(spelling::Corrections::from([(
-                        "speling".to_owned(),
-                        vec![suggestion.into()],
-                    )])),
+                    [(
+                        Ok(spelling::Corrections::from([(
+                            "speling".to_owned(),
+                            vec![suggestion.into()],
+                        )])),
+                        words.clone(),
+                    )],
                     &editor,
-                    &words,
                     cx,
                 );
                 ensure!(
@@ -226,10 +265,22 @@ impl Workspace {
         );
         d.change(|s, w, cx| {
             let editor = s.active_editor().unwrap();
+            // A missing dictionary or optional system library returns an
+            // empty result. It must not raise a notice or leave stale marks.
+            let [_, (_, vietnamese)] = spelling::requests(sample, &[], None);
+            assert!(!vietnamese.is_empty());
             s.finish_spelling(
-                Err(anyhow::anyhow!("Missing dictionary")),
+                [(Ok(spelling::Corrections::new()), vietnamese)],
                 &editor,
-                &Default::default(),
+                cx,
+            );
+            assert!(s.spell.unavailable.is_none() && s.spell.found.is_empty());
+            s.finish_spelling(
+                [(
+                    Err(anyhow::anyhow!("Spelling service interrupted")),
+                    Default::default(),
+                )],
+                &editor,
                 cx,
             );
             assert!(s.spell.unavailable.is_some());

@@ -1,3 +1,4 @@
+mod language;
 use super::*;
 use crate::exercise::{Driver, sandbox};
 
@@ -15,7 +16,9 @@ impl Workspace {
         self.save_settings(cx);
         cx.spawn_in(w, async move |this, cx| {
             let mut d = Driver::new(this, cx);
-            let result = if dir.join("menu-activity").is_file() {
+            let result = if dir.join("language-activity").is_file() {
+                Self::exercise_language(&mut d).await
+            } else if dir.join("menu-activity").is_file() {
                 Self::exercise_menus(&mut d).await
             } else if dir.join("git-activity").is_file() {
                 Self::exercise_git(&mut d).await
@@ -381,7 +384,7 @@ impl Workspace {
             "Repeated Settings must reuse the window"
         );
         for size in [17, 14] {
-            prefs.click(912., 184.).await?;
+            prefs.click(912., 242.).await?;
             prefs.key("cmd-a").await?;
             prefs.type_text(&size.to_string()).await?;
             prefs.key("enter").await?;

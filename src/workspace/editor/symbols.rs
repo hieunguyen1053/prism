@@ -9,7 +9,14 @@ struct Symbol {
     package: Option<&'static str>,
 }
 
-const GROUPS: [&str; 6] = ["All", "Greek", "Operators", "Relations", "Arrows", "Sets"];
+const GROUPS: [&str; 6] = [
+    "symbol.all",
+    "symbol.greek",
+    "symbol.operators",
+    "symbol.relations",
+    "symbol.arrows",
+    "symbol.sets",
+];
 macro_rules! catalog {
     ($($group:literal => [$($glyph:literal $name:literal $command:literal $(+ $package:literal)?),+ $(,)?]),+ $(,)?)=>{
         &[$($(Symbol {glyph:$glyph,name:$name,command:concat!("\\",$command),group:$group,package:catalog!(@pkg $($package)?)},)+)+]
@@ -19,56 +26,59 @@ macro_rules! catalog {
 }
 
 static SYMBOLS: &[Symbol] = catalog! {
-    "Greek"=>[
-        "α" "Alpha" "alpha", "β" "Beta" "beta", "γ" "Gamma" "gamma", "δ" "Delta" "delta",
-        "ϵ" "Epsilon" "epsilon", "ε" "Variant epsilon" "varepsilon", "ζ" "Zeta" "zeta", "η" "Eta" "eta",
-        "θ" "Theta" "theta", "ϑ" "Variant theta" "vartheta", "ι" "Iota" "iota", "κ" "Kappa" "kappa",
-        "λ" "Lambda" "lambda", "μ" "Mu" "mu", "ν" "Nu" "nu", "ξ" "Xi" "xi", "π" "Pi" "pi",
-        "ρ" "Rho" "rho", "σ" "Sigma" "sigma", "τ" "Tau" "tau", "υ" "Upsilon" "upsilon",
-        "ϕ" "Phi" "phi", "φ" "Variant phi" "varphi", "χ" "Chi" "chi", "ψ" "Psi" "psi", "ω" "Omega" "omega",
-        "Γ" "Capital gamma" "Gamma", "Δ" "Capital delta" "Delta", "Θ" "Capital theta" "Theta",
-        "Λ" "Capital lambda" "Lambda", "Ξ" "Capital xi" "Xi", "Π" "Capital pi" "Pi",
-        "Σ" "Capital sigma" "Sigma", "Υ" "Capital upsilon" "Upsilon", "Φ" "Capital phi" "Phi",
-        "Ψ" "Capital psi" "Psi", "Ω" "Capital omega" "Omega"
+    "symbol.greek"=>[
+        "α" "symbol.alpha" "alpha", "β" "symbol.beta" "beta", "γ" "symbol.gamma" "gamma", "δ" "symbol.delta" "delta",
+        "ϵ" "symbol.epsilon" "epsilon", "ε" "symbol.variant_epsilon" "varepsilon", "ζ" "symbol.zeta" "zeta", "η" "symbol.eta" "eta",
+        "θ" "symbol.theta" "theta", "ϑ" "symbol.variant_theta" "vartheta", "ι" "symbol.iota" "iota", "κ" "symbol.kappa" "kappa",
+        "λ" "symbol.lambda" "lambda", "μ" "symbol.mu" "mu", "ν" "symbol.nu" "nu", "ξ" "symbol.xi" "xi", "π" "symbol.pi" "pi",
+        "ρ" "symbol.rho" "rho", "σ" "symbol.sigma" "sigma", "τ" "symbol.tau" "tau", "υ" "symbol.upsilon" "upsilon",
+        "ϕ" "symbol.phi" "phi", "φ" "symbol.variant_phi" "varphi", "χ" "symbol.chi" "chi", "ψ" "symbol.psi" "psi", "ω" "symbol.omega" "omega",
+        "Γ" "symbol.capital_gamma" "Gamma", "Δ" "symbol.capital_delta" "Delta", "Θ" "symbol.capital_theta" "Theta",
+        "Λ" "symbol.capital_lambda" "Lambda", "Ξ" "symbol.capital_xi" "Xi", "Π" "symbol.capital_pi" "Pi",
+        "Σ" "symbol.capital_sigma" "Sigma", "Υ" "symbol.capital_upsilon" "Upsilon", "Φ" "symbol.capital_phi" "Phi",
+        "Ψ" "symbol.capital_psi" "Psi", "Ω" "symbol.capital_omega" "Omega"
     ],
-    "Operators"=>[
-        "±" "Plus or minus" "pm", "∓" "Minus or plus" "mp", "×" "Multiply" "times", "÷" "Divide" "div",
-        "⋅" "Dot product" "cdot", "⊗" "Tensor product" "otimes", "⊕" "Direct sum" "oplus",
-        "∑" "Summation" "sum", "∏" "Product" "prod", "∫" "Integral" "int",
-        "∬" "Double integral" "iint" + "amsmath", "∭" "Triple integral" "iiint" + "amsmath",
-        "∮" "Contour integral" "oint", "∂" "Partial derivative" "partial", "∇" "Nabla" "nabla",
-        "∞" "Infinity" "infty", "∧" "Logical and" "land", "∨" "Logical or" "lor", "¬" "Negation" "neg"
+    "symbol.operators"=>[
+        "±" "symbol.plus_or_minus" "pm", "∓" "symbol.minus_or_plus" "mp", "×" "symbol.multiply" "times", "÷" "symbol.divide" "div",
+        "⋅" "symbol.dot_product" "cdot", "⊗" "symbol.tensor_product" "otimes", "⊕" "symbol.direct_sum" "oplus",
+        "∑" "symbol.summation" "sum", "∏" "symbol.product" "prod", "∫" "symbol.integral" "int",
+        "∬" "symbol.double_integral" "iint" + "amsmath", "∭" "symbol.triple_integral" "iiint" + "amsmath",
+        "∮" "symbol.contour_integral" "oint", "∂" "symbol.partial_derivative" "partial", "∇" "symbol.nabla" "nabla",
+        "∞" "symbol.infinity" "infty", "∧" "symbol.logical_and" "land", "∨" "symbol.logical_or" "lor", "¬" "symbol.negation" "neg"
     ],
-    "Relations"=>[
-        "≤" "Less than or equal" "leq", "≥" "Greater than or equal" "geq", "≠" "Not equal" "neq",
-        "≈" "Approximately equal" "approx", "≡" "Equivalent" "equiv", "∝" "Proportional" "propto",
-        "≅" "Congruent" "cong", "≪" "Much less than" "ll", "≫" "Much greater than" "gg",
-        "∼" "Similar" "sim", "∴" "Therefore" "therefore" + "amssymb", "∵" "Because" "because" + "amssymb"
+    "symbol.relations"=>[
+        "≤" "symbol.less_than_or_equal" "leq", "≥" "symbol.greater_than_or_equal" "geq", "≠" "symbol.not_equal" "neq",
+        "≈" "symbol.approximately_equal" "approx", "≡" "symbol.equivalent" "equiv", "∝" "symbol.proportional" "propto",
+        "≅" "symbol.congruent" "cong", "≪" "symbol.much_less_than" "ll", "≫" "symbol.much_greater_than" "gg",
+        "∼" "symbol.similar" "sim", "∴" "symbol.therefore" "therefore" + "amssymb", "∵" "symbol.because" "because" + "amssymb"
     ],
-    "Arrows"=>[
-        "←" "Left arrow" "leftarrow", "→" "Right arrow" "rightarrow", "↔" "Left right arrow" "leftrightarrow",
-        "⇐" "Double left arrow" "Leftarrow", "⇒" "Implies" "Rightarrow", "⇔" "If and only if" "Leftrightarrow",
-        "↑" "Up arrow" "uparrow", "↓" "Down arrow" "downarrow", "↦" "Maps to" "mapsto"
+    "symbol.arrows"=>[
+        "←" "symbol.left_arrow" "leftarrow", "→" "symbol.right_arrow" "rightarrow", "↔" "symbol.left_right_arrow" "leftrightarrow",
+        "⇐" "symbol.double_left_arrow" "Leftarrow", "⇒" "symbol.implies" "Rightarrow", "⇔" "symbol.if_and_only_if" "Leftrightarrow",
+        "↑" "symbol.up_arrow" "uparrow", "↓" "symbol.down_arrow" "downarrow", "↦" "symbol.maps_to" "mapsto"
     ],
-    "Sets"=>[
-        "∈" "Element of" "in", "∉" "Not an element of" "notin", "∩" "Intersection" "cap",
-        "∪" "Union" "cup", "⊂" "Subset" "subset", "⊆" "Subset or equal" "subseteq",
-        "⊃" "Superset" "supset", "⊇" "Superset or equal" "supseteq", "∅" "Empty set" "emptyset",
-        "∀" "For all" "forall", "∃" "Exists" "exists", "∄" "Does not exist" "nexists" + "amssymb",
-        "ℝ" "Real numbers" "mathbb{R}" + "amsfonts", "ℤ" "Integers" "mathbb{Z}" + "amsfonts",
-        "ℕ" "Natural numbers" "mathbb{N}" + "amsfonts", "ℂ" "Complex numbers" "mathbb{C}" + "amsfonts"
+    "symbol.sets"=>[
+        "∈" "symbol.element_of" "in", "∉" "symbol.not_an_element_of" "notin", "∩" "symbol.intersection" "cap",
+        "∪" "symbol.union" "cup", "⊂" "symbol.subset" "subset", "⊆" "symbol.subset_or_equal" "subseteq",
+        "⊃" "symbol.superset" "supset", "⊇" "symbol.superset_or_equal" "supseteq", "∅" "symbol.empty_set" "emptyset",
+        "∀" "symbol.for_all" "forall", "∃" "symbol.exists" "exists", "∄" "symbol.does_not_exist" "nexists" + "amssymb",
+        "ℝ" "symbol.real_numbers" "mathbb{R}" + "amsfonts", "ℤ" "symbol.integers" "mathbb{Z}" + "amsfonts",
+        "ℕ" "symbol.natural_numbers" "mathbb{N}" + "amsfonts", "ℂ" "symbol.complex_numbers" "mathbb{C}" + "amsfonts"
     ],
 };
 
 fn matches(query: &str, group: usize) -> Vec<&'static Symbol> {
     let raw = query.trim();
-    let query = raw.to_lowercase();
+    let query = crate::i18n::search_key(raw);
     let mut result = SYMBOLS
         .iter()
         .filter(|s| {
             (group == 0 || GROUPS[group] == s.group)
                 && (s.glyph == raw
-                    || s.name.to_lowercase().contains(&query)
+                    || crate::i18n::search_key(tr!(s.name)).contains(&query)
+                    || crate::i18n::text_in("en", s.name)
+                        .to_lowercase()
+                        .contains(&query)
                     || s.command.to_lowercase().contains(&query))
         })
         .collect::<Vec<_>>();
@@ -86,7 +96,7 @@ pub(in crate::workspace) struct Symbols {
 
 impl Symbols {
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let input = input("Name, symbol or LaTeX command…", w, cx);
+        let input = input("input.symbol", w, cx);
         cx.subscribe_in(&input, w, |s, _, event: &InputEvent, w, cx| {
             if s.dialog != Some(Dialog::Symbols) {
                 return;
@@ -163,11 +173,7 @@ impl Workspace {
             .active_editor()
             .is_some_and(|e| e.entity_id() == id && e.read(cx).text() == &source)
         {
-            self.msg(
-                "The source changed. Select the insertion point again.",
-                true,
-                cx,
-            );
+            self.msg(tr!("symbols.changed"), true, cx);
             return;
         }
         let mut command = symbol.command.to_owned();
@@ -190,7 +196,7 @@ impl Workspace {
         for (i, name) in GROUPS.iter().enumerate() {
             filters = filters.child(
                 button(("symbol-group", i))
-                    .label(*name)
+                    .label(tr!(*name))
                     .when(i == state.group, |v| v.bg(p.active))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         s.symbols.group = i;
@@ -211,7 +217,7 @@ impl Workspace {
                 center()
                     .py(px(24.))
                     .text_color(p.muted)
-                    .child("No matching symbols"),
+                    .child(tr!("symbols.empty")),
             )
         }
         for (i, symbol) in items.into_iter().enumerate() {
@@ -227,10 +233,12 @@ impl Workspace {
                     .cursor_pointer()
                     .hover(move |r| r.bg(p.hover))
                     .child(center().w(px(36.)).child(label(symbol.glyph, 22., 30.)))
-                    .child(label(symbol.name, 14., 20.).truncate())
+                    .child(label(tr!(symbol.name), 14., 20.).truncate())
                     .child(spacer())
                     .when_some(symbol.package, |s, pkg| {
-                        s.child(label(format!("Requires {pkg}"), 12., 18.).text_color(p.muted))
+                        s.child(
+                            label(tr!("symbols.requires", pkg = pkg), 12., 18.).text_color(p.muted),
+                        )
                     })
                     .child(
                         label(symbol.command, 13., 18.)
@@ -241,11 +249,30 @@ impl Workspace {
                     .on_click(cx.listener(move |s, _, w, cx| s.insert_symbol(symbol, w, cx))),
             );
         }
-        overlay().child(col().w(px(620.)).max_w(relative(0.95)).bg(p.card).rounded(px(18.)).p(px(16.)).gap(px(10.)).shadow(panel_shadows().to_vec())
-            .on_mouse_down_out(cx.listener(|s,_,w,cx|s.cancel_symbols(w,cx)))
-            .child(row().child(title("Math symbols")).child(spacer()).child(icon_btn("close-symbols","x",p).on_click(cx.listener(|s,_,w,cx|s.cancel_symbols(w,cx)))))
-            .child(field(&state.input,p)).child(filters).child(list)
-            .child(label("Enter inserts the selected command. Add any required package in the preamble.",12.,18.).text_color(p.muted)))
+        overlay().child(
+            col()
+                .w(px(620.))
+                .max_w(relative(0.95))
+                .bg(p.card)
+                .rounded(px(18.))
+                .p(px(16.))
+                .gap(px(10.))
+                .shadow(panel_shadows().to_vec())
+                .on_mouse_down_out(cx.listener(|s, _, w, cx| s.cancel_symbols(w, cx)))
+                .child(
+                    row()
+                        .child(title(tr!("editor.symbols")))
+                        .child(spacer())
+                        .child(
+                            icon_btn("close-symbols", "x", p)
+                                .on_click(cx.listener(|s, _, w, cx| s.cancel_symbols(w, cx))),
+                        ),
+                )
+                .child(field(&state.input, p))
+                .child(filters)
+                .child(list)
+                .child(label(tr!("symbols.note"), 12., 18.).text_color(p.muted)),
+        )
     }
 }
 
@@ -266,6 +293,10 @@ mod tests {
             .map(|s| s.command)
             .collect::<std::collections::HashSet<_>>();
         assert_eq!(names.len(), SYMBOLS.len());
+        for symbol in SYMBOLS {
+            assert!(!symbol.command.contains('.'), "{}", symbol.command);
+            assert_ne!(crate::i18n::text_in("en", symbol.name), symbol.name);
+        }
     }
 }
 

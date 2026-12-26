@@ -4,7 +4,7 @@ use crate::{
     storage::{Provider, Settings, Store},
 };
 use anyhow::{Result, ensure};
-use chrono::{Local, Utc};
+use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -213,16 +213,7 @@ pub struct Summary {
 }
 impl Summary {
     pub fn ago(&self) -> String {
-        let age = Utc::now().timestamp() - self.time;
-        match age {
-            ..60 => "just now".into(),
-            60..3600 => format!("{}m ago", age / 60),
-            3600..86400 => format!("{}h ago", age / 3600),
-            86400..604800 => format!("{}d ago", age / 86400),
-            _ => chrono::DateTime::from_timestamp(self.time, 0)
-                .map(|d| d.with_timezone(&Local).format("%b %-d").to_string())
-                .unwrap_or_default(),
-        }
+        crate::i18n::ago(self.time)
     }
 }
 /// Endpoint changes or a different account must never silently replay the previous transcript.

@@ -146,7 +146,7 @@ impl Workspace {
         let mut panel = col().flex_1();
         let Some(report) = &status.report else {
             return panel.child(
-                label("Checking citations…", 13., 20.)
+                label(tr!("citations.checking"), 13., 20.)
                     .p(px(20.))
                     .text_color(p.secondary),
             );
@@ -173,7 +173,7 @@ impl Workspace {
                     .text_color(p.secondary),
                 );
         } else {
-            summary = summary.child(title("Citation check unavailable"));
+            summary = summary.child(title(tr!("citations.unavailable_check")));
         }
         panel = panel.child(
             row()
@@ -187,7 +187,7 @@ impl Workspace {
                 .child(summary)
                 .child(
                     icon_btn("recheck-citations", "refresh-cw", p)
-                        .tooltip("Check citations again")
+                        .tooltip(tr!("citations.retry"))
                         .disabled(status.task.is_some())
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.refresh_citations(cx);
@@ -212,7 +212,7 @@ impl Workspace {
                         0x15803d
                     })))
                     .child(
-                        label("No missing, duplicate or unused keys found.", 13., 19.)
+                        label(tr!("citations.success"), 13., 19.)
                             .flex_1()
                             .text_color(p.secondary),
                     ),
@@ -221,7 +221,7 @@ impl Workspace {
         if !report.notes.is_empty() {
             let mut notes = col().px(px(20.)).pt(px(16.)).gap(px(6.)).flex_shrink_0();
             if !report.root.is_empty() {
-                notes = notes.child(title("Incomplete coverage"));
+                notes = notes.child(title(tr!("citations.incomplete")));
             }
             for note in &report.notes {
                 notes = notes.child(label(note.clone(), 13., 18.).text_color(p.secondary));
@@ -240,16 +240,16 @@ impl Workspace {
                 group = Some((f.issue, f.uncertain));
                 let (name, symbol, color) = match f.issue {
                     Issue::Missing => (
-                        "Missing",
+                        tr!("citations.missing"),
                         "circle-alert",
                         rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into(),
                     ),
                     Issue::Duplicate => (
-                        "Duplicate",
+                        tr!("citations.duplicate"),
                         "copy",
                         rgb(if p.dark { 0xfbbf24 } else { 0xb45309 }).into(),
                     ),
-                    Issue::Unused => ("Unused", "circle", p.muted),
+                    Issue::Unused => (tr!("citations.unused"), "circle", p.muted),
                 };
                 list = list.child(
                     row()
@@ -265,7 +265,9 @@ impl Workspace {
                         }))
                         .child(title(name))
                         .when(f.uncertain, |s| {
-                            s.child(label("Needs verification", 12., 18.).text_color(p.secondary))
+                            s.child(
+                                label(tr!("citations.verify"), 12., 18.).text_color(p.secondary),
+                            )
                         }),
                 );
             }
@@ -285,7 +287,7 @@ impl Workspace {
                     .child(spacer())
                     .child(
                         icon_btn("previous-findings", "chevron-left", p)
-                            .tooltip("Previous page")
+                            .tooltip(tr!("common.previous_page"))
                             .disabled(status.page == 0)
                             .on_click(cx.listener(|s, _, _, cx| {
                                 s.tools.citations.page = s.tools.citations.page.saturating_sub(1);
@@ -295,7 +297,7 @@ impl Workspace {
                     .child(label(format!("{} / {pages}", status.page + 1), 12., 18.))
                     .child(
                         icon_btn("more-findings", "chevron-right", p)
-                            .tooltip("Next page")
+                            .tooltip(tr!("common.next_page"))
                             .disabled(status.page + 1 == pages)
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.tools.citations.page =

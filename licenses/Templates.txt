@@ -1,0 +1,31 @@
+Vietnamese document templates
+=============================
+
+The following LaTeX templates, accompanying examples and their rendered previews
+are distributed separately under Creative Commons Attribution 4.0
+International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Downloaded from the Overleaf gallery on 2026-12-26. The following credits,
+source links and changes apply to the individual templates. All were
+adapted to normalize Unicode input in XeTeX and compiled with Tectonic.
+No endorsement by the authors or institutions is implied.
+
+vietnamese-report — Template báo cáo ĐHCNTT - ĐHQGTPHCM
+Ho Sy Tuyen
+https://www.overleaf.com/latex/templates/template-bao-cao-dhcntt-dhqgtphcm/hxcjxvvhvcbb
+Replaced institutional artwork and example photo with editable placeholders. Enabled Unicode Vietnamese.
+
+vietnamese-cv — Lý lịch khoa học
+Duc A. Hoang
+https://www.overleaf.com/latex/templates/ly-lich-khoa-hoc/tgxzgkzdsbpk
+Restored sample publications from the published PDF as editable lists instead of requiring Biber.
+
+Test fixture (source distribution only)
+---------------------------------------
+tests/fixtures/paper-vietnamese — Vietnamese adaptation of Example latex paper
+Eduardo Balbinot
+https://www.overleaf.com/latex/templates/example-latex-paper/ykwtcmwwdwcq
+Added Vietnamese Babel settings, a sample study of rainfall, a table and
+an equation. Replaced the external bibliography with an illustrative entry.

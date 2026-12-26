@@ -29,11 +29,12 @@ impl Workspace {
 
     pub(in crate::workspace) fn export_final(&mut self, cx: &mut Context<Self>) {
         if !self.can_export_final() {
-            self.msg(
-                "Recompile normally to export an up-to-date final PDF.",
-                true,
-                cx,
-            );
+            let message = if self.build.draft {
+                tr!("export.draft")
+            } else {
+                tr!("export.recompile")
+            };
+            self.msg(message, true, cx);
             return;
         }
         let report = self.build.report.clone().unwrap();
@@ -62,16 +63,14 @@ impl Workspace {
                     && Arc::ptr_eq(&s.preview.data, &bytes)
             });
             if !valid.unwrap_or(false) {
-                let _ = this.update(cx, |s, cx| {
-                    s.error("Preview changed. Recompile and export again.", cx)
-                });
+                let _ = this.update(cx, |s, cx| s.error(tr!("export.changed"), cx));
                 return;
             }
             let result = cx
                 .background_spawn(async move { copy_final(&root, &report, &bytes, &dest) })
                 .await;
             let _ = this.update(cx, |s, cx| match result {
-                Ok(()) => s.msg("Final PDF exported.", false, cx),
+                Ok(()) => s.msg(tr!("export.saved"), false, cx),
                 Err(e) => s.error(e, cx),
             });
         })
@@ -173,16 +172,15 @@ fn copy_final(root: &Path, report: &compiler::Report, bytes: &[u8], dest: &Path)
         dest.extension()
             .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
             && !dest.is_symlink(),
-        "Choose a PDF destination."
+        "{}",
+        tr!("export.destination")
     );
-    let name = report
-        .pdf
-        .as_deref()
-        .context("Recompile to generate a final PDF.")?;
+    let name = report.pdf.as_deref().context(tr!("export.missing"))?;
     let output = project::project_path(root, name)?;
     ensure!(
         report.current(root)? && fs::read(&output)? == bytes,
-        "Sources or output changed. Recompile before exporting."
+        "{}",
+        tr!("export.outdated")
     );
     if dest != output {
         project::atomic_write(dest, bytes)?

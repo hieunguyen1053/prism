@@ -150,21 +150,61 @@ fn symbol(name: &str) -> &'static str {
 fn description(title: &str, running: bool, result: Outcome) -> String {
     let (name, target) = parts(title);
     let (now, past, noun) = match name {
-        "Read" => ("Reading", "Read", "Read"),
-        "Grep" => ("Searching for", "Searched for", "Search"),
-        "Glob" => ("Listing files", "Listed files", "File listing"),
-        "Edit" => ("Editing", "Edited", "Edit"),
-        "Write" => ("Writing", "Wrote", "Write"),
-        "LaTeX check" => ("Checking LaTeX", "Checked LaTeX", "LaTeX check"),
-        "request_user_input" => ("Asking a question", "Asked a question", "Question"),
-        "update_plan" => ("Updating plan", "Updated plan", "Plan"),
-        "Bash" if target.is_empty() => ("Running command", "Ran a command", "Command"),
-        "Bash" => ("Running", "Ran", "Command"),
+        "Read" => (
+            tr!("activity.reading"),
+            tr!("activity.read"),
+            tr!("activity.read"),
+        ),
+        "Grep" => (
+            tr!("activity.searching"),
+            tr!("activity.searched"),
+            tr!("activity.search"),
+        ),
+        "Glob" => (
+            tr!("activity.listing"),
+            tr!("activity.listed"),
+            tr!("activity.listing_title"),
+        ),
+        "Edit" => (
+            tr!("activity.editing"),
+            tr!("activity.edited"),
+            tr!("menu.edit"),
+        ),
+        "Write" => (
+            tr!("activity.writing"),
+            tr!("activity.wrote"),
+            tr!("activity.write"),
+        ),
+        "LaTeX check" => (
+            tr!("activity.checking"),
+            tr!("activity.checked"),
+            tr!("activity.check"),
+        ),
+        "request_user_input" => (
+            tr!("activity.asking"),
+            tr!("activity.asked"),
+            tr!("activity.question"),
+        ),
+        "update_plan" => (
+            tr!("activity.updating"),
+            tr!("activity.updated"),
+            tr!("activity.plan"),
+        ),
+        "Bash" if target.is_empty() => (
+            tr!("activity.running_command"),
+            tr!("activity.ran_command"),
+            tr!("activity.command"),
+        ),
+        "Bash" => (
+            tr!("activity.running"),
+            tr!("activity.ran"),
+            tr!("activity.command"),
+        ),
         _ => (name, name, name),
     };
     let action = match result {
-        Outcome::Declined => format!("{noun} declined"),
-        Outcome::Failed => format!("{noun} failed"),
+        Outcome::Declined => tr!("activity.declined", noun = noun),
+        Outcome::Failed => tr!("activity.failed", noun = noun),
         Outcome::Done => if running { now } else { past }.to_owned(),
     };
     let target = target.lines().next().unwrap_or_default();
@@ -220,11 +260,27 @@ fn summary(messages: &[Message]) -> String {
     }
     let mut items = Vec::new();
     for (count, single, plural) in [
-        (read.len(), "read a file", "read files"),
-        (searches, "searched files", "searched files"),
-        (edited.len(), "edited a file", "edited files"),
-        (commands, "ran a command", "ran commands"),
-        (builds, "checked LaTeX", "checked LaTeX"),
+        (
+            read.len(),
+            tr!("activity.read_one"),
+            tr!("activity.read_many"),
+        ),
+        (
+            searches,
+            tr!("activity.searched_files"),
+            tr!("activity.searched_files"),
+        ),
+        (
+            edited.len(),
+            tr!("activity.edit_one"),
+            tr!("activity.edit_many"),
+        ),
+        (commands, tr!("activity.run_one"), tr!("activity.run_many")),
+        (
+            builds,
+            tr!("activity.checked_group"),
+            tr!("activity.checked_group"),
+        ),
     ] {
         if count > 0 {
             items.push(if count == 1 { single } else { plural }.to_owned());
@@ -244,20 +300,18 @@ fn result_content(name: &str, detail: &str) -> (String, Option<(String, usize)>)
         && let Some(success) = value["success"].as_bool()
     {
         let status = if success {
-            "Build succeeded"
+            tr!("activity.success")
         } else {
-            "Build failed"
+            tr!("activity.failure")
         };
         let mut result = format!("{status} · {} ms", value["elapsed_ms"]);
         if let Some(pdf) = value["pdf"].as_str() {
             result.push_str(&format!("\n{pdf}"));
         }
-        for (key, singular) in [("errors", "error"), ("warnings", "warning")] {
+        for (key, category) in [("errors", "noun.errors"), ("warnings", "noun.warnings")] {
             if let Some(count) = value[key].as_u64().filter(|n| *n > 0) {
-                result.push_str(&format!(
-                    "\n{count} {singular}{}",
-                    if count == 1 { "" } else { "s" }
-                ));
+                result.push('\n');
+                result.push_str(&crate::i18n::count(category, count as usize));
             }
         }
         let mut first_issue = None;
@@ -273,7 +327,7 @@ fn result_content(name: &str, detail: &str) -> (String, Option<(String, usize)>)
                 }
                 let location = match (file, number) {
                     (Some(file), Some(line)) => format!("{file}:{line}"),
-                    (None, Some(line)) => format!("Line {line}"),
+                    (None, Some(line)) => tr!("common.line", line = line),
                     (file, None) => file.unwrap_or_default().to_owned(),
                 };
                 let text = issue["message"].as_str().unwrap_or_default();
@@ -291,7 +345,7 @@ fn result_content(name: &str, detail: &str) -> (String, Option<(String, usize)>)
             }
         }
         if let Some(count) = value["omitted"].as_u64().filter(|count| *count > 0) {
-            result.push_str(&format!("\n{count} more in Tools → Log"));
+            result.push_str(&tr!("activity.more", count = count));
         }
         if let Some(reason) = value["repair_status"].as_str() {
             result.push_str(&format!("\n{reason}"));
@@ -299,7 +353,7 @@ fn result_content(name: &str, detail: &str) -> (String, Option<(String, usize)>)
         return (result, first_issue);
     }
     let text = if detail.is_empty() {
-        "No output".into()
+        tr!("activity.empty").into()
     } else {
         detail.trim_end_matches('\n').to_owned()
     };
@@ -310,9 +364,9 @@ impl Workspace {
     pub(super) fn live_activity(&self, p: Palette, cx: &App) -> Div {
         let pending = &self.chat.pending_tools;
         let text = match pending.as_slice() {
-            [] => "Working…".into(),
+            [] => tr!("activity.working").into(),
             [call] => description(call, true, Outcome::Done),
-            calls => format!("Running {} tools", calls.len()),
+            calls => crate::i18n::count("noun.running", calls.len()),
         };
         row()
             .w_full()
@@ -370,10 +424,7 @@ impl Workspace {
     ) -> Div {
         let i = range.start;
         let count = range.len() / 2;
-        let summary = format!(
-            "Asked {count} question{}",
-            if count == 1 { "" } else { "s" }
-        );
+        let summary = crate::i18n::count("noun.questions", count);
         let mut group = col()
             .w_full()
             .flex_shrink_0()
@@ -394,7 +445,7 @@ impl Workspace {
                 .border_color(p.border_heavy);
             for pair in self.chat.current.messages[range].as_chunks::<2>().0 {
                 let answer = if pair[1].text.is_empty() {
-                    "No answer provided".into()
+                    tr!("activity.unanswered").into()
                 } else {
                     pair[1].text.clone()
                 };
@@ -420,7 +471,7 @@ impl Workspace {
         let active = plan.active();
         let current = active.map(|n| n + 1).unwrap_or(count);
         let open = self.chat.open_tool.contains(&i);
-        let text = format!("Step {current} / {count}");
+        let text = tr!("activity.step", current = current, count = count);
         let heading = row()
             .gap(px(7.))
             .w_full()
@@ -429,7 +480,11 @@ impl Workspace {
                     .with_size(px(16.))
                     .color(rgb(BLUE))
                     .value(100. * completed as f32 / count as f32)
-                    .accessibility_label(format!("{completed} of {count} steps completed")),
+                    .accessibility_label(tr!(
+                        "activity.completed",
+                        completed = completed,
+                        count = count
+                    )),
             )
             .child(label(text.clone(), UI_FONT_SIZE, UI_LINE_HEIGHT).flex_shrink_0())
             .when_some(active, |d, n| {
@@ -465,7 +520,7 @@ impl Workspace {
                 .p_0()
                 .font_weight(FontWeight::NORMAL)
                 .text_color(p.secondary)
-                .accessibility_label(format!("Plan, {text}"))
+                .accessibility_label(tr!("activity.plan_label", text = text))
                 .child(heading)
                 .on_click(cx.listener(move |s, _, _, cx| {
                     if !s.chat.open_tool.insert(i) {
@@ -561,11 +616,15 @@ impl Workspace {
             .child(
                 label(
                     match name {
-                        "Grep" => "Search",
-                        "Glob" => "Files",
-                        "Bash" => "Command",
-                        "update_plan" => "Plan",
-                        "request_user_input" => "Question",
+                        "Grep" => tr!("activity.search"),
+                        "Glob" => tr!("command.files"),
+                        "Read" => tr!("activity.read"),
+                        "Write" => tr!("activity.write"),
+                        "Edit" => tr!("menu.edit"),
+                        "LaTeX check" => tr!("activity.check"),
+                        "Bash" => tr!("activity.command"),
+                        "update_plan" => tr!("activity.plan"),
+                        "request_user_input" => tr!("activity.question"),
                         _ => name,
                     }
                     .to_owned(),
@@ -589,10 +648,10 @@ impl Workspace {
             bar = bar.child(
                 icon_btn(("tool-open", i), "arrow-up-right", p)
                     .size(px(24.))
-                    .tooltip(
-                        destination
-                            .map_or_else(|| "Open file".to_owned(), |loc| format!("Go to {loc}")),
-                    )
+                    .tooltip(destination.map_or_else(
+                        || tr!("common.open_file").to_owned(),
+                        |loc| tr!("activity.goto", loc = loc),
+                    ))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         if let Some((_, line)) = &issue {
                             s.jump(&path, *line, w, cx);
@@ -617,7 +676,7 @@ impl Workspace {
         bar = bar.child(
             icon_btn(("tool-copy", i), "copy", p)
                 .size(px(24.))
-                .tooltip("Copy output")
+                .tooltip(tr!("activity.copy"))
                 .on_click(cx.listener(move |s, _, _, cx| {
                     if let Some(m) = s.chat.current.messages.get(i) {
                         cx.write_to_clipboard(ClipboardItem::new_string(m.detail.clone()));

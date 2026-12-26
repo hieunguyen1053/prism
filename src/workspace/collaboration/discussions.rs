@@ -19,7 +19,7 @@ pub(super) struct Discussions {
 
 impl Discussions {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let field = input("Write a comment…", w, cx);
+        let field = input("input.comment", w, cx);
         cx.subscribe_in(&field, w, |s, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::PressEnter { .. })
                 && s.panel == Panel::Version
@@ -114,11 +114,11 @@ impl Workspace {
             .and_then(|b| b.tip);
         self.collaboration.discussions.confirm = false;
         self.collaboration.working(match job {
-            Work::Refresh(_) => "Loading discussions…",
-            Work::Import(_) => "Importing earlier comments…",
-            Work::Post(..) => "Saving locally…",
-            Work::Fetch(_) => "Fetching discussions…",
-            Work::Publish(..) => "Publishing discussions…",
+            Work::Refresh(_) => tr!("comments.loading"),
+            Work::Import(_) => tr!("comments.importing"),
+            Work::Post(..) => tr!("comments.saving"),
+            Work::Fetch(_) => tr!("comments.fetching"),
+            Work::Publish(..) => tr!("comments.publishing"),
         });
         let root = self.root.clone();
         let sources = self
@@ -136,19 +136,19 @@ impl Workspace {
                         Work::Refresh(_) => "",
                         Work::Import(previous) => {
                             comments::import_previous(&root, expected, previous)?;
-                            "Imported earlier comments into local Git Notes."
+                            tr!("comments.imported")
                         }
                         Work::Post(id, change) => {
                             comments::record(&root, expected, id.as_deref(), change)?;
-                            "Saved locally. Publish to share discussions."
+                            tr!("comments.saved")
                         }
                         Work::Fetch(remote) => {
                             comments::fetch(&root, &remote, account.as_ref())?;
-                            "Fetched discussions. Manuscript files are unchanged."
+                            tr!("comments.fetched")
                         }
                         Work::Publish(remote, tip) => {
                             comments::publish(&root, &remote, tip, account.as_ref())?;
-                            "Published discussion notes."
+                            tr!("comments.published")
                         }
                     };
                     let board = comments::load(&root)?;
@@ -191,16 +191,16 @@ impl Workspace {
             .discussions
             .board
             .as_ref()
-            .context("Open the Git project first.")?
+            .context(tr!("comments.open_project"))?
             .revision;
         let tab = self
             .active_tab()
             .filter(|t| t.merge.is_none() && !t.large)
-            .context("Open a text source and select a passage.")?;
+            .context(tr!("comments.select_source"))?;
         let range = tab
             .editor
             .as_ref()
-            .context("Select source text.")?
+            .context(tr!("comments.select_text"))?
             .read(cx)
             .selected_range();
         Anchor::new(revision, &tab.rel, &tab.syntax.text, range)
@@ -218,7 +218,7 @@ impl Workspace {
         }
         let state = &mut self.collaboration.discussions;
         if state.draft.is_some() && !value(&state.field, cx).is_empty() {
-            self.msg("Post or cancel the current comment first.", true, cx);
+            self.msg(tr!("comments.pending"), true, cx);
             return;
         }
         state.draft = Some(draft);
@@ -255,23 +255,23 @@ impl Workspace {
             .board
             .as_ref()
             .and_then(|b| b.threads.iter().find(|t| t.id == id))
-            .context("Refresh discussions.")?;
+            .context(tr!("comments.refresh"))?;
         let anchor = thread.anchor.clone();
         let rel = self
             .files
             .iter()
             .find(|f| crate::vcs::relative(&f.rel) == anchor.path && f.kind.is_text())
-            .context("Source is missing. Select a new passage and choose Reattach.")?
+            .context(tr!("comments.missing"))?
             .rel
             .clone();
         self.open_tab(rel.clone(), w, cx);
         let tab = self
             .active_tab()
             .filter(|t| t.rel == rel)
-            .context("Source unavailable")?;
+            .context(tr!("comments.unavailable"))?;
         let range = anchor
             .locate(&tab.syntax.text)
-            .context("Passage missing or ambiguous. Select a new passage and choose Reattach.")?;
+            .context(tr!("comments.reselect"))?;
         let line = latex::line_col(&tab.syntax.text, range.start).0;
         self.jump(&rel, line, w, cx);
         if let Some(editor) = self.active_editor() {
@@ -335,11 +335,11 @@ impl Workspace {
             .flex_wrap()
             .gap(px(8.))
             .w_full()
-            .child(title("Comments"))
-            .child(label(format!("{open} open"), 12., 17.).text_color(p.secondary))
+            .child(title(tr!("comments.title")))
+            .child(label(tr!("comments.open_count", open = open), 12., 17.).text_color(p.secondary))
             .child(spacer())
             .child(
-                button_small("new-discussion", "Comment on selection")
+                button_small("new-discussion", tr!("comments.new"))
                     .on_click(cx.listener(|s, _, w, cx| s.new_discussion(w, cx))),
             );
         let mut list = col()
@@ -352,14 +352,29 @@ impl Workspace {
             .child(header);
         if let Some(previous) = board.previous {
             list = list.child(
-                col().gap(px(6.)).flex_shrink_0()
-                    .child(label("This checkout has earlier Prism comments. Import them into local Git Notes to continue the discussion.", 12., 18.).whitespace_normal().text_color(p.secondary))
-                    .child(row().child(button_small("import-comments", "Import earlier comments")
-                        .on_click(cx.listener(move |s, _, w, cx| s.discussion_work(Work::Import(previous), w, cx))))),
+                col()
+                    .gap(px(6.))
+                    .flex_shrink_0()
+                    .child(
+                        label(tr!("comments.earlier"), 12., 18.)
+                            .whitespace_normal()
+                            .text_color(p.secondary),
+                    )
+                    .child(row().child(
+                        button_small("import-comments", tr!("comments.import")).on_click(
+                            cx.listener(move |s, _, w, cx| {
+                                s.discussion_work(Work::Import(previous), w, cx)
+                            }),
+                        ),
+                    )),
             );
         }
         if board.threads.is_empty() {
-            list=list.child(label("Select a passage in the editor to start a discussion. Your comments stay local until you publish them.",13.,19.).text_color(p.secondary).whitespace_normal());
+            list = list.child(
+                label(tr!("comments.empty"), 13., 19.)
+                    .text_color(p.secondary)
+                    .whitespace_normal(),
+            );
         }
         let page = state.page.min(board.threads.len().saturating_sub(1) / PAGE);
         for (i, thread) in board
@@ -378,10 +393,10 @@ impl Workspace {
                 .child(label(format!("{} / {count}", page + 1), 12., 18.))
                 .child(spacer());
             for (id, text, dest) in [
-                ("threads-prev", "Previous", page.checked_sub(1)),
+                ("threads-prev", tr!("common.previous"), page.checked_sub(1)),
                 (
                     "threads-next",
-                    "Next",
+                    tr!("common.next"),
                     (page + 1 < count).then_some(page + 1),
                 ),
             ] {
@@ -411,7 +426,7 @@ impl Workspace {
                     .threads
                     .iter()
                     .find(|t| &t.id == id)
-                    .map(|t| format!("Reply · {}", t.anchor.quote))
+                    .map(|t| tr!("comments.reply_to", name = t.anchor.quote))
                     .unwrap_or_default(),
             };
             bottom = bottom
@@ -421,24 +436,24 @@ impl Workspace {
                     row()
                         .gap(px(8.))
                         .child(
-                            label(format!("As {}", board.author), 12., 16.)
+                            label(tr!("comments.author", name = board.author), 12., 16.)
                                 .text_color(p.muted)
                                 .flex_1()
                                 .truncate(),
                         )
                         .child(
-                            button_small("cancel-comment", "Cancel").on_click(cx.listener(
-                                |s, _, w, cx| {
+                            button_small("cancel-comment", tr!("common.cancel")).on_click(
+                                cx.listener(|s, _, w, cx| {
                                     if !s.collaboration.busy {
                                         s.collaboration.discussions.draft = None;
                                         set_input(&s.collaboration.discussions.field, "", w, cx);
                                         cx.notify();
                                     }
-                                },
-                            )),
+                                }),
+                            ),
                         )
                         .child(
-                            button_small("post-comment", "Post locally")
+                            button_small("post-comment", tr!("comments.post"))
                                 .on_click(cx.listener(|s, _, w, cx| s.post_comment(w, cx))),
                         ),
                 );
@@ -447,9 +462,36 @@ impl Workspace {
                 && let Some(tip) = board.tip
             {
                 let destination = remote.clone();
-                bottom=bottom.child(label(format!("Publish all discussion history, selected quotes, author names and replies to {} as Git notes?",remote.destination(true)),13.,19.).whitespace_normal())
-                    .child(row().gap(px(8.)).child(button_small("cancel-discussions-push","Cancel").on_click(cx.listener(|s,_,_,cx|{s.collaboration.discussions.confirm=false;cx.notify()})))
-                    .child(button_small("publish-discussions","Confirm publication").on_click(cx.listener(move|s,_,w,cx|s.discussion_work(Work::Publish(destination.clone(),tip),w,cx)))));
+                bottom = bottom
+                    .child(
+                        label(
+                            tr!("comments.confirm", remote = remote.destination(true)),
+                            13.,
+                            19.,
+                        )
+                        .whitespace_normal(),
+                    )
+                    .child(
+                        row()
+                            .gap(px(8.))
+                            .child(
+                                button_small("cancel-discussions-push", tr!("common.cancel"))
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.collaboration.discussions.confirm = false;
+                                        cx.notify()
+                                    })),
+                            )
+                            .child(
+                                button_small("publish-discussions", tr!("comments.publish_all"))
+                                    .on_click(cx.listener(move |s, _, w, cx| {
+                                        s.discussion_work(
+                                            Work::Publish(destination.clone(), tip),
+                                            w,
+                                            cx,
+                                        )
+                                    })),
+                            ),
+                    );
             } else {
                 let from = remote.clone();
                 bottom = bottom
@@ -463,7 +505,7 @@ impl Workspace {
                             .flex_wrap()
                             .gap(px(8.))
                             .child(
-                                button_small("fetch-comments", "Fetch comments")
+                                button_small("fetch-comments", tr!("comments.fetch"))
                                     .tooltip(remote.destination(false))
                                     .on_click(cx.listener(move |s, _, w, cx| {
                                         s.discussion_work(Work::Fetch(from.clone()), w, cx)
@@ -471,27 +513,22 @@ impl Workspace {
                             )
                             .when(board.tip.is_some(), |r| {
                                 r.child(
-                                    button_small("publish-comments", "Publish comments…").on_click(
-                                        cx.listener(|s, _, _, cx| {
+                                    button_small("publish-comments", tr!("comments.publish"))
+                                        .on_click(cx.listener(|s, _, _, cx| {
                                             if !s.collaboration.busy {
                                                 s.collaboration.discussions.confirm = true;
                                                 cx.notify()
                                             }
-                                        }),
-                                    ),
+                                        })),
                                 )
                             }),
                     );
             }
         } else {
             bottom = bottom.child(
-                label(
-                    "Local discussions · Configure a Git remote to share.",
-                    12.,
-                    18.,
-                )
-                .text_color(p.secondary)
-                .whitespace_normal(),
+                label(tr!("comments.configure"), 12., 18.)
+                    .text_color(p.secondary)
+                    .whitespace_normal(),
             );
         }
         panel.child(bottom)
@@ -501,8 +538,8 @@ impl Workspace {
         let a = &thread.anchor;
         let line = self.collaboration.discussions.positions.get(&thread.id);
         let place = match line {
-            Some(n) => format!("{} · line {n}", a.path),
-            None => format!("{} · needs reattachment", a.path),
+            Some(n) => tr!("comments.line", file = a.path, n = n),
+            None => tr!("comments.reattach_title", file = a.path),
         };
         let id = thread.id.clone();
         let mut card = col()
@@ -533,8 +570,16 @@ impl Workspace {
                             .truncate(),
                     )
                     .child(
-                        label(if thread.resolved { "Resolved" } else { "Open" }, 12., 17.)
-                            .text_color(p.muted),
+                        label(
+                            if thread.resolved {
+                                tr!("comments.resolved")
+                            } else {
+                                tr!("comments.open")
+                            },
+                            12.,
+                            17.,
+                        )
+                        .text_color(p.muted),
                     ),
             )
             .child(
@@ -551,7 +596,7 @@ impl Workspace {
                     )
                     .child(
                         label(
-                            format!("{} · original line {}", &a.revision[..8], a.line),
+                            tr!("comments.original", file = &a.revision[..8], line = a.line),
                             11.,
                             16.,
                         )
@@ -572,11 +617,7 @@ impl Workspace {
             .gap(px(8.));
         for note in &thread.notes {
             let when = chrono::DateTime::from_timestamp(note.at, 0)
-                .map(|time| {
-                    time.with_timezone(&chrono::Local)
-                        .format("%d %b · %H:%M")
-                        .to_string()
-                })
+                .map(|time| crate::i18n::timestamp(time.with_timezone(&chrono::Local), false))
                 .unwrap_or_default();
             notes = notes.child(
                 col()
@@ -593,9 +634,13 @@ impl Workspace {
         card = card.child(notes);
         let mut actions = row().flex_wrap().gap(px(6.));
         for (idx, name) in [
-            "Reply",
-            if thread.resolved { "Reopen" } else { "Resolve" },
-            "Reattach",
+            tr!("comments.reply"),
+            if thread.resolved {
+                tr!("comments.reopen")
+            } else {
+                tr!("comments.resolve")
+            },
+            tr!("comments.reattach"),
         ]
         .into_iter()
         .enumerate()

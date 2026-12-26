@@ -38,6 +38,10 @@ macro_rules! commands {
             pub const ALL: &[Self] = &[$(Self::$id),*];
 
             pub fn label(self) -> &'static str {
+                tr!(self.label_key())
+            }
+
+            pub fn label_key(self) -> &'static str {
                 match self { $(Self::$id => $label),* }
             }
 
@@ -46,7 +50,7 @@ macro_rules! commands {
             }
 
             fn item(self) -> MenuItem {
-                match self { $(Self::$id => MenuItem::action($label, $id)),* }
+                match self { $(Self::$id => MenuItem::action(self.label(), $id)),* }
             }
 
             pub fn shortcut(self) -> Option<&'static str> {
@@ -60,74 +64,74 @@ macro_rules! commands {
 }
 
 commands! {
-    Compile => "Recompile", "secondary-enter";
-    CancelBuild => "Cancel Compilation";
-    Draft => "Toggle Draft Preview";
-    ExportPdf => "Export Final PDF…";
-    ProjectSearch => "Project Search…", "secondary-shift-f";
-    ShowSettings => "Settings…", "secondary-,";
-    OpenFile => "Open File by Name…", "secondary-p";
-    Find => "Find in File…", "secondary-f";
-    Replace => "Find and Replace…", "secondary-alt-f";
-    Save => "Save All", "secondary-s";
-    Format => "Format LaTeX", "secondary-shift-i";
-    Comment => "Toggle Comment", "secondary-/";
-    Log => "Problems and Compilation Log";
-    NextProblem => "Next Problem", "f8";
-    PreviousProblem => "Previous Problem", "shift-f8";
-    Metrics => "Project Info";
-    Mcp => "Manage MCP Access…";
-    CitationHealth => "Citation Health";
-    History => "Version History";
-    Pdf => "PDF Preview";
-    DebugInfo => "Debug Information…", "secondary-shift-d";
-    PaletteSearch => "Command Palette…", "secondary-shift-p";
-    NewFile => "New File…";
-    NewFolder => "New Folder…";
-    ImportFiles => "Import Files…";
-    CloseTab => "Close Tab";
-    Files => "Files";
-    Chats => "Chats";
-    Outline => "Toggle Outline";
-    Timeline => "Toggle Timeline";
-    CreateEntry => "Create Local History Entry…";
-    FindEntry => "Find Entry to Restore…";
-    NewChat => "New Chat";
-    FullChat => "Open Full Chat";
-    FocusEditor => "Focus Editor";
-    FocusChat => "Focus Chat";
-    NotePreview => "Toggle Markdown Preview";
-    ConvertNote => "Convert Markdown to LaTeX…";
-    Git => "Git";
-    Discussion => "Comment on Selection…";
-    ZoomIn => "Zoom In", "secondary-=";
-    ZoomOut => "Zoom Out", "secondary--";
-    ResetZoom => "Reset Zoom", "secondary-0";
-    Fold => "Fold", "secondary-alt-[";
-    Unfold => "Unfold", "secondary-alt-]";
-    Definition => "Go to Definition", "f12";
-    Rename => "Rename Symbol…", "f2";
-    RevertRename => "Revert Last Rename…";
-    Bold => "Bold", "secondary-b";
-    Italic => "Italic", "secondary-i";
-    Code => "Code";
-    Section => "Section";
-    Subsection => "Subsection";
-    ListItem => "List Item";
-    InlineMath => "Inline Math";
-    DisplayMath => "Display Math";
-    Symbols => "Math Symbols…", "secondary-shift-l";
-    Table => "Table…";
-    EditTable => "Edit Table…";
-    PasteSheet => "Paste Spreadsheet…";
-    Figure => "Figure…";
-    Equation => "Inline Equation…";
-    DisplayEquation => "Display Equation…";
-    InsertCitation => "Citation";
-    Citation => "Find Reference…", "secondary-shift-c";
-    Doi => "Import from DOI…";
-    ShowInPdf => "Show in PDF";
-    Capture => "Capture PDF Region";
+    Compile => "command.compile", "secondary-enter";
+    CancelBuild => "command.cancel_build";
+    Draft => "command.draft";
+    ExportPdf => "command.export_pdf";
+    ProjectSearch => "command.project_search", "secondary-shift-f";
+    ShowSettings => "command.show_settings", "secondary-,";
+    OpenFile => "command.open_file", "secondary-p";
+    Find => "command.find", "secondary-f";
+    Replace => "command.replace", "secondary-alt-f";
+    Save => "command.save", "secondary-s";
+    Format => "command.format", "secondary-shift-i";
+    Comment => "command.comment", "secondary-/";
+    Log => "command.log";
+    NextProblem => "command.next_problem", "f8";
+    PreviousProblem => "command.previous_problem", "shift-f8";
+    Metrics => "command.metrics";
+    Mcp => "command.mcp";
+    CitationHealth => "command.citation_health";
+    History => "command.history";
+    Pdf => "command.pdf";
+    DebugInfo => "command.debug_info", "secondary-shift-d";
+    PaletteSearch => "command.palette_search", "secondary-shift-p";
+    NewFile => "command.new_file";
+    NewFolder => "command.new_folder";
+    ImportFiles => "command.import_files";
+    CloseTab => "command.close_tab";
+    Files => "command.files";
+    Chats => "command.chats";
+    Outline => "command.outline";
+    Timeline => "command.timeline";
+    CreateEntry => "command.create_entry";
+    FindEntry => "command.find_entry";
+    NewChat => "command.new_chat";
+    FullChat => "command.full_chat";
+    FocusEditor => "command.focus_editor";
+    FocusChat => "command.focus_chat";
+    NotePreview => "command.note_preview";
+    ConvertNote => "command.convert_note";
+    Git => "command.git";
+    Discussion => "command.discussion";
+    ZoomIn => "command.zoom_in", "secondary-=";
+    ZoomOut => "command.zoom_out", "secondary--";
+    ResetZoom => "command.reset_zoom", "secondary-0";
+    Fold => "command.fold", "secondary-alt-[";
+    Unfold => "command.unfold", "secondary-alt-]";
+    Definition => "command.definition", "f12";
+    Rename => "command.rename", "f2";
+    RevertRename => "command.revert_rename";
+    Bold => "command.bold", "secondary-b";
+    Italic => "command.italic", "secondary-i";
+    Code => "command.code";
+    Section => "command.section";
+    Subsection => "command.subsection";
+    ListItem => "command.list_item";
+    InlineMath => "command.inline_math";
+    DisplayMath => "command.display_math";
+    Symbols => "command.symbols", "secondary-shift-l";
+    Table => "command.table";
+    EditTable => "command.edit_table";
+    PasteSheet => "command.paste_sheet";
+    Figure => "command.figure";
+    Equation => "command.equation";
+    DisplayEquation => "command.display_equation";
+    InsertCitation => "command.insert_citation";
+    Citation => "command.citation", "secondary-shift-c";
+    Doi => "command.doi";
+    ShowInPdf => "command.show_in_pdf";
+    Capture => "command.capture";
 }
 
 fn menus(mac: bool) -> Vec<Menu> {
@@ -135,21 +139,21 @@ fn menus(mac: bool) -> Vec<Menu> {
     let mut menus = Vec::new();
     if mac {
         menus.push(Menu::new("Prism").items([
-            MenuItem::action("About Prism", About),
+            MenuItem::action(tr!("menu.about_prism"), About),
             C::ShowSettings.item(),
             MenuItem::Separator,
-            MenuItem::action("Hide Prism", HidePrism),
-            MenuItem::action("Hide Others", HideOthers),
-            MenuItem::action("Show All", ShowAll),
+            MenuItem::action(tr!("menu.hide_prism"), HidePrism),
+            MenuItem::action(tr!("menu.hide_others"), HideOthers),
+            MenuItem::action(tr!("menu.show_all"), ShowAll),
             MenuItem::Separator,
-            MenuItem::action("Quit Prism", Quit),
+            MenuItem::action(tr!("menu.quit_prism"), Quit),
         ]));
     }
     let mut file = vec![
-        MenuItem::action("New Window", NewWindow),
-        MenuItem::action("New Project…", NewProject),
-        MenuItem::action("Open File…", OpenDocument),
-        MenuItem::action("Open Folder…", OpenFolder),
+        MenuItem::action(tr!("menu.new_window"), NewWindow),
+        MenuItem::action(tr!("menu.new_project"), NewProject),
+        MenuItem::action(tr!("menu.open_file"), OpenDocument),
+        MenuItem::action(tr!("menu.open_folder"), OpenFolder),
         MenuItem::Separator,
         C::NewFile.item(),
         C::NewFolder.item(),
@@ -159,25 +163,29 @@ fn menus(mac: bool) -> Vec<Menu> {
         C::Save.item(),
         C::ExportPdf.item(),
         C::CloseTab.item(),
-        MenuItem::action("Close Window", CloseWindow),
+        MenuItem::action(tr!("menu.close_window"), CloseWindow),
     ];
     if !mac {
         file.extend([
             MenuItem::Separator,
             C::ShowSettings.item(),
-            MenuItem::action("Exit Prism", Quit),
+            MenuItem::action(tr!("menu.exit_prism"), Quit),
         ]);
     }
     menus.extend([
-        Menu::new("File").items(file),
-        Menu::new("Edit").items([
-            MenuItem::os_action("Undo", input::Undo, OsAction::Undo),
-            MenuItem::os_action("Redo", input::Redo, OsAction::Redo),
+        Menu::new(tr!("menu.file")).items(file),
+        Menu::new(tr!("menu.edit")).items([
+            MenuItem::os_action(tr!("menu.undo"), input::Undo, OsAction::Undo),
+            MenuItem::os_action(tr!("menu.redo"), input::Redo, OsAction::Redo),
             MenuItem::Separator,
-            MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
-            MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
-            MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
-            MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
+            MenuItem::os_action(tr!("menu.cut"), input::Cut, OsAction::Cut),
+            MenuItem::os_action(tr!("menu.copy"), input::Copy, OsAction::Copy),
+            MenuItem::os_action(tr!("menu.paste"), input::Paste, OsAction::Paste),
+            MenuItem::os_action(
+                tr!("menu.select_all"),
+                input::SelectAll,
+                OsAction::SelectAll,
+            ),
             MenuItem::Separator,
             C::Find.item(),
             C::Replace.item(),
@@ -189,7 +197,7 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::Rename.item(),
             C::RevertRename.item(),
         ]),
-        Menu::new("View").items([
+        Menu::new(tr!("menu.view")).items([
             C::PaletteSearch.item(),
             MenuItem::Separator,
             C::Files.item(),
@@ -208,9 +216,9 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::ZoomIn.item(),
             C::ZoomOut.item(),
             C::ResetZoom.item(),
-            MenuItem::action("Toggle Full Screen", FullScreen),
+            MenuItem::action(tr!("menu.toggle_full_screen"), FullScreen),
         ]),
-        Menu::new("Insert").items([
+        Menu::new(tr!("menu.insert")).items([
             C::Bold.item(),
             C::Italic.item(),
             C::Code.item(),
@@ -233,7 +241,7 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::Citation.item(),
             C::Doi.item(),
         ]),
-        Menu::new("Tools").items([
+        Menu::new(tr!("menu.tools")).items([
             C::Compile.item(),
             C::CancelBuild.item(),
             C::Log.item(),
@@ -255,16 +263,19 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::FullChat.item(),
             C::Capture.item(),
         ]),
-        Menu::new("Window").items([
-            MenuItem::action("Minimize", Minimize),
-            MenuItem::action("Zoom Window", ZoomWindow),
+        Menu::new(tr!("menu.window")).items([
+            MenuItem::action(tr!("menu.minimize"), Minimize),
+            MenuItem::action(tr!("menu.zoom_window"), ZoomWindow),
         ]),
     ]);
     let mut help = vec![C::DebugInfo.item()];
     if !mac {
-        help.extend([MenuItem::Separator, MenuItem::action("About Prism", About)]);
+        help.extend([
+            MenuItem::Separator,
+            MenuItem::action(tr!("menu.about_prism"), About),
+        ]);
     }
-    menus.push(Menu::new("Help").items(help));
+    menus.push(Menu::new(tr!("menu.help")).items(help));
     menus
 }
 
@@ -330,28 +341,44 @@ pub fn init(store: Store, cx: &mut App) {
         keys.push(KeyBinding::new("f11", FullScreen, None));
     }
     cx.bind_keys(keys);
-    cx.set_menus(menus(!bar::visible()));
     if bar::visible() {
         bar::init(cx);
     }
+    refresh(cx);
+}
+
+// Rebuild only the labels. Register key bindings and action handlers once.
+pub(crate) fn refresh(cx: &mut App) {
+    cx.set_menus(menus(!bar::visible()));
     #[cfg(target_os = "macos")]
-    set_return_equivalent();
+    if !bar::visible() {
+        configure_appkit();
+    }
 }
 
 // GPUI 0.3 passes the literal string "enter" through to AppKit. NSMenuItem
 // needs a carriage return for the Return key. Keep GPUI's modifier mask.
 #[cfg(target_os = "macos")]
-fn set_return_equivalent() {
+fn configure_appkit() {
     use objc2_foundation::NSString;
     if let Some(mtm) = objc2::MainThreadMarker::new()
         && let Some(menu) = objc2_app_kit::NSApp(mtm).mainMenu()
-        && let Some(tools) = menu
-            .itemWithTitle(&NSString::from_str("Tools"))
-            .and_then(|m| m.submenu())
-        && let Some(item) = tools.itemWithTitle(&NSString::from_str(Command::Compile.label()))
-        && item.keyEquivalent().to_string() == "enter"
     {
-        item.setKeyEquivalent(&NSString::from_str("\r"));
+        // GPUI recognizes the Window menu by its English title. Register
+        // the localized menus explicitly for AppKit's window list and help.
+        let app = objc2_app_kit::NSApp(mtm);
+        let submenu = |name: &str| {
+            menu.itemWithTitle(&NSString::from_str(name))
+                .and_then(|m| m.submenu())
+        };
+        app.setWindowsMenu(submenu(tr!("menu.window")).as_deref());
+        app.setHelpMenu(submenu(tr!("menu.help")).as_deref());
+        if let Some(tools) = submenu(tr!("menu.tools"))
+            && let Some(item) = tools.itemWithTitle(&NSString::from_str(Command::Compile.label()))
+            && item.keyEquivalent().to_string() == "enter"
+        {
+            item.setKeyEquivalent(&NSString::from_str("\r"));
+        }
     }
 }
 
@@ -381,8 +408,8 @@ pub fn window(root: Div, p: Palette, w: &mut Window, cx: &mut App) -> Div {
             let _response = w.prompt(
                 PromptLevel::Info,
                 concat!("Prism ", env!("CARGO_PKG_VERSION")),
-                Some("A native LaTeX writing workspace by Logitropic."),
-                &["OK"],
+                Some(tr!("menu.about_description")),
+                &[tr!("common.ok")],
                 cx,
             );
         });

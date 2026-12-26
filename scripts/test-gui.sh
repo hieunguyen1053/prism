@@ -22,16 +22,31 @@ app=("${1:-target/debug/prism}")
 if [[ "${2:-}" == menu-bar ]]; then
   export PRISM_TEST_MENU_BAR=1
   touch "$dir/menu-activity"
+elif [[ "${2:-}" == language ]]; then
+  mkdir -p "$dir/projects"
+  cp -R tests/fixtures/paper-vietnamese "$dir/projects/sample"
+  touch "$dir/language-activity"
+  app+=("$dir/projects/sample")
 elif [[ "${2:-}" == chat || "${2:-}" == git || "${2:-}" == menu || "${2:-}" == mcp || "${2:-}" == timeline ]]; then
   mkdir -p "$dir/projects"
   cp -R tests/fixtures/paper-standard "$dir/projects/sample"
   touch "$dir/${2}-activity"
   app+=("$dir/projects/sample")
 fi
-"$py" -I -B - "${app[@]}" <<'PY'
+run_exercise() {
+  "$py" -I -B - "${app[@]}" <<'PY'
 import subprocess, sys
 subprocess.run(sys.argv[1:], check=True, timeout=90)
 PY
-[[ -e "$dir/passed" ]] && [[ ! -s "$dir/server.log" ]] || { cat "$dir/server.log"; exit 1; }
+  [[ -e "$dir/passed" ]] && [[ ! -s "$dir/server.log" ]] || { cat "$dir/server.log"; exit 1; }
+}
+run_exercise
+if [[ "${2:-}" == language ]]; then
+  # Start a fresh process on the same temporary profile. Also exercise the
+  # in-window menu bar used by Windows and Linux.
+  mv "$dir/passed" "$dir/language-restart"
+  export PRISM_TEST_MENU_BAR=1
+  run_exercise
+fi
 echo "Native GUI and agent integration passed."
 if [[ "${PRISM_KEEP_SHOTS:-0}" != 1 ]]; then rm -r -- "$dir"; fi

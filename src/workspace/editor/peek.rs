@@ -168,7 +168,7 @@ impl Workspace {
                     .map(|s| s.replace("\r\n", "\n"))
             });
         if current.as_ref().and_then(|s| s.get(target.range.clone())) != Some(name) {
-            self.msg("The target changed. Try again.", true, cx);
+            self.msg(tr!("editor.target_changed"), true, cx);
             return;
         }
         self.jump(path, target.line, w, cx);
@@ -235,14 +235,12 @@ impl Workspace {
                     .truncate(),
             )
         } else if peek.matches.is_empty() {
-            card = card.child(
-                label("No matching definition in this project", 13., 19.).text_color(p.secondary),
-            );
+            card = card.child(label(tr!("editor.no_match"), 13., 19.).text_color(p.secondary));
         } else {
             if peek.matches.len() > 1 {
                 card = card.child(
                     label(
-                        format!("{} definitions · choose a source", peek.matches.len()),
+                        crate::i18n::count("noun.definitions", peek.matches.len()),
                         13.,
                         18.,
                     )

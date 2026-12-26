@@ -7,6 +7,7 @@ impl SettingsUpdate {
         cx: &mut Context<T>,
     ) -> Result<()> {
         let saved = store.set("preferences", values);
+        values.language.apply(cx);
         let source = cx.entity_id();
         cx.set_global(Self {
             source,
@@ -26,7 +27,7 @@ impl SettingsUpdate {
 
 impl Settings {
     pub(super) fn plan_catalog(&mut self, models: Vec<(String, String)>) -> Result<()> {
-        ensure!(!models.is_empty(), "No models available for this account.");
+        ensure!(!models.is_empty(), "{}", tr!("settings.no_models"));
         self.plan_disabled = false;
         if let Some(id) = &self.chatgpt_account {
             self.chatgpt_session_only = auth::temporary_plan(id);
@@ -90,6 +91,9 @@ impl Workspace {
         }
         if was.spelling != self.settings.spelling {
             self.schedule_spelling(cx);
+        }
+        if was.language != self.settings.language {
+            self.mark_live(cx);
         }
         if was.hover != self.settings.hover {
             self.find.hover = None;
@@ -156,7 +160,8 @@ impl Workspace {
                         s.plan_error(&e, cx)
                     }
                     Err(e) => {
-                        s.settings_error = Some(format!("Could not refresh ChatGPT models. {e:#}"))
+                        s.settings_error =
+                            Some(tr!("settings.models_error", error = format!("{e:#}")))
                     }
                 }
                 cx.notify();
@@ -179,7 +184,7 @@ impl Workspace {
             .settings
             .zotero_user
             .as_ref()
-            .context("Connect Zotero")?
+            .context(tr!("settings.connect_zotero"))?
             .0;
         let key = format!("collection:{}:{id}:{}", self.root.display(), collection.key);
         let previous = self.store.get::<Option<zotero::Synced>>(&key);
@@ -207,10 +212,10 @@ impl Workspace {
         );
         self.store.set(&key, &new)?;
         self.refresh_project(w, cx);
-        Ok(format!(
-            "Synced {} entries to {}.",
-            new.entries.len(),
-            new.file
+        Ok(tr!(
+            "settings.synced",
+            entries = crate::i18n::count("noun.entries", new.entries.len()),
+            file = new.file
         ))
     }
 }

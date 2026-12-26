@@ -91,8 +91,12 @@ impl Command {
         enabled.then_some(Target::Workspace)
     }
 
-    fn matches(self, query: &str) -> bool {
-        let name = self.label().to_lowercase();
+    pub(super) fn matches(self, query: &str) -> bool {
+        if query.is_empty() {
+            return true;
+        }
+        let name = crate::i18n::search_key(self.label());
+        let english = crate::i18n::text_in("en", self.label_key()).to_lowercase();
         // Keep searches for the longer command palette names working.
         let alias = match self {
             Self::Metrics => "show word count and document information",
@@ -103,7 +107,7 @@ impl Command {
         };
         query
             .split_whitespace()
-            .all(|term| name.contains(term) || alias.contains(term))
+            .all(|term| name.contains(term) || english.contains(term) || alias.contains(term))
     }
 }
 
@@ -115,7 +119,7 @@ pub(super) struct Commands {
 }
 impl Commands {
     pub fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let field = input("Search commands…", w, cx);
+        let field = input("input.commands", w, cx);
         cx.subscribe_in(&field, w, |s, _, e: &InputEvent, w, cx| {
             if s.dialog != Some(Dialog::Commands) {
                 return;
@@ -147,7 +151,7 @@ impl Commands {
 
 impl Workspace {
     fn filtered_commands(&self, cx: &App) -> Vec<Command> {
-        let query = value(&self.commands.field, cx).to_lowercase();
+        let query = crate::i18n::search_key(&value(&self.commands.field, cx));
         Command::ALL
             .iter()
             .copied()
@@ -333,7 +337,7 @@ impl Workspace {
                 center()
                     .py(px(20.))
                     .text_color(p.muted)
-                    .child("No matching commands"),
+                    .child(tr!("palette.empty")),
             );
         }
         for (i, cmd) in visible.into_iter().enumerate() {
@@ -364,7 +368,7 @@ impl Workspace {
                     row()
                         .px(px(6.))
                         .gap(px(10.))
-                        .child(title("Command palette"))
+                        .child(title(tr!("palette.title")))
                         .child(spacer())
                         .child(
                             icon_btn("close-commands", "x", p)
@@ -374,7 +378,7 @@ impl Workspace {
                 .child(field(&self.commands.field, p))
                 .child(list)
                 .child(
-                    label("↑ ↓  Navigate     Enter  Run     Esc  Close", 12., 18.)
+                    label(tr!("palette.shortcuts"), 12., 18.)
                         .px(px(8.))
                         .text_color(p.muted),
                 ),

@@ -10,7 +10,8 @@ use gpui_component::{
 fn joined(parent: &str, name: &str) -> Result<String> {
     ensure!(
         !name.is_empty() && !name.contains(['/', ':', '\\', '\0']) && !name.starts_with('.'),
-        "Choose a valid name."
+        "{}",
+        tr!("dialog.valid_name")
     );
     Ok(if parent.is_empty() {
         name.to_owned()
@@ -24,13 +25,11 @@ fn inside(file: &str, dir: &str) -> bool {
 
 impl Workspace {
     fn check_file_action(&self, rel: &str) -> Result<()> {
-        ensure!(
-            !self.chat.busy(),
-            "Stop the current reply before moving or deleting files."
-        );
+        ensure!(!self.chat.busy(), "{}", tr!("dialog.stop"));
         ensure!(
             !self.chat.review.files.iter().any(|p| inside(&p.path, rel)),
-            "Review the suggested changes to this item first."
+            "{}",
+            tr!("dialog.review")
         );
         Ok(())
     }
@@ -150,10 +149,7 @@ impl Workspace {
                 };
                 let rel = joined(&dir, &name)?;
                 let path = project::project_path(&self.root, &rel)?;
-                ensure!(
-                    !path.try_exists()?,
-                    "A file or folder with this name already exists"
-                );
+                ensure!(!path.try_exists()?, "{}", tr!("dialog.exists"));
                 if folder {
                     fs::create_dir(path)?;
                 } else {
@@ -211,7 +207,7 @@ impl Workspace {
                 self.dismiss(w, cx)
             }
             Dialog::RenameChat(i) => {
-                ensure!(!name.is_empty(), "Choose a title");
+                ensure!(!name.is_empty(), "{}", tr!("dialog.choose"));
                 self.rename_chat(i, name, cx);
                 self.dismiss(w, cx)
             }
@@ -284,7 +280,7 @@ impl Workspace {
                     center()
                         .py(px(24.))
                         .text_color(p.muted)
-                        .child("No files found"),
+                        .child(tr!("dialog.empty")),
                 );
             }
             for (i, rel) in files.into_iter().enumerate() {
@@ -338,9 +334,9 @@ impl Workspace {
                 .child(
                     row().px(px(12.)).pb(px(10.)).child(
                         button("search-project-text")
-                            .label(crate::runtime::shortcut_static(
-                                "Search project text    ⇧⌘F",
-                                "Search project text    Ctrl+Shift+F",
+                            .label(tr!(
+                                "dialog.project_search",
+                                shortcut = crate::runtime::shortcut_static("⇧⌘F", "Ctrl+Shift+F")
                             ))
                             .on_click(
                                 cx.listener(|s, _, w, cx| s.modal(Dialog::ProjectSearch, w, cx)),
@@ -367,19 +363,19 @@ impl Workspace {
         }
         if dialog == &Dialog::Debug {
             let info = format!(
-                "Prism v{}   ·   {}\n{}\n{} files   ·   {} open tabs\n\n{}",
+                "Prism v{}   ·   {}\n{}\n{}   ·   {}\n\n{}",
                 env!("CARGO_PKG_VERSION"),
                 crate::runtime::platform_label(),
                 self.root.display(),
-                self.files.len(),
-                self.tabs.len(),
+                crate::i18n::count("noun.files", self.files.len()),
+                crate::i18n::count("noun.tabs", self.tabs.len()),
                 self.build.logs.join("\n")
             );
             return overlay().child(
                 card.w(px(760.))
                     .p(px(20.))
                     .gap(px(12.))
-                    .child(title("Debug Log"))
+                    .child(title(tr!("dialog.debug")))
                     .child(
                         col()
                             .id("debug-log")
@@ -395,7 +391,7 @@ impl Workspace {
                             .bg(p.btn)
                             .text_color(p.btn_text)
                             .h(px(34.))
-                            .child("Copy Log")
+                            .child(tr!("dialog.copy"))
                             .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(info.clone()))
                             }),
@@ -438,16 +434,11 @@ impl Workspace {
                                     .flex_1()
                                     .gap(px(5.))
                                     .child(
-                                        label("Turn on Full Access?", 16., 22.)
+                                        label(tr!("dialog.full"), 16., 22.)
                                             .font_weight(FontWeight::MEDIUM),
                                     )
                                     .child(
-                                        label(
-                                            "Prism can run commands and change files anywhere on this computer without asking.",
-                                            13.,
-                                            19.,
-                                        )
-                                        .text_color(p.muted),
+                                        label(tr!("dialog.warning"), 13., 19.).text_color(p.muted),
                                     ),
                             ),
                     )
@@ -456,18 +447,18 @@ impl Workspace {
                             .gap(px(12.))
                             .child(permission(
                                 "file-text",
-                                "Files and folders",
-                                "Read, create, change, upload, or delete files anywhere on this computer.",
+                                tr!("dialog.files"),
+                                tr!("dialog.files_note"),
                             ))
                             .child(permission(
                                 "globe",
-                                "Internet access",
-                                "Commands can reach websites and send data.",
+                                tr!("dialog.internet"),
+                                tr!("dialog.internet_note"),
                             ))
                             .child(permission(
                                 "terminal",
-                                "Terminal commands",
-                                "Run commands, install software, and change system settings.",
+                                tr!("dialog.terminal"),
+                                tr!("dialog.terminal_note"),
                             )),
                     )
                     .child(
@@ -481,7 +472,7 @@ impl Workspace {
                                     .border_color(p.border)
                                     .h(px(36.))
                                     .px(px(16.))
-                                    .child("Cancel")
+                                    .child(tr!("common.cancel"))
                                     .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                             )
                             .child(
@@ -490,10 +481,10 @@ impl Workspace {
                                     .text_color(rgb(0xffffff))
                                     .h(px(36.))
                                     .px(px(16.))
-                                    .child("Enable Full Access")
-                                    .on_click(cx.listener(|s, _, w, cx| {
-                                        s.confirm_full_access(w, cx)
-                                    })),
+                                    .child(tr!("dialog.enable"))
+                                    .on_click(
+                                        cx.listener(|s, _, w, cx| s.confirm_full_access(w, cx)),
+                                    ),
                             ),
                     ),
             );
@@ -501,88 +492,90 @@ impl Workspace {
         let (heading, desc, submit, editable) = match dialog {
             Dialog::Insert => return self.insert_card(p, cx),
             Dialog::New(parent, folder) => (
-                format!(
-                    "New {}{}",
-                    if *folder { "Folder" } else { "File" },
-                    if parent.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" in {parent}")
-                    }
-                ),
-                if *folder {
-                    "Enter the folder name."
-                } else {
-                    "Enter a file name."
+                match (*folder, parent.is_empty()) {
+                    (true, true) => tr!("dialog.new_folder").into(),
+                    (false, true) => tr!("dialog.new_file").into(),
+                    (true, false) => tr!("dialog.folder_in", parent = parent),
+                    (false, false) => tr!("dialog.file_in", parent = parent),
                 },
-                "Create",
+                if *folder {
+                    tr!("dialog.folder_name")
+                } else {
+                    tr!("dialog.file_name")
+                },
+                tr!("common.create"),
                 true,
             ),
-            Dialog::Rename(_) => ("Rename".into(), "Enter the new name.", "Rename", true),
+            Dialog::Rename(_) => (
+                tr!("common.rename").into(),
+                tr!("dialog.new_name"),
+                tr!("common.rename"),
+                true,
+            ),
             Dialog::HistoryCreate(path) => (
-                format!("Create entry for {}", basename(path)),
-                "Name a local copy of the current editor contents.",
-                "Create",
+                tr!("dialog.new_entry", file = basename(path)),
+                tr!("dialog.name_entry"),
+                tr!("common.create"),
                 true,
             ),
             Dialog::HistoryRename(_) => (
-                "Rename Local History Entry".into(),
-                "Enter a new name for this entry.",
-                "Rename",
+                tr!("dialog.rename_entry").into(),
+                tr!("dialog.rename_entry_note"),
+                tr!("common.rename"),
                 true,
             ),
             Dialog::HistoryDelete(item) => (
-                format!("Delete “{}”?", item.title),
-                "Permanently delete this local copy. The current file stays unchanged.",
-                "Delete",
+                tr!("dialog.delete_entry", entry = item.title),
+                tr!("dialog.delete_entry_note"),
+                tr!("common.remove"),
                 false,
             ),
             Dialog::HistoryClear => (
-                "Delete all local history for this project?".into(),
-                "This permanently deletes all local entries, including named copies and deleted files. Project files and Git commits stay unchanged.",
-                "Delete All",
+                tr!("dialog.clear_history").into(),
+                tr!("dialog.clear_history_note"),
+                tr!("dialog.delete_all"),
                 false,
             ),
             Dialog::HistoryRestore(path) => (
-                format!("Restore {}?", path),
-                "Replace the file with the previewed version. Prism will keep a local copy of the current contents, including any unsaved edits.",
-                "Restore",
+                tr!("dialog.restore_file", file = path),
+                tr!("dialog.restore_file_note"),
+                tr!("dialog.restore"),
                 false,
             ),
             Dialog::DeleteChat(_) => (
-                "Delete Session?".into(),
-                "This will permanently delete the session and its transcript.",
-                "Delete",
+                tr!("dialog.delete_session").into(),
+                tr!("dialog.delete_session_note"),
+                tr!("common.remove"),
                 false,
             ),
             Dialog::RenameChat(_) => (
-                "Rename Session".into(),
-                "Enter the new name.",
-                "Rename",
+                tr!("dialog.rename_session").into(),
+                tr!("dialog.new_name"),
+                tr!("common.rename"),
                 true,
             ),
             Dialog::Delete(name) => (
-                format!("Delete {}?", basename(name)),
-                "This will move the item to the Trash.",
-                "Delete",
+                tr!("dialog.delete", item = basename(name)),
+                tr!("dialog.delete_note"),
+                tr!("common.remove"),
                 false,
             ),
             Dialog::GitTag(_) => (
-                "Create Git tag".into(),
-                "Give this commit a local Git tag. Publish tags separately in Version → Branches.",
-                "Add",
+                tr!("dialog.tag").into(),
+                tr!("dialog.tag_note"),
+                tr!("common.add"),
                 true,
             ),
             Dialog::Restore(id) => (
-                format!("Restore files from {}?", &id[..8]),
-                "Apply all previewed file changes, including deletions. HEAD and the staging area stay unchanged.",
-                "Restore",
+                tr!("dialog.restore_revision", commit = &id[..8]),
+                tr!("dialog.restore_revision_note"),
+                tr!("dialog.restore"),
                 false,
             ),
             Dialog::Conflict(rel) => (
-                format!("{} changed on disk", basename(rel)),
-                "Overwrite the external changes with your edits or reload from disk.",
-                "Overwrite",
+                tr!("dialog.conflict", file = basename(rel)),
+                tr!("dialog.conflict_note"),
+                tr!("dialog.overwrite"),
                 false,
             ),
             Dialog::FullAccess => unreachable!(),
@@ -594,7 +587,7 @@ impl Workspace {
                 .border_color(p.border)
                 .h(px(36.))
                 .px(px(16.))
-                .child("Cancel")
+                .child(tr!("common.cancel"))
                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
         );
         if let Dialog::Conflict(rel) = dialog {
@@ -605,7 +598,7 @@ impl Workspace {
                     .border_color(p.border)
                     .h(px(36.))
                     .px(px(16.))
-                    .child("Reload")
+                    .child(tr!("dialog.reload"))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         if let Some(i) = s.tabs.iter().position(|t| t.rel == rel) {
                             let restore = (|| {
@@ -718,12 +711,16 @@ impl Workspace {
             Popup::NewChat => {
                 count = 1;
                 menu = menu.child(
-                    menu_item("new-chat-item", "message-square-plus", "New Chat", p).on_click(
-                        cx.listener(|s, _, w, cx| {
-                            s.menu = None;
-                            s.new_chat(w, cx);
-                        }),
-                    ),
+                    menu_item(
+                        "new-chat-item",
+                        "message-square-plus",
+                        tr!("command.new_chat"),
+                        p,
+                    )
+                    .on_click(cx.listener(|s, _, w, cx| {
+                        s.menu = None;
+                        s.new_chat(w, cx);
+                    })),
                 );
             }
             Popup::Add(folder) | Popup::File(folder) => {
@@ -735,9 +732,9 @@ impl Workspace {
                         .any(|f| f.rel == *folder && f.kind == Kind::Folder);
                 if add {
                     for (i, (sym, name)) in [
-                        ("file-plus", "New File"),
-                        ("folder-plus", "New Folder"),
-                        ("upload", "Import File"),
+                        ("file-plus", tr!("dialog.new_file")),
+                        ("folder-plus", tr!("dialog.new_folder")),
+                        ("upload", tr!("dialog.import")),
                     ]
                     .into_iter()
                     .enumerate()
@@ -765,18 +762,25 @@ impl Workspace {
                         width = 190.;
                         let path = folder.clone();
                         menu = menu.child(
-                            menu_item("open-timeline", "rotate-ccw-clock", "Open Timeline", p)
-                                .on_click(cx.listener(move |s, _, w, cx| {
+                            menu_item(
+                                "open-timeline",
+                                "rotate-ccw-clock",
+                                tr!("dialog.timeline"),
+                                p,
+                            )
+                            .on_click(cx.listener(
+                                move |s, _, w, cx| {
                                     s.menu = None;
                                     s.open_tab(path.clone(), w, cx);
                                     s.show_timeline(cx);
-                                })),
+                                },
+                            )),
                         );
                     }
                     for (i, (sym, name)) in [
-                        ("pencil", "Rename"),
-                        ("folder-open", "Reveal in Finder"),
-                        ("trash", "Delete"),
+                        ("pencil", tr!("common.rename")),
+                        ("folder-open", tr!("dialog.reveal")),
+                        ("trash", tr!("common.remove")),
                     ]
                     .into_iter()
                     .enumerate()
@@ -805,22 +809,30 @@ impl Workspace {
                 let (restore, tag, copy) = (id.clone(), id.clone(), id.clone());
                 menu = menu
                     .child(
-                        menu_item("restore-commit", "rotate-ccw", "Preview restore…", p).on_click(
-                            cx.listener(move |s, _, _, cx| s.preview_restore(&restore, cx)),
+                        menu_item(
+                            "restore-commit",
+                            "rotate-ccw",
+                            tr!("dialog.preview_restore"),
+                            p,
+                        )
+                        .on_click(cx.listener(move |s, _, _, cx| s.preview_restore(&restore, cx))),
+                    )
+                    .child(
+                        menu_item("tag-commit", "plus", tr!("dialog.create_tag"), p).on_click(
+                            cx.listener(move |s, _, w, cx| {
+                                s.modal(Dialog::GitTag(tag.clone()), w, cx)
+                            }),
                         ),
                     )
-                    .child(menu_item("tag-commit", "plus", "Create tag…", p).on_click(
-                        cx.listener(move |s, _, w, cx| s.modal(Dialog::GitTag(tag.clone()), w, cx)),
-                    ))
                     .child(div().my(px(4.)).h(px(1.)).bg(p.border))
                     .child(
-                        menu_item("copy-commit", "copy", "Copy SHA", p).on_click(cx.listener(
-                            move |s, _, _, cx| {
+                        menu_item("copy-commit", "copy", tr!("dialog.copy_sha"), p).on_click(
+                            cx.listener(move |s, _, _, cx| {
                                 s.menu = None;
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                                 cx.notify();
-                            },
-                        )),
+                            }),
+                        ),
                     );
             }
             Popup::ImageZoom => {
@@ -859,9 +871,10 @@ impl Workspace {
             }
             Popup::Zoom(inline) => {
                 let inline = *inline;
-                count = preview::ZOOMS.len();
+                let zooms = preview::zooms();
+                count = zooms.len();
                 width = 154.;
-                for (i, (zoom, name)) in preview::ZOOMS.iter().copied().enumerate() {
+                for (i, (zoom, name)) in zooms.iter().copied().enumerate() {
                     let active = self.pdf_ref(inline).is_some_and(|v| v.zoom == zoom);
                     menu = menu.child(
                         menu_item(("zoom", i), if active { "check" } else { "" }, name, p)
@@ -878,7 +891,7 @@ impl Workspace {
                 width = 224.;
                 if word.guesses.is_empty() {
                     menu = menu.child(
-                        label("No suggestions", 13., 32.)
+                        label(tr!("dialog.suggestions"), 13., 32.)
                             .px(px(10.))
                             .text_color(p.muted),
                     );
@@ -892,7 +905,7 @@ impl Workspace {
                 }
                 let at = *at;
                 menu = menu.child(
-                    menu_item("editor-actions", "", "Editing actions…", p)
+                    menu_item("editor-actions", "", tr!("dialog.actions"), p)
                         .on_click(cx.listener(move |s, _, _, cx| s.menu(Popup::Editor, at, cx))),
                 );
             }

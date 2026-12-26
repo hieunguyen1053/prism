@@ -18,9 +18,9 @@ impl OutlineObject {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Figure => "Figure",
-            Self::Table => "Table",
-            Self::Equation => "Equation",
+            Self::Figure => tr!("outline.figure"),
+            Self::Table => tr!("outline.table"),
+            Self::Equation => tr!("outline.equation"),
         }
     }
 }
@@ -55,10 +55,15 @@ impl Workspace {
             .into_iter()
             .enumerate()
         {
-            let name = kind.map_or_else(|| "Headings".to_string(), |k| format!("{}s", k.name()));
+            let name = match kind {
+                None => tr!("outline.headings"),
+                Some(Figure) => tr!("outline.figures"),
+                Some(Table) => tr!("outline.tables"),
+                Some(Equation) => tr!("outline.equations"),
+            };
             let checked = kind.is_none_or(|k| !doc.hidden.contains(&k));
             menu = menu.child(
-                menu_item(("outline-kind", i), "", name.clone(), p)
+                menu_item(("outline-kind", i), "", name, p)
                     .icon(icon("check", 14.).when(!checked, |icon| icon.opacity(0.)))
                     .role(Role::MenuItemCheckBox)
                     .accessibility_label(name)
@@ -91,9 +96,9 @@ impl Workspace {
         let open = matches!(self.menu, Some((Popup::OutlineFilter, _)));
         let collapse = doc.can_collapse || !doc.has_branches;
         let action = if collapse {
-            "Collapse All"
+            tr!("outline.collapse_all")
         } else {
-            "Expand All"
+            tr!("outline.expand_all")
         };
         let symbol = if collapse {
             "chevrons-down-up"
@@ -106,8 +111,8 @@ impl Workspace {
             .child(
                 icon_btn("outline-filter", "list-filter", p)
                     .size(px(28.))
-                    .tooltip("Filter Outline")
-                    .accessibility_label("Filter Outline")
+                    .tooltip(tr!("outline.filter"))
+                    .accessibility_label(tr!("outline.filter"))
                     .aria_expanded(open)
                     .when(open || !doc.hidden.is_empty(), |b| {
                         b.bg(p.active).text_color(p.text)
@@ -148,9 +153,14 @@ impl Workspace {
         let path = t.path.clone();
         let line = t.line;
         let start = t.range.start;
+        let text = if t.line_title {
+            tr!("common.line", line = line)
+        } else {
+            t.title.clone()
+        };
         let name = match t.object {
-            Some(kind) => format!("{} · {}", kind.name(), t.title),
-            None => t.title.clone(),
+            Some(kind) => format!("{} · {text}", kind.name()),
+            None => text.clone(),
         };
         let mut row = row()
             .id(("heading", i))
@@ -192,11 +202,15 @@ impl Workspace {
             .flex_shrink_0()
             .text_color(p.secondary);
         if t.has_children {
-            let action = if collapsed { "Expand" } else { "Collapse" };
+            let action = if collapsed {
+                tr!("outline.expand")
+            } else {
+                tr!("outline.collapse")
+            };
             row = row.aria_expanded(!collapsed).child(
                 lead.id(("outline-branch", i))
                     .role(Role::Button)
-                    .aria_label(format!("{action} {}", t.title))
+                    .aria_label(format!("{action} {text}"))
                     .rounded(px(6.))
                     .hover(move |b| b.bg(p.hover).text_color(p.text))
                     .child(icon(
@@ -220,7 +234,7 @@ impl Workspace {
             row = row.child(lead.when_some(t.object, |b, kind| b.child(icon(kind.icon(), 14.))));
         }
         row.child(
-            label(t.title.clone(), 13., 18.)
+            label(text, 13., 18.)
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -249,7 +263,7 @@ impl Workspace {
         let toggle = row()
             .id("toggle-outline")
             .role(Role::Button)
-            .aria_label("Outline")
+            .aria_label(tr!("outline.title"))
             .aria_expanded(self.outline)
             .h(px(30.))
             .flex_1()
@@ -271,14 +285,14 @@ impl Workspace {
                     .text_color(p.secondary),
                 ),
             )
-            .child(label("Outline", 13., 18.).font_weight(FontWeight::MEDIUM))
+            .child(label(tr!("outline.title"), 13., 18.).font_weight(FontWeight::MEDIUM))
             .when(!doc.warnings.is_empty(), |r| {
-                let skipped = format!("{} skipped", doc.warnings.len());
+                let skipped = tr!("common.skipped", count = doc.warnings.len());
                 let details = doc
                     .warnings
                     .iter()
                     .take(10)
-                    .cloned()
+                    .map(|warning| warning.text())
                     .collect::<Vec<_>>()
                     .join("\n");
                 r.child(
@@ -320,9 +334,9 @@ impl Workspace {
             .pb(px(8.))
             .when(doc.rows.is_empty(), |panel| {
                 let message = if doc.targets.is_empty() {
-                    "No headings found"
+                    tr!("outline.empty")
                 } else {
-                    "All items hidden by filters"
+                    tr!("outline.hidden")
                 };
                 panel.child(label(message, 12., ROW).pl(px(12.)).text_color(p.secondary))
             })
@@ -340,7 +354,7 @@ impl Workspace {
                     div()
                         .id("outline-tree")
                         .role(Role::Tree)
-                        .aria_label("Document outline")
+                        .aria_label(tr!("outline.aria"))
                         .flex_1()
                         .min_h_0()
                         .w_full()

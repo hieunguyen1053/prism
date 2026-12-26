@@ -17,8 +17,8 @@ pub(super) struct Grid {
 impl Grid {
     fn new(model: Table, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let mut grid = Self {
-            caption: edit_field("Caption", &model.caption, w, cx),
-            label: edit_field("Label (optional)", &model.label, w, cx),
+            caption: edit_field("input.caption", &model.caption, w, cx),
+            label: edit_field("input.label", &model.label, w, cx),
             original: None,
             model,
             offset: [0, 0],
@@ -106,15 +106,21 @@ impl Grid {
 
     fn controls(&self, axis: usize, p: Palette, cx: &mut Context<Workspace>) -> Div {
         let size = [self.model.cells.len(), self.model.align.len()][axis];
-        let name = ["Rows", "Columns"][axis];
+        let name = [tr!("table.rows"), tr!("table.columns")][axis];
         let first = self.offset[axis];
         let last = (first + PAGE[axis]).min(size);
         let mut controls = row().child(label(format!("{name}  {size}"), 13., 18.).mr(px(4.)));
         for (i, (symbol, delta, resize, disabled, tip)) in [
-            ("minus", -1, true, size == 1, "Remove last"),
-            ("plus", 1, true, false, "Add"),
-            ("chevron-left", -1, false, first == 0, "Previous"),
-            ("chevron-right", 1, false, last == size, "Next"),
+            ("minus", -1, true, size == 1, tr!("table.remove")),
+            ("plus", 1, true, false, tr!("common.add")),
+            (
+                "chevron-left",
+                -1,
+                false,
+                first == 0,
+                tr!("common.previous"),
+            ),
+            ("chevron-right", 1, false, last == size, tr!("common.next")),
         ]
         .into_iter()
         .enumerate()
@@ -152,7 +158,7 @@ impl Grid {
                         .w_full()
                         .text_size(px(12.))
                         .child(format!("{} · {:?}", i + 1, self.model.align[i]))
-                        .tooltip("Change column alignment")
+                        .tooltip(tr!("table.align"))
                         .on_click(cx.listener(move |s, _, _, cx| {
                             if let Some(Draft::Table(grid)) =
                                 s.insert.as_mut().map(|d| &mut d.draft)
@@ -233,17 +239,14 @@ impl Workspace {
         };
         let text = &self.active_tab().unwrap().syntax.text;
         let Some(range) = tabular_at(text, editor.read(cx).selected_range().start) else {
-            self.msg("Place the cursor in a tabular environment.", false, cx);
+            self.msg(tr!("table.cursor"), false, cx);
             return;
         };
         match Existing::parse(&text[range.clone()]) {
             Ok(original) => {
                 let mut grid = Grid::new(original.model.clone(), w, cx);
                 grid.original = Some(original);
-                grid.notice = Some(
-                    "Only the tabular environment will change. Captions and labels stay in source."
-                        .into(),
-                );
+                grid.notice = Some(tr!("table.note").into());
                 self.start_insert(Draft::Table(grid), cx);
                 if let Some(insert) = &mut self.insert {
                     insert.range = range;
@@ -251,7 +254,7 @@ impl Workspace {
             }
             Err(e) => {
                 editor.update(cx, |ed, cx| ed.focus(w, cx));
-                self.msg(format!("{e}. Edit this table in source."), false, cx);
+                self.msg(tr!("table.error", e = e), false, cx);
             }
         }
     }

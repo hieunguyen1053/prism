@@ -31,6 +31,15 @@ pub const ACTIONS: &[Builtin] = &[
 ];
 
 impl Builtin {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Literature => tr!("research.literature"),
+            Self::Verification => tr!("selection.verification"),
+            Self::Journal => tr!("research.journal"),
+            Self::Reviewer => tr!("research.reviewer"),
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Literature => "Literature Review",
