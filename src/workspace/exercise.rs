@@ -1,3 +1,4 @@
+mod design;
 mod language;
 use super::*;
 use crate::exercise::{Driver, sandbox};
@@ -16,7 +17,9 @@ impl Workspace {
         self.save_settings(cx);
         cx.spawn_in(w, async move |this, cx| {
             let mut d = Driver::new(this, cx);
-            let result = if dir.join("language-activity").is_file() {
+            let result = if dir.join("design-activity").is_file() {
+                Self::exercise_design(&mut d).await
+            } else if dir.join("language-activity").is_file() {
                 Self::exercise_language(&mut d).await
             } else if dir.join("menu-activity").is_file() {
                 Self::exercise_menus(&mut d).await
