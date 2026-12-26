@@ -1,0 +1,244 @@
+---
+import Base from '../layouts/Base.astro';
+import Github from '../components/Github.astro';
+import {
+  ArrowRight,
+  ArrowDownToLine,
+  BookOpen,
+  ChevronRight,
+  FileCode,
+  FileText,
+  GitBranch,
+  Heart,
+  Laptop,
+  MessageSquareText,
+  ShieldCheck,
+  SquareChartGantt,
+  SquareTerminal,
+} from '@lucide/astro';
+import { start, build, repo, release, sponsor } from '../links';
+import '../styles/home.css';
+const views = [
+  {
+    icon: FileCode,
+    label: 'Editor & PDF',
+    image: 'light',
+    alt: 'The Geometry of Light open in Prism with LaTeX source, chapter outline and the compiled paper side by side.',
+  },
+  {
+    icon: SquareChartGantt,
+    label: 'Project info',
+    image: 'tools',
+    alt: 'Project Info showing word counts, equations and headings across both source files.',
+  },
+  {
+    icon: GitBranch,
+    label: 'Git changes',
+    image: 'version',
+    alt: 'The Git panel showing a modified manuscript and untracked compilation outputs.',
+  },
+];
+const features = [
+  [
+    FileCode,
+    'Write across chapters',
+    'Follow the outline across files, jump to a definition or expand a LaTeX snippet without leaving the editor.',
+    'editor/outline',
+    'Explore the editor',
+  ],
+  [
+    FileText,
+    'See the page as you type',
+    'Compile with Tectonic and jump between a line of source and the typeset PDF. The last good build stays visible if an edit fails.',
+    'compilation/pdf-preview',
+    'Preview a PDF',
+  ],
+  [
+    BookOpen,
+    'Keep citations connected',
+    'Search a local bibliography, import a DOI or sync a Zotero collection. Find missing keys before you submit.',
+    'research/citations',
+    'Manage references',
+  ],
+  [
+    MessageSquareText,
+    'Ask for a second reading',
+    'Connect an optional AI provider. Select a paragraph, ask for a clearer version and review each proposed change.',
+    'assistant/setup',
+    'Set up the assistant',
+  ],
+  [
+    GitBranch,
+    'Review a revision',
+    'Compare your manuscript with a tagged draft, discuss a passage with a coauthor and choose what goes into the next commit.',
+    'collaboration/git',
+    'Work with Git',
+  ],
+  [
+    ShieldCheck,
+    'Keep your files local',
+    'Open an ordinary folder of TeX and BibTeX files. Write and compile without an AI account, and choose what to share when you connect one.',
+    'reference/privacy',
+    'Understand data sharing',
+  ],
+] as const;
+const platforms = [
+  [Laptop, 'macOS', 'Apple Silicon · DMG', 'macos'],
+  [SquareChartGantt, 'Windows 11', 'x64 · Setup EXE', 'windows'],
+  [SquareTerminal, 'Ubuntu 24.04', 'amd64 · DEB', 'ubuntu'],
+] as const;
+---
+
+<Base
+  title="Prism — A native workspace for LaTeX"
+  description="Write and compile LaTeX on your desktop with live PDF preview, citation tools, Git and an optional AI assistant. Open source for macOS, Windows and Linux."
+>
+  <main id="main">
+    <section class="hero">
+      <div class="spectrum" aria-hidden="true">
+        {[0, 1].map((side) => (
+          <svg viewBox="0 0 500 490" preserveAspectRatio="none" fill="none">
+            {Array.from({ length: 38 }, (_, i) => (
+              <path
+                stroke-width="1.15"
+                stroke={'hsl(' + (side ? 195 + i * 1.85 : 219 + i * 1.8) + ' 87% 66%)'}
+                d={
+                  side
+                    ? `M -20 ${4 + i * 8.3} C 118 ${387 - i * 4}, 163 ${188 + i * 4}, 513 ${456 + i * 1.6}`
+                    : `M -20 ${102 + i * 6.6} C 126 ${70 + i * 10}, 205 ${547 - i * 7.7}, 522 ${464 + i * 1.25}`
+                }
+              />
+            ))}
+          </svg>
+        ))}
+      </div>
+      <div class="intro wrap">
+        <a href={release} class="announcement">
+          <span></span> Prism 1.0.0 Alpha 1 <ChevronRight size={14} />
+        </a>
+        <h1>
+          A native workspace
+          <br class="narrow" /> for LaTeX.
+        </h1>
+        <p>
+          Write, compile, and review your research in one place. Work locally, preview your PDF as
+          you type, and bring your own AI assistant.
+        </p>
+        <div class="buttons">
+          <a class="btn primary" href={start}>
+            Get started <ArrowRight size={18} />
+          </a>
+          <a class="btn" href={repo}>
+            <Github /> View on GitHub
+          </a>
+        </div>
+      </div>
+      <div class="product wrap">
+        <div class="frame">
+          {views.map(({ image, alt }, i) => (
+            <div hidden={i !== 0} id={'view-' + i} class="screen">
+              <a href={'/' + image + '.webp'} class:list={{ light: !i }}>
+                <img
+                  src={'/' + image + '.webp'}
+                  alt={alt}
+                  width="1400"
+                  height="900"
+                  fetchpriority={i ? 'low' : 'high'}
+                  loading={i ? 'lazy' : 'eager'}
+                />
+              </a>
+              {!i && (
+                <a href="/dark.webp" class="dark">
+                  <img src="/dark.webp" alt={alt} width="1400" height="900" loading="lazy" />
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+        <div class="view-switch" role="group" aria-label="Workspace screenshots">
+          {views.map(({ icon: Icon, label }, i) => (
+            <button aria-pressed={i === 0 ? 'true' : 'false'} aria-controls={'view-' + i}>
+              <Icon size={16} />
+              {label}
+            </button>
+          ))}
+        </div>
+        <p class="caption">
+          Development build · <a href={release}>See what’s in the alpha</a>
+        </p>
+      </div>
+    </section>
+    <section id="features" class="wrap segment">
+      <h2>From first draft to final PDF.</h2>
+      <p class="sub">One workspace for your source files, references, and revisions.</p>
+      <div class="grid">
+        {features.map(([Icon, title, text, path, label]) => (
+          <article>
+            <Icon size={24} stroke-width={1.7} />
+            <h3>{title}</h3>
+            <p>{text}</p>
+            <a class="textlink" href={'/docs/' + path}>
+              {label} <ArrowRight size={16} />
+            </a>
+          </article>
+        ))}
+      </div>
+    </section>
+    <section id="download" class="segment">
+      <div class="wrap">
+        <h2>Try Prism on your desktop.</h2>
+        <p class="sub">
+          The public alpha is for testing. Start with a sample project or a copy of your paper.
+        </p>
+        <div class="platforms">
+          {platforms.map(([Icon, os, detail, anchor]) => (
+            <a href={start + '#' + anchor}>
+              <Icon size={25} />
+              <span>
+                <strong>{os}</strong>
+                {detail}
+              </span>
+              <ArrowDownToLine size={18} />
+            </a>
+          ))}
+        </div>
+        <div class="buttons">
+          <a href={release} class="textlink">
+            Release notes and checksums <ArrowRight size={16} />
+          </a>
+          <a href={build} class="textlink">
+            Build from source <ArrowRight size={16} />
+          </a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap segment community">
+      <h2>Open source, built with Rust.</h2>
+      <p class="sub">
+        Prism uses GPUI for its native interface, Tectonic for typesetting, and MuPDF for rendering.
+        Help improve it by reporting a bug, writing a guide, or contributing code.
+      </p>
+      <div class="buttons">
+        <a class="btn primary" href="/docs/development/contributing">
+          Contribute <ArrowRight size={17} />
+        </a>
+        <a class="btn" href={sponsor}>
+          <Heart size={17} />
+          Sponsor Prism
+        </a>
+      </div>
+    </section>
+  </main>
+  <script>
+    const controls = document.querySelectorAll<HTMLButtonElement>('.view-switch button');
+    controls.forEach((button) =>
+      button.addEventListener('click', () => {
+        controls.forEach((item) => {
+          const active = item === button;
+          item.setAttribute('aria-pressed', String(active));
+          document.getElementById(item.getAttribute('aria-controls')!)!.hidden = !active;
+        });
+      }),
+    );
+  </script>
+</Base>

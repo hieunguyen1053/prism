@@ -1,0 +1,465 @@
+.manual .navwrap,
+.doc-layout {
+  width: min(1490px, 94%);
+  margin: auto;
+}
+.doc-layout {
+  display: grid;
+  grid-template-columns: 235px minmax(0, 740px) 200px;
+  justify-content: space-between;
+  gap: clamp(32px, 4.2vw, 86px);
+}
+.sidebar,
+.toc {
+  position: sticky;
+  top: 71px;
+  align-self: start;
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  font-size: 14px;
+}
+.sidebar {
+  height: calc(100dvh - 72px);
+  padding: 27px 20px 50px 0;
+  border-right: 1px solid var(--line);
+}
+.sidebar summary,
+.browse,
+.query,
+.crumbs,
+.edit,
+.pager span,
+#open-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sidebar details {
+  margin-bottom: 6px;
+}
+.sidebar summary {
+  list-style: none;
+  font-weight: 570;
+  padding: 9px;
+  justify-content: space-between;
+  letter-spacing: -0.01em;
+}
+.sidebar summary::-webkit-details-marker {
+  display: none;
+}
+.sidebar summary svg {
+  color: var(--faint);
+}
+.sidebar details:not([open]) svg {
+  transform: rotate(-90deg);
+}
+.sidebar nav a,
+.toc a {
+  display: block;
+  color: var(--muted);
+  padding: 7px 10px;
+  line-height: 1.45;
+}
+.sidebar nav a {
+  border-radius: 7px;
+  margin: 1px 0 1px 9px;
+}
+.sidebar nav a:hover,
+.sidebar summary:hover {
+  color: var(--link);
+}
+.sidebar nav a[aria-current] {
+  font-weight: 550;
+  color: var(--link);
+  background: var(--soft);
+}
+.browse {
+  display: none;
+}
+.toc {
+  padding: 48px 0;
+}
+.toc strong {
+  font-weight: 560;
+  display: block;
+  padding-bottom: 14px;
+}
+.toc a {
+  border-left: 1px solid var(--line);
+  padding-left: 16px;
+  font-size: 13px;
+}
+.toc a[aria-current],
+.toc a:hover {
+  border-color: var(--accent);
+  color: var(--link);
+}
+.toc .nested {
+  padding-left: 25px;
+}
+.doc-layout main {
+  min-width: 0;
+  padding: 46px 0 86px;
+}
+.crumbs,
+.edit {
+  color: var(--muted);
+  font-size: 14px;
+}
+.crumbs span {
+  opacity: 0.6;
+}
+.crumbs a {
+  color: var(--link);
+}
+.prose {
+  font-size: 16px;
+  line-height: 1.78;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.008em;
+  color: color-mix(in srgb, var(--text), var(--muted) 28%);
+}
+.prose h1,
+.prose h2,
+.prose h3,
+.prose strong {
+  color: var(--text);
+}
+.prose h1 {
+  font-size: clamp(36px, 3.1vw, 48px);
+  letter-spacing: -0.05em;
+  margin: 18px 0 14px;
+}
+.prose .lede {
+  color: var(--muted);
+  font-size: 19px;
+  line-height: 1.55;
+  letter-spacing: -0.018em;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 28px;
+  margin: 0 0 27px;
+}
+.prose .availability {
+  background: var(--soft);
+  padding: 14px 18px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.availability strong {
+  color: var(--link);
+  margin-right: 6px;
+}
+.prose h2 {
+  margin: 38px 0 14px;
+  font-size: 26px;
+  line-height: 1.28;
+  letter-spacing: -0.035em;
+}
+.prose h3 {
+  margin: 30px 0 12px;
+  font-size: 20px;
+}
+.prose strong {
+  font-weight: 590;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 14px 0;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose li {
+  padding-left: 4px;
+  margin: 8px 0;
+}
+.prose li::marker {
+  color: var(--muted);
+}
+.prose a {
+  color: var(--link);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--link), transparent 60%);
+  text-underline-offset: 3px;
+}
+.prose a:hover {
+  text-decoration-color: var(--link);
+}
+.prose img {
+  border-radius: 12px;
+  margin: 24px auto;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.prose code,
+kbd {
+  font-family: var(--mono);
+  letter-spacing: 0;
+}
+.prose :not(pre) > code {
+  font-size: 0.875em;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+.prose table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  font-size: 15px;
+  margin: 20px 0;
+  line-height: 1.6;
+}
+.prose th,
+.prose td {
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid var(--line);
+}
+.prose th {
+  font-weight: 600;
+  background: var(--panel);
+}
+.prose pre {
+  padding: 18px 70px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel) !important;
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 18px 0;
+  overflow-x: auto;
+}
+[data-theme='dark'] .prose pre span {
+  color: var(--shiki-dark) !important;
+}
+.codebox {
+  position: relative;
+}
+.codebox button {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: var(--bg);
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 550;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.codebox button:hover {
+  color: var(--link);
+}
+.edit {
+  width: fit-content;
+  margin: 42px 0 24px;
+}
+.pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.pager a {
+  padding: 16px;
+  font-size: 15px;
+  letter-spacing: -0.018em;
+  font-weight: 550;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pager span {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-bottom: 5px;
+}
+.pager .next {
+  grid-column: 2;
+  text-align: right;
+}
+.pager .next span {
+  justify-content: flex-end;
+}
+.pager a:hover,
+#open-search:hover {
+  border-color: var(--accent);
+}
+#open-search {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  height: 36px;
+  font-size: 14px;
+  color: var(--muted);
+  padding: 0 9px 0 12px;
+  margin-right: 12px;
+}
+kbd {
+  font-size: 11px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 28px;
+}
+#search {
+  margin: 12vh auto auto;
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 16px;
+  width: min(590px, 94vw);
+  padding: 0;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+#search::backdrop {
+  background: #13171d60;
+  backdrop-filter: blur(3px);
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+.query {
+  padding: 12px 16px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.query input {
+  min-width: 0;
+  flex: 1;
+  outline: none;
+}
+.matches {
+  padding: 14px;
+  color: var(--muted);
+  max-height: 60dvh;
+  overflow: auto;
+  font-size: 14px;
+}
+.matches a {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 9px;
+}
+.matches b {
+  display: block;
+  color: var(--text);
+  font-weight: 550;
+  font-size: 16px;
+}
+.matches a:hover,
+.matches a:focus {
+  background: var(--soft);
+}
+@media (max-width: 1150px) {
+  .toc {
+    display: none;
+  }
+  .doc-layout {
+    grid-template-columns: 215px minmax(0, 740px);
+    justify-content: center;
+  }
+  .manual .mainnav {
+    gap: 17px;
+  }
+  .manual .navwrap {
+    gap: 20px;
+  }
+  kbd {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .manual .navwrap,
+  .doc-layout {
+    width: 90%;
+  }
+  .doc-layout {
+    display: block;
+    max-width: 740px;
+  }
+  .sidebar {
+    z-index: 3;
+    top: 60px;
+    background: var(--bg);
+    height: auto;
+    max-height: calc(100dvh - 60px);
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    padding: 0;
+  }
+  .browse {
+    display: flex;
+    width: 100%;
+    font-size: 14px;
+    font-weight: 540;
+    padding: 14px 0;
+  }
+  .browse svg:last-child {
+    margin-left: auto;
+  }
+  #topics {
+    display: none;
+    padding-bottom: 18px;
+  }
+  #topics.visible {
+    display: block;
+  }
+  .doc-layout main {
+    padding-top: 24px;
+  }
+  html:has(.manual) {
+    scroll-padding-top: 132px;
+  }
+}
+@media (max-width: 610px) {
+  .manual .navwrap {
+    gap: 0;
+  }
+  #open-search {
+    background: none;
+    border: none;
+    padding: 0;
+    justify-content: center;
+    width: 36px;
+    margin-right: 0;
+  }
+  #open-search span {
+    display: none;
+  }
+  #open-search svg {
+    width: 18px;
+    height: 18px;
+  }
+  .prose h1 {
+    font-size: 33px;
+  }
+  .prose h2 {
+    font-size: 23px;
+  }
+  .prose .lede {
+    font-size: 17px;
+  }
+  .prose table {
+    font-size: 14px;
+  }
+  .prose th,
+  .prose td {
+    padding: 8px;
+  }
+  .prose pre {
+    padding: 43px 12px 14px;
+    font-size: 13px;
+  }
+  .pager a {
+    font-size: 14px;
+    padding: 11px;
+  }
+}

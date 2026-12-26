@@ -1,0 +1,59 @@
+import { test, expect } from '@playwright/test';
+
+test('choose a screenshot, open installation and copy a command', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Git changes' }).click();
+  await expect(page.getByAltText(/Git panel/)).toBeVisible();
+  await page.getByRole('link', { name: 'Get started' }).first().click();
+  await expect(page).toHaveURL(/\/docs\/getting-started\/installation$/);
+  await page.getByRole('button', { name: 'Copy', exact: true }).first().click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('apt install');
+});
+
+test('search the production index from the keyboard', async ({ page }) => {
+  await page.goto('/docs');
+  await page.keyboard.press('Control+k');
+  const field = page.getByRole('searchbox');
+  await field.fill('Zotero');
+  await expect(page.locator('.matches a').first()).toHaveAttribute('href', '/docs/research/zotero');
+  await field.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/docs\/research\/zotero$/);
+  await page.locator('#open-search').click();
+  await field.fill('zzzzxyzqqqprismunknown');
+  await expect(page.getByText('No results.', { exact: false })).toBeVisible();
+  await field.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+test('mobile navigation and theme persist across pages', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/docs');
+  await page.locator('#theme').click();
+  await page.locator('.browse').click();
+  await page.locator('summary', { hasText: 'Editor' }).click();
+  await page.locator('#topics').getByText('Keyboard shortcuts', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.locator('#menubtn').click();
+  await page.locator('#mainnav').getByText('Features').click();
+  await expect(page).toHaveURL(/\/#features$/);
+  expect((await page.goto('/docs/missing-page'))?.status()).toBe(404);
+});
+
+test('no horizontal page overflow on desktop or mobile', async ({ page }) => {
+  for (const width of [375, 768, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const route of ['/', '/docs', '/docs/development/build-from-source']) {
+      await page.goto(route);
+      await page.evaluate(() => document.fonts.ready);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        route,
+      ).toBeLessThanOrEqual(width);
+    }
+  }
+});
