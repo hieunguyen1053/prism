@@ -3,7 +3,7 @@ use crate::github;
 use gpui_component::{Disableable as _, scroll::Scrollbar};
 
 pub(super) struct Import {
-    query: Entity<InputState>,
+    pub(super) query: Entity<InputState>,
     repositories: Vec<github::Repository>,
     selected: Option<usize>,
     loading: bool,
@@ -121,11 +121,15 @@ impl Picker {
         .detach();
     }
 
-    pub(super) fn import_panel(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let panel = col()
-            .size_full()
-            .bg(p.code)
-            .child(self.top(p, tr!("import.title"), cx));
+    pub(super) fn import_panel(
+        &self,
+        layout: &gallery::Layout,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let panel = layout
+            .content()
+            .child(gallery::heading(tr!("import.title")));
         let state = &self.github;
         let Some(user) = self.settings.github_user.as_ref() else {
             return panel.child(
@@ -270,7 +274,7 @@ impl Picker {
             col()
                 .flex_1()
                 .min_h_0()
-                .p(px(20.))
+                .pt(px(20.))
                 .gap(px(12.))
                 .child(
                     row()
@@ -351,11 +355,11 @@ impl Picker {
         use anyhow::ensure;
         let top = crate::menus::height();
         d.shot("new-project")?;
-        d.click(218., 361. + top).await?;
+        d.click(92., 273. + top).await?;
         ensure!(d.read(|s, _| s.step == Step::GitHub)?, "Import from GitHub");
-        Self::expect_size(d, WIZARD).await?;
+        Self::expect_size(d, DEFAULT_SIZE).await?;
         d.shot("github-import-connect")?;
-        d.click(235., 264. + top).await?;
+        d.click(708., 250. + top).await?;
         d.until("GitHub integration in Settings", |_, cx| {
             settings::current(cx).is_some()
         })
@@ -389,9 +393,9 @@ impl Picker {
             cx.notify();
         })?;
         d.frame().await?;
-        d.click(192., 165. + top).await?;
+        d.click(490., 166. + top).await?;
         d.type_text("ARTICLE").await?;
-        d.click(162., 222. + top).await?;
+        d.click(485., 222. + top).await?;
         ensure!(
             d.read(|s, _| s.github.selected == Some(1))?,
             "Filter repositories by name"
@@ -402,11 +406,8 @@ impl Picker {
             s.refresh_repositories(w, cx);
         })?;
         d.key("escape").await?;
-        ensure!(
-            d.read(|s, _| s.step == Step::Mode)?,
-            "Return to New Project"
-        );
-        Self::expect_size(d, MODE).await?;
+        ensure!(d.read(|s, _| s.step == Step::Home)?, "Return to Home");
+        Self::expect_size(d, DEFAULT_SIZE).await?;
         eprintln!("✓ New Project → GitHub → Integrations, filter and select a repository");
         Ok(())
     }

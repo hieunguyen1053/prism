@@ -289,20 +289,19 @@ impl Workspace {
                     );
                 }
             }
-            for template in &crate::project::REGISTRY.templates {
+            for template in crate::project::TEMPLATES {
                 ensure!(
-                    template.matches(template.labels().0) && template.matches(template.labels().1),
+                    template.matches(template.name()) && template.matches(template.description()),
                     "Template search in {code}: {}",
                     template.id
                 );
             }
-            let article = crate::project::REGISTRY
-                .templates
+            let article = crate::project::TEMPLATES
                 .iter()
-                .find(|t| t.id == "paper-standard")
+                .find(|t| t.id == "research-article")
                 .unwrap();
             ensure!(
-                article.matches("research paper") && article.matches("academic paper"),
+                article.matches("research article") && article.matches("single-column"),
                 "English template search in {code}"
             );
             #[cfg(target_os = "macos")]

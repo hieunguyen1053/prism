@@ -23,7 +23,7 @@ The Vietnamese templates declare the document language with Babel. Chapter files
 
 ## Keep Vietnamese accents in a PDF
 
-Choose **New Project → Guided Setup → Vietnamese**. Select **Báo cáo học phần** for a course report or **Lý lịch khoa học** for an academic CV. Leave the optional AI instructions empty to open the editable example. Both templates use UTF-8 and accept accents entered as separate combining marks.
+Choose **New → Vietnamese**. Select **Báo cáo học phần** for a course report or **Lý lịch khoa học** for an academic CV. Leave the optional AI instructions empty to open the editable example. Both templates use UTF-8 and accept accents entered as separate combining marks.
 
 For a minimal document in Tectonic, try the following source.
 

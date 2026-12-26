@@ -135,8 +135,8 @@ pub fn tex_cache() -> Result<PathBuf> {
     let journal_fonts = target.join(".journal-fonts-2");
     let mut refresh = seed.is_dir() && !journal_fonts.is_file();
     let _guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    // Existing installations need the bundled Vietnamese language and font files.
-    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-vi1"));
+    // Refresh existing installations with the gallery's classes, fonts and bibliography styles.
+    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-4"));
     if !marker.is_file() && seed.is_dir() {
         refresh = true;
     }

@@ -174,9 +174,7 @@ mod integration {
             }
             source.push_str("\\clearpage\n");
         }
-        let document = project::REGISTRY.templates[project::REGISTRY.blank_index()]
-            .skeleton()
-            .replace(r"\mbox{}", &source);
+        let document = project::BLANK_DOCUMENT.replace(r"\mbox{}", &source);
         let Compiled { text, issues, pdf } = compiled(&document)?;
         assert!(
             issues.iter().all(|d| !missing_character(&d.message)),
@@ -203,9 +201,18 @@ mod integration {
         let sample = format!(
             "{sample}\\par\n{decomposed}\\par\n\\textbf{{{sample}}}\\par\n\\textit{{{sample}}}\\par\n\\textsf{{{sample}}}\\par\n\\texttt{{{sample}}}"
         );
-        for template in &project::REGISTRY.templates {
-            let id = &template.id;
-            let text = template.skeleton().replace(r"\mbox{}", &sample);
+        for (id, source) in project::TEMPLATES
+            .iter()
+            .map(|t| (t.id, t.source))
+            .chain([("blank", project::BLANK_DOCUMENT)])
+        {
+            let (preamble, _) = source.split_once(r"\begin{document}").unwrap();
+            let body = match id {
+                "beamer" => format!("\\begin{{frame}}{sample}\\end{{frame}}"),
+                "poster" => format!("\\block{{Sample}}{{{sample}}}"),
+                _ => sample.clone(),
+            };
+            let text = format!("{preamble}\\begin{{document}}\n{body}\n\\end{{document}}");
             let Compiled {
                 text: visible,
                 issues,

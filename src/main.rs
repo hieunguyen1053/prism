@@ -197,8 +197,7 @@ fn open(store: Store, start: Start, cx: &mut App) {
     }
     let (width, height) = match start {
         Start::Project(..) => (1400., 900.),
-        Start::Picker => picker::initial_size(&store),
-        Start::NewProject => picker::MODE,
+        Start::Picker | Start::NewProject => picker::initial_size(cx),
     };
     let height = height + menus::height();
     let mut options = open_options(width, height);

@@ -76,14 +76,19 @@ try {
         if ($IsTemplate) { $Name = "template-$Name" }
         $Project = Join-Path $Temp $Name
         New-Item -ItemType Directory -Force $Project | Out-Null
-        Copy-Item -LiteralPath $Source.FullName -Destination (Join-Path $Project 'main.tex')
-        Get-ChildItem -LiteralPath $Source.DirectoryName -Filter '*.bib' -File -ErrorAction SilentlyContinue |
-            Copy-Item -Destination $Project
+        if ($IsTemplate) {
+            Get-ChildItem -LiteralPath $Source.DirectoryName | Copy-Item -Destination $Project -Recurse
+        } else {
+            Copy-Item -LiteralPath $Source.FullName -Destination (Join-Path $Project 'main.tex')
+            Get-ChildItem -LiteralPath $Source.DirectoryName -Filter '*.bib' -File -ErrorAction SilentlyContinue |
+                Copy-Item -Destination $Project
+        }
         Push-Location $Project
         try {
             $Log = Join-Path (Join-Path $Root '.work/logs') "tex-$Name.log"
             & $Tectonic --untrusted --color never --synctex main.tex *> $Log
-            if ($LASTEXITCODE -ne 0 -or -not (Test-Path 'main.pdf') -or -not (Test-Path 'main.synctex.gz')) {
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path 'main.pdf') -or -not (Test-Path 'main.synctex.gz') -or
+                ($IsTemplate -and (Select-String -Path $Log -Quiet -SimpleMatch 'errors were issued by BibTeX'))) {
                 throw "Tectonic resource warmup failed for $Name. See $Log"
             }
         } finally {

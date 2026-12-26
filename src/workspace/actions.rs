@@ -665,7 +665,7 @@ impl Workspace {
             w.remove_window();
             dimensions
         })?;
-        let (width, height) = crate::picker::MODE;
+        let (width, height) = d.read(|_, cx| crate::picker::initial_size(cx))?;
         ensure!(
             dimensions == size(px(width), px(height + menus::height())),
             "New Project opens directly to project creation"
