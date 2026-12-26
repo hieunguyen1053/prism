@@ -1,4 +1,5 @@
 mod git_account;
+mod local;
 mod sync;
 mod window;
 use super::*;
@@ -34,6 +35,7 @@ pub(super) struct Preferences {
     pub theme_focus: FocusHandle,
     font: Entity<InputState>,
     patterns: Entity<TextareaState>,
+    history: local::Fields,
     pub base: Entity<InputState>,
     pub model: Entity<InputState>,
     pub api_key: Entity<InputState>,
@@ -134,6 +136,7 @@ impl Preferences {
             theme_focus,
             font,
             patterns,
+            history: local::Fields::new(&settings.local_history, w, cx),
             tab: 0,
             base,
             model,
@@ -242,6 +245,11 @@ impl SettingsWindow {
         }
         if was.font_size != self.settings.font_size {
             set_input(&self.prefs.font, self.settings.font_size.to_string(), w, cx);
+        }
+        if was.local_history != self.settings.local_history {
+            self.prefs
+                .history
+                .update(&self.settings.local_history, w, cx);
         }
         if was.theme != self.settings.theme {
             let theme = self.settings.theme.clone();
@@ -387,6 +395,7 @@ impl SettingsWindow {
                         cx,
                     )),
             )
+            .child(self.local_history_settings(p, cx))
     }
     fn file_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         col()
@@ -541,6 +550,9 @@ impl SettingsWindow {
         };
         let content = col()
             .id(("settings-content", selected))
+            .when(selected == 0, |c| {
+                c.track_scroll(&self.prefs.history.scroll)
+            })
             .when(selected == 3, |c| {
                 c.track_scroll(&self.prefs.integrations_scroll)
             })

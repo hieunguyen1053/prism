@@ -22,7 +22,7 @@ fn change_colors(tag: ChangeTag, p: Palette) -> (Hsla, Hsla) {
     }
 }
 
-fn preview_line(line: &PreviewLine, p: Palette) -> Div {
+pub(super) fn preview_line(line: &PreviewLine, p: Palette) -> Div {
     let (accent, bg) = change_colors(line.tag, p);
     let text = line
         .text
@@ -358,9 +358,16 @@ impl Workspace {
                         edit.path
                     ))
                 } else {
-                    self.chat.review.apply(&self.root, edit)
+                    self.chat.review.apply(&self.root, edit.clone())
                 };
                 if result.is_ok() {
+                    self.record_history(
+                        &edit.path,
+                        edit.before.as_deref(),
+                        Some(&edit.after),
+                        local_history::Source::AiEdit,
+                        cx,
+                    );
                     self.chat.applied_edit = Some(preview);
                     self.save_review(cx);
                     self.refresh_project(w, cx);
@@ -615,7 +622,16 @@ impl Workspace {
             return;
         }
         match self.chat.review.resolve(&self.root, &file, hunk, keep) {
-            Ok(()) => {
+            Ok(reverted) => {
+                if let Some(change) = reverted {
+                    self.record_history(
+                        &file,
+                        Some(&change.before),
+                        change.after.as_deref(),
+                        local_history::Source::AiReverted,
+                        cx,
+                    );
+                }
                 self.save_review(cx);
                 if !self.root.join(&file).is_file()
                     && let Some(i) = self.tabs.iter().position(|t| t.rel == file)

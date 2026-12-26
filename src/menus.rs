@@ -89,6 +89,9 @@ commands! {
     Files => "Files";
     Chats => "Chats";
     Outline => "Toggle Outline";
+    Timeline => "Toggle Timeline";
+    CreateEntry => "Create Local History Entry…";
+    FindEntry => "Find Entry to Restore…";
     NewChat => "New Chat";
     FullChat => "Open Full Chat";
     FocusEditor => "Focus Editor";
@@ -192,6 +195,7 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::Files.item(),
             C::Chats.item(),
             C::Outline.item(),
+            C::Timeline.item(),
             C::FocusEditor.item(),
             C::FocusChat.item(),
             C::NotePreview.item(),
@@ -240,6 +244,8 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::Metrics.item(),
             C::CitationHealth.item(),
             C::Mcp.item(),
+            C::CreateEntry.item(),
+            C::FindEntry.item(),
             C::History.item(),
             C::Git.item(),
             C::Discussion.item(),

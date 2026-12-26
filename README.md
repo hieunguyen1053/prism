@@ -12,7 +12,7 @@ Prism brings LaTeX editing, compilation, PDF review, project history, and AI-ass
 ## Features
 
 - **Write and compile in one workspace.** Start from a project template or open an existing folder. Prism saves edits as you work, can compile automatically, and keeps the most recent successful PDF available when a new compile fails.
-- **Review changes with context.** Review Git commits, tag milestones and preview a restore. Assistant edits are presented for review before you keep or undo them.
+- **Review changes with context.** Compare and restore saved files in Timeline without committing. In Git projects, review commits and tag milestones. Assistant edits are presented for review before you keep or undo them.
 - **Work with research material.** Read PDFs, images, Office and OpenDocument files, RTF, EPUB, and CSV. PDF page images can be included in assistant requests when the selected model supports image input.
 - **Choose how to connect an assistant.** Sign in with an eligible ChatGPT plan or use an OpenAI-compatible API with Responses or Chat Completions. Prism also supports Zotero integrations.
 - **Keep projects on your machine.** Project files, application settings, and local history stay on disk. Chat sends the conversation and relevant project context to your configured provider.
@@ -91,6 +91,18 @@ In a `.tex` file, choose **Insert → Table…** at the cursor or right-click wh
 - In **Ask for approval**, inspect the proposed additions and deletions before choosing **Allow edit** or **Deny**. Answering an assistant question cannot grant file or shell permissions. Review applied changes individually or undo them in the editor.
 - With **Compile as you type** enabled, Prism checks the document once per batch of accepted source edits. The assistant receives the result automatically. Open **LaTeX check** in chat to inspect errors and warnings. The arrow opens the first reported location in a project file. Use **Review request** to return to a pending approval.
 - Successful final builds publish the PDF in the project root. A failed build leaves the previous PDF in place. With automatic compilation off, use **Recompile** before asking the assistant about the latest changes.
+
+### Recover a file with Local History
+
+Expand **Files → Timeline** or right-click a text file and choose **Open Timeline**. In a folder without Git, **Tools → Version → Open Local History** also opens the timeline. Local History is on by default. Prism keeps the original file on the first changed save, then records changes from autosave, manual saves, assistant edits and reversions, symbol renames and bibliography updates. Simply opening a file or recompiling unchanged sources creates no entries.
+
+- Click an entry to compare it with your current file, including unsaved edits. Right-click to open a read-only copy, compare with a previous or selected entry, or rename or delete a local entry. In a Git checkout you can also show or hide commits affecting that file.
+- Choose **Timeline → … → Create Local History Entry…** to name a copy of your current text. Prism keeps named entries separate from nearby autosaves.
+- To bring back a version, inspect the comparison and choose **Restore…**. Prism checks for changes since the preview. Confirming a restore authorizes safety copies of the file and any distinct unsaved edits, even when automatic recording is off. A small entry limit can temporarily be exceeded to keep both copies.
+- Use **Tools → Find Entry to Restore…** to search the current project, including deleted files. Moving a file or folder in Prism moves its history.
+- Under **Settings → Editor → Local History**, choose the size limit, entry count, merge window and excluded paths. By default, Prism tracks files up to 256 KB, keeps 50 entries per file including named copies and groups saves from the same source less than 10 seconds apart. Set the merge window to 0 to keep every changed save. Enter one glob per line, such as `drafts/**` or `*.private.tex`. Disabling recording keeps existing entries.
+
+Local copies are plain text in `~/.prism/History` (`$PRISM_HOME/History` for an isolated profile), grouped by the file's absolute path. Prism skips hidden files, linked paths, build outputs, binary files and recognizable credentials. **Delete All Local History…** applies to the open project. Prism leaves older project-local history folders untouched. Keep a separate backup for long-term recovery.
 
 ### Manage versions with Git
 
@@ -216,6 +228,8 @@ For a release package, run `scripts/prism package` on macOS or Linux, or `.\scri
 On macOS, run `scripts/prism build --locked --features visual-tests` followed by `scripts/test-gui.sh target/debug/prism chat` to test the native chat with a temporary project and local model fixture.
 
 Run `scripts/test-gui.sh target/debug/prism outline` to check Outline navigation, folding, filters, both themes and scrolling through 10,000 entries.
+
+Run `scripts/test-gui.sh target/debug/prism timeline` to test autosaves, local comparisons, unsaved backups, recovery of deleted files and the combined Git timeline in an isolated profile.
 
 Use `scripts/test-gui.sh target/debug/prism menu` to check the macOS menus and `scripts/test-gui.sh target/debug/prism menu-bar` to exercise the Windows and Linux menu component on the same Mac.
 

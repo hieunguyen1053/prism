@@ -123,6 +123,11 @@ impl Proposal {
 pub struct Review {
     pub files: Vec<Proposal>,
 }
+
+pub struct Reverted {
+    pub before: String,
+    pub after: Option<String>,
+}
 fn expect_version(root: &Path, path: &str, expected: Option<&str>) -> Result<std::path::PathBuf> {
     let p = project::project_path(root, path)?;
     let matches = if let Some(expected) = expected {
@@ -168,7 +173,7 @@ impl Review {
         path: &str,
         hunk: Option<usize>,
         keep: bool,
-    ) -> Result<()> {
+    ) -> Result<Option<Reverted>> {
         let i = self
             .files
             .iter()
@@ -191,21 +196,26 @@ impl Review {
         } else if !keep {
             output = item.before.clone().unwrap_or_default();
         }
+        let mut reverted = None;
         if !keep {
             let dest = expect_version(root, path, Some(&item.after))?;
-            if done && item.before.is_none() {
+            let deleted = done && item.before.is_none();
+            if deleted {
                 fs::remove_file(dest)?;
             } else {
                 project::atomic_write(&dest, output.as_bytes())?;
             }
-            item.after = output;
+            reverted = Some(Reverted {
+                before: std::mem::replace(&mut item.after, output),
+                after: (!deleted).then(|| item.after.clone()),
+            });
         }
         if done {
             self.files.remove(i);
         } else {
             self.files[i] = item;
         }
-        Ok(())
+        Ok(reverted)
     }
 }
 

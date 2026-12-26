@@ -177,6 +177,15 @@ impl Workspace {
         session.decide(offer, apply, &self.root, &mut self.chat.review)?;
         self.tools.access.preview = None;
         if apply {
+            if let Some(change) = self.chat.review.for_file(&path) {
+                self.record_history(
+                    &path,
+                    change.before.as_deref(),
+                    Some(&change.after),
+                    local_history::Source::AiEdit,
+                    cx,
+                );
+            }
             self.save_review(cx);
             self.refresh_project(w, cx);
             self.open_tab(path, w, cx);

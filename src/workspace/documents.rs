@@ -26,21 +26,27 @@ pub(super) struct Tab {
     pub crop_from: Option<pictures::CropDrag>,
     spelling: Option<gpui_component::input::TextDecorationCollection>,
     pub saved: String,
+    pub save_source: local_history::Source,
     pub merge: Option<merge::Merge>,
     crlf: bool,
 }
 impl Tab {
-    pub(super) fn write(&mut self, root: &Path, force: bool) -> Result<()> {
-        if !self.dirty || !self.kind.is_text() {
-            return Ok(());
-        }
-        let dest = project::project_path(root, &self.rel)?;
-        let text = if self.crlf {
+    pub(super) fn disk_text(&self) -> String {
+        if !self.dirty {
+            self.saved.clone()
+        } else if self.crlf {
             self.syntax.text.replace('\n', "\r\n")
         } else {
             self.syntax.text.clone()
-        };
-        if !force {
+        }
+    }
+
+    fn write(&mut self, root: &Path, force: bool) -> Result<Option<String>> {
+        let dest = project::project_path(root, &self.rel)?;
+        let text = self.disk_text();
+        let previous = if force {
+            fs::read_to_string(&dest).ok()
+        } else {
             let existing = fs::read_to_string(&dest)
                 .with_context(|| format!("{} was moved or removed", self.rel))?;
             ensure!(
@@ -48,11 +54,12 @@ impl Tab {
                 "{} has changed on disk",
                 self.rel
             );
-        }
+            Some(existing)
+        };
         project::atomic_write(&dest, text.as_bytes())?;
         self.saved = text;
         self.dirty = false;
-        Ok(())
+        Ok(previous)
     }
 }
 impl Workspace {
@@ -273,6 +280,7 @@ impl Workspace {
             syntax,
             spelling: None,
             saved: raw,
+            save_source: Default::default(),
             crlf,
             image_zoom: 1.,
             crop: None,
@@ -286,6 +294,7 @@ impl Workspace {
         self.reset_find(cx);
         self.stops = None;
         self.active = Some(i);
+        self.timeline_file_changed(cx);
         self.sync_outline_cursor(cx);
         self.find.selection = None;
         self.refresh_check(cx);
@@ -342,6 +351,7 @@ impl Workspace {
         if let Some(next) = self.active {
             self.switch_tab(next, w, cx)
         } else {
+            self.timeline_file_changed(cx);
             self.schedule_check(cx);
             self.focus.focus(w, cx);
             cx.notify()
@@ -361,6 +371,23 @@ impl Workspace {
         }
         cx.notify()
     }
+    pub(super) fn changed_by(
+        &mut self,
+        editor: &Entity<EditorState>,
+        source: local_history::Source,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.changed(editor, w, cx);
+        if let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.editor.as_ref() == Some(editor) && t.dirty)
+        {
+            tab.save_source = source;
+        }
+    }
+
     pub(super) fn changed(
         &mut self,
         editor: &Entity<EditorState>,
@@ -403,6 +430,7 @@ impl Workspace {
         }
         let builds = matches!(t.kind, Kind::Tex | Kind::Style | Kind::Bib);
         if !t.dirty {
+            t.save_source = Default::default();
             let rel = t.rel.clone();
             let _ = self.store.set(&self.recovery_key(&rel), &());
         }
@@ -451,12 +479,32 @@ impl Workspace {
         })
         .detach();
     }
-    fn save(&mut self, i: usize, cx: &mut Context<Self>) -> Result<()> {
-        if !self.tabs[i].dirty {
+    pub(super) fn write_tab(
+        &mut self,
+        i: usize,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if !self.tabs[i].dirty || !self.tabs[i].kind.is_text() {
             return Ok(());
         }
-        if let Err(e) = self.tabs[i].write(&self.root, false) {
+        let previous = self.tabs[i].write(&self.root, force)?;
+        let source = std::mem::take(&mut self.tabs[i].save_source);
+        let tab = &self.tabs[i];
+        self.record_history(&tab.rel, previous.as_deref(), Some(&tab.saved), source, cx);
+        if let Some(tools::Comparison::Timeline(view)) = &mut self.tools.compare {
+            view.saved(tab, previous.as_deref());
+        }
+        self.store.set(&self.recovery_key(&tab.rel), &())?;
+        cx.notify();
+        Ok(())
+    }
+    fn save(&mut self, i: usize, cx: &mut Context<Self>) -> Result<()> {
+        if let Err(e) = self.write_tab(i, false, cx) {
             let t = &self.tabs[i];
+            if !t.dirty {
+                return Err(e);
+            }
             let rel = t.rel.clone();
             let _ = self
                 .store
@@ -467,8 +515,6 @@ impl Workspace {
             cx.notify();
             return Err(e);
         }
-        self.store.set(&self.recovery_key(&self.tabs[i].rel), &())?;
-        cx.notify();
         Ok(())
     }
     pub(super) fn save_all(&mut self, cx: &mut Context<Self>) -> Result<()> {
@@ -493,6 +539,9 @@ impl Workspace {
                 let _ = self.archive_draft(t);
             }
         }
+        if let Err(error) = local_history::worker::flush() {
+            eprintln!("Local History: {error:#}");
+        }
     }
     pub(super) fn manual_save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.settings.auto_format {
@@ -512,6 +561,8 @@ impl Workspace {
         let (sender, events) = async_channel::bounded(1);
         let needs_scan = Arc::new(AtomicBool::new(false));
         let changed_files = needs_scan.clone();
+        let git_changed = Arc::new(AtomicBool::new(false));
+        let git_events = git_changed.clone();
         let root = self.root.clone();
         let mut watcher =
             notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
@@ -551,6 +602,9 @@ impl Workspace {
                 if files {
                     changed_files.store(true, Ordering::Release);
                 }
+                if git {
+                    git_events.store(true, Ordering::Release);
+                }
                 if files || git {
                     let _ = sender.try_send(());
                 }
@@ -581,6 +635,9 @@ impl Workspace {
                                 s.update_files(entries, w, cx);
                             }
                             s.refresh_git_view(w, cx);
+                            if git_changed.swap(false, Ordering::AcqRel) {
+                                s.refresh_git_rows(cx);
+                            }
                         }
                     })
                     .is_err()
@@ -800,7 +857,9 @@ impl Workspace {
         self.build.report = None;
         self.build.elapsed = None;
         let started = std::time::Instant::now();
-        self.tools.compare = None;
+        if !matches!(self.tools.compare, Some(tools::Comparison::Timeline(_))) {
+            self.tools.compare = None;
+        }
         self.build.seq += 1;
         let seq = self.build.seq;
         self.build.job = None;
