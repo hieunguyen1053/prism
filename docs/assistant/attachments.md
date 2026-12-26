@@ -11,6 +11,16 @@ Type `@` in Chat and select a project file, or drag a document into the composer
 
 Prism refreshes a compact project map for each chat turn. It helps the assistant locate the main document, follow LaTeX includes and bibliography links, and find relevant sections. Large projects may have a partial map. The assistant can search the project and read specific sources or PDF pages as needed.
 
+## Share a folder for reading
+
+**Unreleased · Prism 1.0.1**
+
+1. Type `/add-dir` in Chat, press **Enter** and choose a folder. Pick the smallest folder that contains the sources you need.
+2. Check the folder name above the message box. Hover over it to verify the full path. The assistant’s search and read tools can now return content from this folder to your provider.
+3. Once the assistant is idle, select **×** next to the folder to remove that grant. Stop an active request first if needed. Other folders and attachments stay in place.
+
+Loading a saved chat clears folder grants. Removing a grant leaves earlier messages and information already sent to the provider intact. An unsandboxed command in [Full access](/docs/assistant/permissions) can still read files elsewhere on your computer.
+
 ## Capture a table or equation
 
 Capture a PDF region with **Cmd+X** on macOS or **Ctrl+X** on Windows and Linux while the preview is focused, then drag across the table or equation. You can also drop or paste an image in Chat. Click the preview to enlarge it, choose **Image to Table** or **Image to Equation**, and edit the request. For equations, inspect the alignment and comments about uncertain symbols. Use **Replace…** or remove the attachment before sending. Choose a model with image input. The assistant returns code in read-only Chat for you to inspect.

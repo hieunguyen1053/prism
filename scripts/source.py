@@ -11,7 +11,7 @@ FIXED = (
     "AGENTS.md", "Cargo.lock", "Cargo.toml",
     "LICENSE", "README.md", "build.rs", "scripts/prism", "scripts/prism.ps1", "packaging/Info.plist",
     "packaging/Prism.nsi", "packaging/com.logitropic.prism.desktop",
-    "assets/Prism.icns", "assets/logitropic.svg", "assets/patterns.txt",
+    "assets/Prism.icns", "assets/logitropic.svg", "assets/palette.json", "assets/patterns.txt",
 )
 PATTERNS = (
     "packaging/releases/*.md",

@@ -52,6 +52,14 @@ use std::{
 };
 use tools::Tools;
 
+fn file_description(path: &str, dirty: bool) -> String {
+    if dirty {
+        format!("{path} · {}", tr!("history.unsaved"))
+    } else {
+        path.to_owned()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Side {
     Files,
@@ -157,6 +165,7 @@ pub struct Workspace {
     macros: completion::Catalog,
     _watcher: Option<notify::RecommendedWatcher>,
     tabs: Vec<Tab>,
+    tab_scroll: ScrollHandle,
     active: Option<usize>,
     build: BuildState,
     preview: Preview,
@@ -181,7 +190,7 @@ pub struct Workspace {
     dialog: Option<Dialog>,
     entry: Entity<InputState>,
     search: Entity<InputState>,
-    search_index: usize,
+    file_search: dialog::files::FileSearch,
     stops: Option<snippets::Stops>,
     find: Find,
     selection_input: Entity<InputState>,
@@ -267,9 +276,10 @@ impl Workspace {
         .detach();
         cx.subscribe_in(&search, w, |s, _, ev: &InputEvent, w, cx| {
             if matches!(ev, InputEvent::Change) {
-                s.search_index = 0;
-                if s.dialog == Some(Dialog::HistorySearch) {
-                    s.filter_history_search(cx);
+                match s.dialog {
+                    Some(Dialog::HistorySearch) => s.filter_history_search(cx),
+                    Some(Dialog::Search) => s.filter_files(cx),
+                    _ => {}
                 }
             }
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -340,6 +350,7 @@ impl Workspace {
             macros: Default::default(),
             _watcher: None,
             tabs: vec![],
+            tab_scroll: ScrollHandle::new(),
             active: None,
             build: BuildState::default(),
             panel: Panel::Pdf,
@@ -363,7 +374,7 @@ impl Workspace {
             dialog: None,
             entry,
             search,
-            search_index: 0,
+            file_search: Default::default(),
             stops: None,
             find: Find::new(w, cx),
             selection_input,
@@ -560,6 +571,9 @@ impl Workspace {
         if self.dialog == Some(Dialog::HistorySearch) {
             self.close_history_search();
         }
+        if self.dialog == Some(Dialog::Search) {
+            self.file_search = Default::default();
+        }
         self.linking.dismiss();
         if self.dialog == Some(Dialog::McpSetup) {
             self.cancel_pending_access(cx);
@@ -584,9 +598,13 @@ impl Workspace {
         self.citations.close_inline();
         self.menu = None;
         self.project_search.stop();
+        if matches!(d, Dialog::Commands | Dialog::Search | Dialog::ProjectSearch)
+            && self.dialog.is_none()
+        {
+            self.commands.previous = w.focused(cx);
+        }
         match &d {
             Dialog::Commands => {
-                self.commands.previous = w.focused(cx);
                 self.commands.reset();
                 set_input(&self.commands.field, "", w, cx);
                 focus_input(&self.commands.field, w, cx);
@@ -600,8 +618,8 @@ impl Workspace {
                 });
             }
             Dialog::Search => {
-                self.search_index = 0;
                 set_input(&self.search, "", w, cx);
+                self.filter_files(cx);
                 focus_input(&self.search, w, cx);
             }
             Dialog::HistorySearch => self.start_history_search(w, cx),
@@ -632,6 +650,9 @@ impl Workspace {
                 self.entry
                     .update(cx, |f, cx| f.set_selected_range(0..text.len(), cx));
             }
+        }
+        if self.dialog == Some(Dialog::Search) && d != Dialog::Search {
+            self.file_search = Default::default();
         }
         self.dialog = Some(d);
         cx.notify()
@@ -752,6 +773,7 @@ impl Workspace {
     }
     fn divider(&self, kind: Resize, left: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let horizontal = matches!(kind, Resize::Outline | Resize::Timeline);
+        let hover = gpui_component::Theme::global(cx).ring.opacity(0.22);
         div()
             .id(match kind {
                 Resize::Side => "split-side",
@@ -774,7 +796,7 @@ impl Workspace {
                     .left(px(left - 3.))
                     .cursor(CursorStyle::ResizeColumn)
             })
-            .hover(|d| d.bg(rgba(0x2563eb22)))
+            .hover(move |d| d.bg(hover))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |s, e: &MouseDownEvent, _, cx| {
@@ -865,7 +887,13 @@ impl Render for Workspace {
         } else {
             0.595
         };
-        self.editor_width = split_width(inner, editor_ratio);
+        let editor_width = split_width(inner, editor_ratio);
+        if self.editor_width != editor_width
+            && let Some(i) = self.active
+        {
+            self.tab_scroll.scroll_to_item(i);
+        }
+        self.editor_width = editor_width;
         let panes = if self.versions.is_some() {
             self.history_layout(width, p, cx)
         } else {
@@ -978,58 +1006,64 @@ impl Render for Workspace {
             workspace = workspace.child(self.render_menu(p, w, cx));
         }
         if let Some(m) = &self.notice {
-            workspace =
-                workspace.child(
-                    center()
-                        .absolute()
-                        .top(px(18. + crate::menus::height()))
-                        .w_full()
-                        .child(
-                            row()
-                                .occlude()
-                                .max_w(px(660.))
-                                .bg(p.card)
-                                .px(px(16.))
-                                .py(px(10.))
-                                .rounded(px(14.))
-                                .shadow(panel_shadows().to_vec())
-                                .gap(px(10.))
-                                .child(
-                                    icon(
-                                        if m.error {
-                                            "circle-alert"
-                                        } else {
-                                            "circle-check"
-                                        },
-                                        16.,
-                                    )
-                                    .text_color(rgb(if m.error { 0xdc2626 } else { 0x16a34a })),
-                                )
-                                .child(label(m.message.clone(), 13., 18.).line_clamp(4))
-                                .when(
-                                    self.undo_restore
-                                        .as_ref()
-                                        .is_some_and(|(id, _)| *id == m.id),
-                                    |r| {
-                                        r.child(
-                                            button("undo-restore")
-                                                .child(tr!("menu.undo"))
-                                                .text_color(p.focus)
-                                                .on_click(cx.listener(|s, _, w, cx| {
-                                                    s.undo_project_restore(w, cx)
-                                                })),
-                                        )
+            workspace = workspace.child(
+                center()
+                    .absolute()
+                    .top(px(18. + crate::menus::height()))
+                    .w_full()
+                    .child(
+                        row()
+                            .occlude()
+                            .max_w(px(660.))
+                            .bg(p.card)
+                            .px(px(16.))
+                            .py(px(10.))
+                            .rounded(px(14.))
+                            .shadow(panel_shadows().to_vec())
+                            .gap(px(10.))
+                            .child(
+                                icon(
+                                    if m.error {
+                                        "circle-alert"
+                                    } else {
+                                        "circle-check"
                                     },
+                                    16.,
                                 )
-                                .child(icon_btn("dismiss-notice", "x", p).size(px(20.)).on_click(
-                                    cx.listener(|s, _, _, cx| {
+                                .text_color(if m.error {
+                                    p.danger
+                                } else {
+                                    p.success
+                                }),
+                            )
+                            .child(label(m.message.clone(), 13., 18.).line_clamp(4))
+                            .when(
+                                self.undo_restore
+                                    .as_ref()
+                                    .is_some_and(|(id, _)| *id == m.id),
+                                |r| {
+                                    r.child(
+                                        button("undo-restore")
+                                            .child(tr!("menu.undo"))
+                                            .text_color(p.accent)
+                                            .on_click(cx.listener(|s, _, w, cx| {
+                                                s.undo_project_restore(w, cx)
+                                            })),
+                                    )
+                                },
+                            )
+                            .child(
+                                icon_btn("dismiss-notice", "x", p)
+                                    .size(px(20.))
+                                    .tooltip(tr!("common.close"))
+                                    .on_click(cx.listener(|s, _, _, cx| {
                                         s.notice = None;
                                         s.undo_restore = None;
                                         cx.notify()
-                                    }),
-                                )),
-                        ),
-                );
+                                    })),
+                            ),
+                    ),
+            );
         }
         workspace
     }

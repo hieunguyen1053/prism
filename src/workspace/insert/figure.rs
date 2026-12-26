@@ -152,7 +152,7 @@ impl Figure {
                     .child(preview),
             )
             .when_some(self.error.clone(), |view, e| {
-                view.child(label(e, 13., 18.).text_color(rgb(0xe06652)))
+                view.child(label(e, 13., 18.).text_color(p.danger))
             })
             .when_some(self.asset.as_ref(), |view, asset| {
                 view.child(

@@ -203,17 +203,11 @@ impl Workspace {
     fn mcp_status(&self, p: Palette) -> Div {
         let access = &self.tools.access;
         let (state, color) = match &access.session {
-            Some(session) if session.offer().is_some() => (tr!("mcp.review"), link_color(p)),
-            Some(session) if session.connected() => (
-                tr!("mcp.connected"),
-                rgb(if p.dark { 0x48d470 } else { 0x26a34c }).into(),
-            ),
-            Some(_) => (
-                tr!("mcp.waiting"),
-                rgb(if p.dark { 0xffc04a } else { 0xd58a09 }).into(),
-            ),
-            None if access.starting => (tr!("mcp.preparing"), link_color(p)),
-            None if access.failure.is_some() => (tr!("mcp.error"), error_color(p)),
+            Some(session) if session.offer().is_some() => (tr!("mcp.review"), p.accent),
+            Some(session) if session.connected() => (tr!("mcp.connected"), p.success),
+            Some(_) => (tr!("mcp.waiting"), p.warning),
+            None if access.starting => (tr!("mcp.preparing"), p.accent),
+            None if access.failure.is_some() => (tr!("mcp.error"), p.danger),
             None => (tr!("mcp.off"), p.secondary),
         };
         row()
@@ -269,18 +263,8 @@ impl Workspace {
     }
 }
 
-fn link_color(p: Palette) -> Hsla {
-    rgb(if p.dark { 0x64aeff } else { 0x0066cc }).into()
-}
-
-fn error_color(p: Palette) -> Hsla {
-    rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into()
-}
-
 fn heading(text: &'static str) -> Div {
-    label(text, 14., 20.)
-        .font_weight(FontWeight::SEMIBOLD)
-        .pl(px(12.))
+    title(text).font_weight(FontWeight::SEMIBOLD).pl(px(12.))
 }
 
 fn hint(text: impl Into<SharedString>, p: Palette) -> Div {
@@ -299,7 +283,7 @@ fn link(id: &'static str, name: &'static str, url: &'static str, p: Palette) -> 
         .tab_stop(true)
         .focus_visible(|v| v.underline())
         .cursor_pointer()
-        .text_color(link_color(p))
+        .text_color(p.accent)
         .hover(|v| v.underline())
         .on_click(move |_, _, cx| cx.open_url(url))
 }
@@ -343,7 +327,7 @@ fn disclosure(
         .focus_visible(|v| v.bg(p.hover))
         .cursor_pointer()
         .text_color(p.text)
-        .hover(|v| v.text_color(link_color(p)))
+        .hover(|v| v.text_color(p.accent))
         .child(label(count.to_string(), 13., 18.).text_color(p.secondary))
         .child(
             icon(
@@ -361,9 +345,9 @@ fn disclosure(
 fn action(id: impl Into<ElementId>, name: &'static str, p: Palette) -> Button {
     button(id)
         .accessibility_label(name)
-        .h(px(26.))
+        .h(px(COMPACT_HEIGHT))
         .px(px(12.))
-        .rounded(ButtonRounded::Size(px(6.)))
+        .rounded(ButtonRounded::Size(px(CONTROL_RADIUS)))
         .bg(if p.dark { p.border_heavy } else { p.border })
         .font_weight(FontWeight::NORMAL)
         .text_color(p.text)

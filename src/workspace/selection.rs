@@ -262,8 +262,9 @@ impl Workspace {
                         .child(
                             button("send-selection")
                                 .size(px(28.))
-                                .bg(rgb(BLUE))
-                                .text_color(white())
+                                .bg(p.btn)
+                                .text_color(p.btn_text)
+                                .tooltip(tr!("chat.send"))
                                 .child(icon(
                                     if from_page { "arrow-up" } else { "arrow-right" },
                                     14.,

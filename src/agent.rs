@@ -12,7 +12,7 @@ mod zotero;
 
 use crate::{
     auth, compiler,
-    conversation::{Conversation, PermissionMode, Role},
+    conversation::{Conversation, PermissionMode, Role, SharedFolders},
     project,
     reader::{Output, Part},
     review::{EditPreview, Proposal},
@@ -33,6 +33,9 @@ use tokio_util::sync::CancellationToken;
 use tools::Tool;
 pub(crate) use tools::UpdatePlan;
 
+// Keep the permission prompt and the set of tools available to a turn in sync.
+pub(crate) const SHELL_SUPPORTED: bool = !cfg!(target_os = "windows");
+
 pub struct Turn {
     pub root: PathBuf,
     pub active: String,
@@ -40,7 +43,7 @@ pub struct Turn {
     pub latex: Option<compiler::Report>,
     pub transcript: Conversation,
     pub permission_mode: PermissionMode,
-    pub extra_dirs: Vec<PathBuf>,
+    pub extra_dirs: SharedFolders,
     pub allowed: Vec<String>,
     pub zotero: Option<crate::zotero::Scope>,
     pub main_bib: Option<String>,

@@ -167,7 +167,7 @@ impl Workspace {
                     .px(px(16.))
                     .pb(px(8.))
                     .whitespace_normal()
-                    .text_color(rgb(if p.dark { 0xfca5a5 } else { 0xb4232b })),
+                    .text_color(p.danger),
             );
         }
         if !self.settings.local_history.enabled || state.error.is_some() {
@@ -291,7 +291,7 @@ impl Workspace {
                 details = details.child(
                     row()
                         .gap(px(6.))
-                        .child(icon("tag", 13.).text_color(p.focus))
+                        .child(icon("tag", 13.).text_color(p.accent))
                         .child(title(name.clone()).flex_1().truncate()),
                 );
             }
@@ -305,7 +305,7 @@ impl Workspace {
                 .child(
                     row()
                         .gap(px(6.))
-                        .child(div().size(px(7.)).rounded(px(2.)).bg(p.focus))
+                        .child(div().size(px(7.)).rounded(px(2.)).bg(p.accent))
                         .child(
                             label(
                                 match item.source.as_str() {

@@ -9,5 +9,7 @@ export default defineConfig({
   build: { format: 'file' },
   integrations: [sitemap({ filter: (url) => !url.endsWith('/404') })],
   markdown: { shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' } } },
-  vite: { server: { fs: { allow: ['.', '../docs', '../.work/astro-cache'] } } },
+  vite: {
+    server: { fs: { allow: ['.', '../docs', '../assets/palette.json', '../.work/astro-cache'] } },
+  },
 });

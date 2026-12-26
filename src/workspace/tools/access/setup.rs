@@ -208,7 +208,7 @@ impl Workspace {
             self.mcp_client_picker(p, cx)
         };
         if let Some(reason) = &access.failure {
-            content = content.child(hint(reason.clone(), p).text_color(error_color(p)));
+            content = content.child(hint(reason.clone(), p).text_color(p.danger));
         }
         if configuring {
             footer = footer.child(self.mcp_status(p));
@@ -228,22 +228,21 @@ impl Workspace {
             .child(spacer())
             .child(access.control("dismiss", close));
         if client.is_some() && !configuring {
-            let enable = action(
-                "mcp-enable",
-                if access.starting {
-                    tr!("mcp.preparing")
-                } else if access.failure.is_some() {
-                    tr!("mcp.retry")
-                } else {
-                    tr!("mcp.enable")
-                },
-                p,
-            )
-            .min_w(px(74.))
-            .bg(rgb(0x0969d4))
-            .text_color(rgb(0xffffff))
-            .disabled(access.starting)
-            .on_click(cx.listener(|s, _, _, cx| s.start_access(cx)));
+            let name = if access.starting {
+                tr!("mcp.preparing")
+            } else if access.failure.is_some() {
+                tr!("mcp.retry")
+            } else {
+                tr!("mcp.enable")
+            };
+            let enable = primary_button("mcp-enable")
+                .h(px(COMPACT_HEIGHT))
+                .rounded(px(CONTROL_RADIUS))
+                .min_w(px(74.))
+                .text_size(px(13.))
+                .label(name)
+                .disabled(access.starting)
+                .on_click(cx.listener(|s, _, _, cx| s.start_access(cx)));
             footer = footer.child(access.control("enable", enable));
         }
         overlay().child(
@@ -251,7 +250,7 @@ impl Workspace {
                 .role(Role::Dialog)
                 .aria_label(tr!("mcp.header"))
                 .w(px(if configuring { 652. } else { 488. }))
-                .rounded(px(15.))
+                .rounded(px(DIALOG_RADIUS))
                 .max_h(relative(0.94))
                 .gap(px(14.))
                 .p(px(20.))

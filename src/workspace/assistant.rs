@@ -10,14 +10,8 @@ use similar::ChangeTag;
 
 fn change_colors(tag: ChangeTag, p: Palette) -> (Hsla, Hsla) {
     match tag {
-        ChangeTag::Insert => (
-            rgb(if p.dark { 0x79dfa3 } else { 0x167044 }).into(),
-            rgba(if p.dark { 0x22c55e2b } else { 0x22c55e1c }).into(),
-        ),
-        ChangeTag::Delete => (
-            rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into(),
-            rgba(if p.dark { 0xef44442b } else { 0xef444419 }).into(),
-        ),
+        ChangeTag::Insert => (p.success, p.success_bg),
+        ChangeTag::Delete => (p.danger, p.danger_bg),
         ChangeTag::Equal => (p.muted, transparent_black()),
     }
 }
@@ -115,17 +109,23 @@ impl Workspace {
                 return;
             }
             if key == "add-dir" {
-                paths(true, false, w, cx, |s, dirs, w, cx| {
+                let generation = self.chat.pin_generation;
+                paths(true, false, w, cx, move |s, dirs, w, cx| {
+                    // A native folder picker can finish after switching chats.
+                    if generation != s.chat.pin_generation || s.chat.busy() {
+                        return;
+                    }
                     for dir in dirs {
                         if let Ok(d) = dir.canonicalize()
                             && d.is_dir()
-                            && !s.chat.extra_dirs.contains(&d)
+                            && s.chat.extra_dirs.add(d)
                         {
-                            s.chat.extra_dirs.push(d);
                             s.msg(tr!("chat.folder"), false, cx);
                         }
                     }
-                    s.chat.set(String::new(), w, cx);
+                    if s.chat.draft(cx).trim() == prompt {
+                        s.chat.set(String::new(), w, cx);
+                    }
                     s.focus_chat(w, cx);
                 });
                 return;
@@ -743,26 +743,22 @@ impl Workspace {
             })
             .when(added != 0, |d| {
                 d.child(
-                    label(format!("{added:+}"), 14., 20.).text_color(rgb(if added > 0 {
-                        0x4ade80
+                    label(format!("{added:+}"), 14., 20.).text_color(if added > 0 {
+                        p.success
                     } else {
-                        0xf87171
-                    })),
+                        p.danger
+                    }),
                 )
             });
         for (keep, key) in [(true, "Y"), (false, "N")] {
-            let c = if keep {
-                rgb(if p.dark { 0x86efac } else { 0x15803d })
-            } else {
-                rgb(if p.dark { 0xfca5a5 } else { 0xb91c1c })
-            };
+            let c = if keep { p.success } else { p.danger };
             bar = bar.child(
                 button(if keep { "keep-all" } else { "undo-all" })
                     .h(px(28.))
                     .px(px(9.))
                     .text_size(px(12.))
                     .text_color(c)
-                    .bg(Hsla::from(c).opacity(0.10))
+                    .bg(if keep { p.success_bg } else { p.danger_bg })
                     .child(icon(if keep { "check" } else { "x" }, 13.))
                     .when(self.editor_width > 362., |d| {
                         d.child(format!(

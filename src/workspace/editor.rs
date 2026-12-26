@@ -1,5 +1,6 @@
 pub(super) mod symbols;
 use super::*;
+use gpui_component::{Disableable as _, Sizable as _};
 use regex::RegexBuilder;
 
 mod peek;
@@ -303,31 +304,24 @@ impl Workspace {
         } else {
             tr!("editor.match", index = index, total = matches.len())
         };
+        let field_width = (self.editor_width - 200.).clamp(96., 240.);
         let field = |search: &Entity<InputState>| {
             row()
-                .h(px(24.))
-                .w(px(192.))
-                .rounded_full()
-                .px(px(12.))
-                .bg(p.side)
-                .child(
-                    Input::new(search)
-                        .appearance(false)
-                        .bordered(false)
-                        .p_0()
-                        .text_size(px(14.)),
-                )
+                .h(px(COMPACT_HEIGHT))
+                .w(px(field_width))
+                .flex_shrink_0()
+                .child(field_input(search, p).small().min_h(px(COMPACT_HEIGHT)))
         };
         let step = |sym: &'static str, key: &'static str| {
             icon_btn(key, sym, p)
                 .size(px(24.))
                 .text_color(p.muted)
-                .when(matches.is_empty(), |d| d.opacity(0.55))
+                .disabled(matches.is_empty())
         };
         let bar = row()
             .w_full()
-            .h(px(36.))
-            .gap(px(8.))
+            .h(px(CONTROL_HEIGHT + 4.))
+            .gap(px(4.))
             .px(px(8.))
             .child(field(&self.find.search))
             .child(
@@ -335,20 +329,29 @@ impl Workspace {
                     .gap(px(2.))
                     .child(
                         step("chevron-up", "f-prev")
+                            .tooltip(tr!("common.previous"))
                             .on_click(cx.listener(|s, _, w, cx| s.find_next(-1, w, cx))),
                     )
                     .child(
                         step("chevron-down", "f-next")
+                            .tooltip(tr!("common.next"))
                             .on_click(cx.listener(|s, _, w, cx| s.find_next(1, w, cx))),
                     ),
             )
             .when(!query.is_empty(), |d| {
-                d.child(label(count, 12., 16.).truncate().text_color(p.muted))
+                d.child(
+                    label(count.clone(), 12., 16.)
+                        .truncate()
+                        .text_color(p.muted)
+                        .id("find-count")
+                        .tooltip(tip(count)),
+                )
             })
             .child(spacer())
             .child(
                 icon_btn("f-close", "x", p)
                     .size(px(24.))
+                    .tooltip(tr!("common.close"))
                     .on_click(cx.listener(|s, _, w, cx| s.hide_search(w, cx))),
             );
         col()
@@ -361,25 +364,27 @@ impl Workspace {
             .when(self.find.expanded, |d| {
                 d.child(
                     row()
-                        .h(px(36.))
+                        .h(px(CONTROL_HEIGHT + 4.))
                         .px(px(8.))
                         .gap(px(4.))
                         .child(field(&self.find.replace))
                         .child(
-                            button("exact")
-                                .size(px(24.))
-                                .child("Aa")
-                                .when(self.find.exact, |d| d.bg(p.active))
+                            icon_btn("exact", "case-sensitive", p)
+                                .size(px(26.))
+                                .tooltip(tr!("editor.match_case"))
+                                .toggled(self.find.exact)
+                                .when(self.find.exact, |d| d.bg(p.selected).text_color(p.accent))
                                 .on_click(cx.listener(|v, _, w, cx| {
                                     v.find.exact = !v.find.exact;
                                     v.find_next(0, w, cx)
                                 })),
                         )
                         .child(
-                            button("regex")
-                                .size(px(24.))
-                                .child(".*")
-                                .when(self.find.regex, |d| d.bg(p.active))
+                            icon_btn("regex", "regex", p)
+                                .size(px(26.))
+                                .tooltip(tr!("editor.regex"))
+                                .toggled(self.find.regex)
+                                .when(self.find.regex, |d| d.bg(p.selected).text_color(p.accent))
                                 .on_click(cx.listener(|v, _, w, cx| {
                                     v.find.regex = !v.find.regex;
                                     v.find_next(0, w, cx)
@@ -387,11 +392,15 @@ impl Workspace {
                         )
                         .child(
                             icon_btn("replace", "replace", p)
+                                .size(px(26.))
+                                .disabled(matches.is_empty())
                                 .tooltip(tr!("input.replace"))
                                 .on_click(cx.listener(|s, _, w, cx| s.replace_match(false, w, cx))),
                         )
                         .child(
                             icon_btn("replace-all", "replace-all", p)
+                                .size(px(26.))
+                                .disabled(matches.is_empty())
                                 .tooltip(tr!("editor.replace_all"))
                                 .on_click(cx.listener(|s, _, w, cx| s.replace_match(true, w, cx))),
                         ),
@@ -400,38 +409,54 @@ impl Workspace {
     }
 
     fn toolbar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let compact = self.editor_width < 390.;
+        let show_tools_label = self.editor_width >= 330.;
         let mut strip = row()
             .id("tabstrip")
+            .role(Role::TabList)
             .flex_1()
             .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll)
             .gap(px(4.))
-            .h(px(32.));
+            .h(px(ICON_BUTTON_SIZE));
+        let mut counts = std::collections::HashMap::new();
+        for tab in &self.tabs {
+            *counts.entry(basename(&tab.rel)).or_insert(0usize) += 1;
+        }
         for (i, t) in self.tabs.iter().enumerate() {
             let selected = self.active == Some(i);
+            let description = file_description(&t.rel, t.dirty);
+            let name = basename(&t.rel);
+            let duplicate = counts[name] > 1;
+            let caption = if duplicate { t.rel.as_str() } else { name };
             strip = strip.child(
                 button(("tab", i))
                     .group("tab")
-                    .h(px(32.))
-                    .max_w(px(240.))
-                    .px(px(10.))
-                    .gap(px(6.))
+                    .role(Role::Tab)
+                    .aria_selected(selected)
+                    .accessibility_label(description.clone())
+                    .tooltip(description)
+                    .h(px(ICON_BUTTON_SIZE))
+                    .flex_shrink_0()
+                    .max_w(relative(1.))
+                    .px(px(if compact { 6. } else { 10. }))
+                    .gap(px(if compact { 4. } else { 6. }))
                     .rounded(px(12.))
                     .text_size(px(13.))
-                    .text_color(if selected { p.text } else { p.muted })
-                    .icon(icon("file-text", 14.))
+                    .text_color(if selected { p.accent } else { p.muted })
+                    .when(!compact || !duplicate, |b| b.icon(icon("file-text", 14.)))
                     .child(
-                        label(basename(&t.rel).to_owned(), 13., 20.)
+                        label(caption.to_owned(), 13., 20.)
                             .min_w_0()
                             .max_w(px(157.))
-                            .truncate(),
+                            .truncate()
+                            .when(duplicate, |s| s.text_ellipsis_start()),
                     )
-                    .when(t.dirty, |s| {
-                        s.child(div().size(px(6.)).rounded_full().bg(rgb(0xfbbf24)))
-                    })
+                    .when(t.dirty, |s| s.child(unsaved_dot(p)))
                     .child(
                         icon_btn(("close", i), "x", p)
-                            .size(px(18.))
-                            .opacity(0.)
+                            .size(px(20.))
+                            .when(!selected, |s| s.opacity(0.))
                             .group_hover("tab", |s| s.opacity(1.))
                             .tooltip(tr!("editor.close", file = t.rel))
                             .on_click(cx.listener(move |v, _, w, cx| {
@@ -440,11 +465,9 @@ impl Workspace {
                             })),
                     )
                     .when(selected, |s| {
-                        s.bg(p.card)
+                        s.bg(p.selected)
                             .border_1()
-                            .border_color(p.border)
-                            .shadow_xs()
-                            .text_color(p.text)
+                            .border_color(p.accent.opacity(0.18))
                     })
                     .on_click(cx.listener(move |v, _, w, cx| v.switch_tab(i, w, cx))),
             );
@@ -456,11 +479,8 @@ impl Workspace {
             .px(px(6.))
             .gap(px(6.))
             .child(
-                icon_btn("chat", "message-square-plus", p)
-                    .size(px(32.))
-                    .w(px(32.))
-                    .h(px(32.))
-                    .tooltip(tr!("editor.new_chat"))
+                icon_btn("chat", "message-square", p)
+                    .tooltip(tr!("command.full_chat"))
                     .on_click(cx.listener(|v, _, w, cx| v.expand_chat(w, cx))),
             )
             .when(
@@ -489,17 +509,21 @@ impl Workspace {
             .when(self.is_note(), |bar| self.note_controls(bar, p, cx))
             .child(
                 button("tools")
-                    .h(px(32.))
-                    .min_w(px(81.))
+                    .h(px(ICON_BUTTON_SIZE))
+                    .min_w(px(if show_tools_label { 81. } else { 48. }))
                     .flex_shrink_0()
                     .px(px(10.))
                     .text_size(px(12.))
-                    .bg(rgb(0xdbeafe))
-                    .text_color(rgb(0x1d4ed8))
-                    .border_1()
-                    .border_color(rgb(0xcfe0fb))
+                    .aria_expanded(self.panel != Panel::Pdf)
+                    .when(self.panel != Panel::Pdf, |b| {
+                        b.bg(p.selected).text_color(p.accent)
+                    })
+                    .when(self.panel == Panel::Pdf, |b| {
+                        b.bg(p.hover).text_color(p.secondary)
+                    })
                     .child(icon("grid-2x2", 14.))
-                    .child(tr!("menu.tools"))
+                    .when(show_tools_label, |s| s.child(tr!("menu.tools")))
+                    .tooltip(tr!("menu.tools"))
                     .accessibility_label(tr!("menu.tools"))
                     .on_click(cx.listener(|v, _, _, cx| {
                         v.show_panel(

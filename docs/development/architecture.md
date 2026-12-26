@@ -14,7 +14,7 @@ Prism is a Rust application. GPUI renders the picker and workspace. The workspac
 | Area | Starting point |
 | --- | --- |
 | Startup, windows and menus | `src/main.rs` and `src/menus.rs` |
-| Theme and shared controls | `src/ui.rs` |
+| Theme and shared controls | `src/ui.rs` and the [design system](/docs/development/design-system) |
 | Project files and workspace | `src/project.rs` and `src/workspace/` |
 | LaTeX analysis and compilation | `src/latex.rs` and `src/compiler.rs` |
 | Local application data | `src/storage.rs` |

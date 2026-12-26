@@ -278,7 +278,7 @@ impl Picker {
                             .flex_1()
                             .truncate(),
                     )
-                    .child(label(tr!("common.change"), 13., 18.).text_color(rgb(BLUE)))
+                    .child(label(tr!("common.change"), 13., 18.).text_color(p.accent))
                     .on_click(cx.listener(|_, _, w, cx| {
                         paths(true, false, w, cx, |s, paths, _, cx| {
                             if let Some(folder) = paths.into_iter().next() {
@@ -291,23 +291,15 @@ impl Picker {
             )
             .child(title(tr!("picker.ai_prompt")).mt(px(6.)))
             .child(
-                col()
-                    .w_full()
-                    .flex_shrink_0()
-                    .h(px(84.))
-                    .bg(p.code)
-                    .border_1()
-                    .border_color(p.border)
-                    .rounded(px(10.))
-                    .p(px(4.))
-                    .child(
-                        Textarea::new(&setup.description)
-                            .appearance(false)
-                            .bordered(false)
-                            .h(px(74.))
-                            .text_size(px(14.))
-                            .line_height(px(20.)),
-                    ),
+                col().w_full().flex_shrink_0().h(px(84.)).child(
+                    Textarea::new(&setup.description)
+                        .aria_label(tr!("picker.ai_prompt"))
+                        .bg(p.code)
+                        .rounded(px(CONTROL_RADIUS))
+                        .h(px(84.))
+                        .text_size(px(UI_FONT_SIZE))
+                        .line_height(px(UI_LINE_HEIGHT)),
+                ),
             )
             .child(
                 button("browse-ref")
@@ -400,7 +392,7 @@ impl Picker {
                         .gap(px(8.))
                         .flex_shrink_0()
                         .tooltip(tip(message.clone()))
-                        .child(icon("circle-alert", 16.).text_color(rgb(0xe05050)))
+                        .child(icon("circle-alert", 16.).text_color(p.danger))
                         .child(
                             label(message, 13., 18.)
                                 .flex_1()
@@ -415,11 +407,9 @@ impl Picker {
                     .py(px(if compact { 14. } else { 20. }))
                     .flex_shrink_0()
                     .child(
-                        button("create")
+                        primary_button("create")
                             .w_full()
                             .h(px(40.))
-                            .bg(p.btn)
-                            .text_color(p.btn_text)
                             .child(tr!("picker.create_project"))
                             .disabled(setup.name.read(cx).value().trim().is_empty())
                             .on_click(cx.listener(|s, _, w, cx| s.create(w, cx))),
@@ -440,7 +430,7 @@ impl Picker {
                 }))
                 .h(px(height))
                 .bg(p.card)
-                .rounded(px(18.))
+                .rounded(px(DIALOG_RADIUS))
                 .shadow(panel_shadows().to_vec())
                 .overflow_hidden()
                 .on_mouse_down_out(cx.listener(|s, _, w, cx| s.dismiss(w, cx)))

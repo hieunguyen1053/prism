@@ -11,6 +11,8 @@ Open Prism without a file or folder to see **Home**. Choose **Blank Document** f
 
 From an open project, choose **File → New Project…** to open the full gallery in another window. Your current project stays open.
 
+**Unreleased · Prism 1.0.1** — **Tools ready** at the bottom of Home means Prism checked its bundled tools. If the check fails, select **Retry**. To check for a newer release, compare the version shown here with the [latest release](https://github.com/hieunguyen1053/prism/releases/latest).
+
 ## Use a template
 
 1. Select **New** in the sidebar or **More templates** on Home. The 15 bundled templates work offline.
@@ -26,6 +28,8 @@ You can search Vietnamese names without accents. For example, type `bao cao` to 
 The comments at the end of each template's `main.tex` list the author, original source, license and changes made for Prism.
 
 If the destination folder already contains files, use another name or open the existing folder. If an attachment is unavailable, remove it or select it again before retrying.
+
+**Unreleased · Prism 1.0.1** — If you attach a reference called `main.tex`, Prism opens the template’s top-level `main.tex` first. The reference is available under `attachments/`. You can still open and compile a standalone reference explicitly.
 
 ## Return to a project
 

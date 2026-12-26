@@ -215,8 +215,7 @@ impl Workspace {
 
     pub(super) fn search_card(&self, card: Div, p: Palette, cx: &mut Context<Self>) -> Div {
         let state = &self.project_search;
-        let mut list = col()
-            .id("project-matches")
+        let mut list = result_list("project-matches", tr!("search.title"))
             .overflow_y_scroll()
             .max_h(px(352.))
             .track_scroll(&state.scroll)
@@ -243,15 +242,11 @@ impl Workspace {
                         )
                     })
                     .child(
-                        row()
-                            .id(("text-hit", i))
-                            .h(px(30.))
-                            .rounded(px(7.))
+                        result_row(("text-hit", i), i == state.selected, p)
+                            .aria_label(format!("{} · {} · {}", hit.path, hit.line, hit.excerpt))
+                            .h(px(COMPACT_HEIGHT))
                             .px(px(10.))
                             .gap(px(10.))
-                            .when(i == state.selected, |s| s.bg(p.active))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.hover))
                             .child(
                                 label(hit.line.to_string(), 12., 18.)
                                     .w(px(40.))
@@ -269,7 +264,10 @@ impl Workspace {
         }
         let skipped = &state.results.skipped;
         overlay().child(
-            card.w(px(630.))
+            card.id("project-search-dialog")
+                .role(Role::Dialog)
+                .aria_label(tr!("search.title"))
+                .w(px(630.))
                 .p(px(16.))
                 .gap(px(10.))
                 .child(
@@ -286,10 +284,11 @@ impl Workspace {
                         )
                         .child(
                             icon_btn("close-text-search", "x", p)
+                                .tooltip(tr!("common.close"))
                                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                         ),
                 )
-                .child(field(&state.input, p))
+                .child(search_field(&state.input, p))
                 .child(
                     row()
                         .px(px(6.))

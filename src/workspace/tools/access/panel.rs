@@ -76,7 +76,7 @@ impl Workspace {
             .py(px(9.))
             .gap(px(6.))
             .when(!stacked, |v| v.flex_row().items_center().justify_between())
-            .hover(|v| v.text_color(link_color(p)))
+            .hover(|v| v.text_color(p.accent))
             .child(label(tr!("mcp.allow"), 13., 18.))
             .child(value.when(stacked, |v| v.justify_end()))
             .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
@@ -142,11 +142,7 @@ impl Workspace {
             if self.dialog != Some(Dialog::McpSetup)
                 && let Some(reason) = &access.failure
             {
-                details = details.child(
-                    hint(reason.clone(), p)
-                        .text_color(error_color(p))
-                        .mb(px(6.)),
-                );
+                details = details.child(hint(reason.clone(), p).text_color(p.danger).mb(px(6.)));
             }
             return panel.child(settings.child(
                 details.child(hint(tr!("mcp.note"), p).w_full()).child(link(

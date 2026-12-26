@@ -22,6 +22,7 @@ Append the mode you need, for example `scripts/test-gui.sh target/debug/prism ve
 
 | Mode | What it checks |
 | --- | --- |
+| `design` (unreleased, 1.0.1) | File search, keyboard focus, light and dark themes, compact dialogs, chat drafts and temporary permissions |
 | `versions` | Project snapshots, labels, comparison, narrow layouts, restore and undo |
 | `integrations` | Settings search and navigation, connection details and a GitHub Sync review with a fixture account |
 | `git` | Advanced Git, staging, branches, comments, tracked changes and a temporary local remote |

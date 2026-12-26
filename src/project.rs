@@ -349,7 +349,7 @@ impl Entry {
     }
 }
 pub fn basename(rel: &str) -> &str {
-    rel.rsplit('/').next().unwrap_or(rel)
+    rel.rsplit(std::path::is_separator).next().unwrap_or(rel)
 }
 /// Walk visible files in deterministic order without following symlinks.
 /// A compiler input such as a .dat table need not have a sidebar entry.
@@ -401,7 +401,8 @@ pub fn scan(root: &Path) -> Result<Vec<Entry>> {
 pub fn initial(files: &[Entry]) -> Option<String> {
     files
         .iter()
-        .find(|e| matches!(e.name(), "main.tex" | "document.tex"))
+        .filter(|e| e.kind == Kind::Tex && matches!(e.name(), "main.tex" | "document.tex"))
+        .min_by_key(|e| Path::new(&e.rel).components().count())
         .or_else(|| files.iter().find(|e| e.kind == Kind::Tex))
         .or_else(|| files.iter().find(|e| e.kind != Kind::Folder))
         .map(|e| e.rel.clone())
@@ -490,7 +491,7 @@ pub(crate) fn tex_root_with(
         .iter()
         .filter(|e| e.kind == Kind::Tex)
         .collect::<Vec<_>>();
-    if let Some(e) = tex.iter().find(|e| e.rel == active)
+    if let Some(e) = tex.iter().find(|e| Path::new(&e.rel) == Path::new(active))
         && let Some(s) = source(e)
     {
         if let Some(target) = declared_root(&s) {
@@ -503,20 +504,29 @@ pub(crate) fn tex_root_with(
             if let Some(x) = tex
                 .iter()
                 .find(|f| Some(Path::new(&f.rel)) == relative.as_deref())
-                .or_else(|| tex.iter().find(|f| f.rel == target || f.name() == target))
+                .or_else(|| tex.iter().find(|f| Path::new(&f.rel) == Path::new(target)))
+                .or_else(|| tex.iter().find(|f| f.name() == target))
             {
                 return Some(x.rel.clone());
             }
         }
         if s.contains("\\documentclass") {
-            return Some(active.into());
+            return Some(e.rel.clone());
         }
     }
     let mut has_class = |e: &&Entry| source(e).is_some_and(|s| s.contains("\\documentclass"));
-    tex.iter()
-        .find(|e| matches!(e.name(), "main.tex" | "document.tex") && has_class(e))
+    // The project wizard may import a second main.tex under attachments/.
+    // Prefer the project's own source after explicit root and active-file hints.
+    let mut candidates: Vec<_> = tex
+        .iter()
+        .filter(|e| matches!(e.name(), "main.tex" | "document.tex"))
+        .collect();
+    candidates.sort_by_key(|e| Path::new(&e.rel).components().count());
+    candidates
+        .into_iter()
+        .find(|e| has_class(e))
         .or_else(|| tex.iter().find(|e| has_class(e)))
-        .or_else(|| tex.iter().find(|e| e.rel == active))
+        .or_else(|| tex.iter().find(|e| Path::new(&e.rel) == Path::new(active)))
         .or_else(|| tex.first())
         .map(|e| e.rel.clone())
 }
@@ -595,6 +605,14 @@ mod tests {
         assert_eq!(read(&guided, "main.tex")?, t.source);
         assert!(guided.join("chapters/Introduction.tex").is_file());
         assert_eq!(read(&guided, "attachments/main.tex")?, BLANK_DOCUMENT);
+        let files = scan(&guided)?;
+        assert_eq!(initial(&files).as_deref(), Some("main.tex"));
+        assert_eq!(tex_root(&guided, &files, "").as_deref(), Some("main.tex"));
+        let reference = Path::new("attachments").join("main.tex");
+        assert_eq!(
+            tex_root(&guided, &files, "attachments/main.tex").as_deref(),
+            reference.to_str()
+        );
         let prompt = prompt.unwrap();
         assert!(prompt.contains("Viết luận văn") && prompt.contains("main.tex"));
         assert!(TEMPLATES.iter().any(|t| t.matches("ly lich khoa hoc")));

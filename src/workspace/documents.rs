@@ -68,6 +68,9 @@ impl Workspace {
         match project::scan(&self.root) {
             Ok(files) => {
                 self.files = files;
+                if self.dialog == Some(Dialog::Search) {
+                    self.filter_files(cx);
+                }
                 self.index_commands(cx);
                 self.refresh_project_tools(cx);
             }
@@ -302,6 +305,7 @@ impl Workspace {
         self.stops = None;
         self.citations.close_inline();
         self.active = Some(i);
+        self.tab_scroll.scroll_to_item(i);
         self.timeline_file_changed(cx);
         self.sync_outline_cursor(cx);
         self.find.selection = None;
@@ -376,6 +380,12 @@ impl Workspace {
                     colors.set(t.syntax.decorations(p.dark), cx)
                 }
             }
+        }
+        if self.tabs.iter().any(|tab| tab.diagnostic_marks.is_some()) {
+            self.mark_live(cx);
+        }
+        if self.settings.spelling {
+            self.schedule_spelling(cx);
         }
         cx.notify()
     }

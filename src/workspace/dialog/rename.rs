@@ -113,6 +113,11 @@ impl Workspace {
     }
 
     fn preview_rename(&mut self, cx: &mut Context<Self>) {
+        if self.rename.pending.is_some()
+            || (!self.rename.reversing && self.rename.name.read(cx).value().trim().is_empty())
+        {
+            return;
+        }
         let Some(symbol) = self.rename.symbol.clone() else {
             return;
         };
@@ -246,19 +251,25 @@ const PAGE: usize = 25;
 impl Workspace {
     pub(super) fn rename_card(&self, card: Div, p: Palette, cx: &mut Context<Self>) -> Div {
         let state = &self.rename;
-        let mut card = card.w(px(620.)).p(px(18.)).gap(px(12.)).child(
-            row()
-                .child(title(if state.reversing {
-                    tr!("rename.revert")
-                } else {
-                    tr!("rename.title")
-                }))
-                .child(spacer())
-                .child(
+        let heading = if state.reversing {
+            tr!("rename.revert")
+        } else {
+            tr!("rename.title")
+        };
+        let mut card = card
+            .id("rename-dialog")
+            .role(Role::Dialog)
+            .aria_label(heading)
+            .w(px(620.))
+            .p(px(18.))
+            .gap(px(12.))
+            .child(
+                row().child(title(heading)).child(spacer()).child(
                     icon_btn("close-rename", "x", p)
+                        .tooltip(tr!("common.close"))
                         .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
                 ),
-        );
+            );
         if !state.reversing {
             card = card.child(
                 row()
@@ -349,7 +360,7 @@ impl Workspace {
                                         .whitespace_nowrap(),
                                 )
                                 .child(
-                                    label(plan.replacement.clone(), 13., 18.).text_color(p.focus),
+                                    label(plan.replacement.clone(), 13., 18.).text_color(p.accent),
                                 )
                                 .child(
                                     label(suffix.to_owned(), 13., 18.)
@@ -362,37 +373,45 @@ impl Workspace {
             card = card.child(list);
             let pages = count.div_ceil(PAGE);
             if pages > 1 {
-                card =
-                    card.child(
-                        row()
-                            .child(spacer())
-                            .gap(px(10.))
-                            .child(icon_btn("rename-left", "chevron-left", p).on_click(
-                                cx.listener(|s, _, _, cx| {
+                card = card.child(
+                    row()
+                        .child(spacer())
+                        .gap(px(10.))
+                        .child(
+                            icon_btn("rename-left", "chevron-left", p)
+                                .tooltip(tr!("common.previous_page"))
+                                .disabled(state.page == 0)
+                                .on_click(cx.listener(|s, _, _, cx| {
                                     s.rename.page = s.rename.page.saturating_sub(1);
                                     cx.notify()
-                                }),
-                            ))
-                            .child(label(format!("{} / {pages}", state.page + 1), 13., 18.))
-                            .child(icon_btn("rename-right", "chevron-right", p).on_click(
-                                cx.listener(move |s, _, _, cx| {
+                                })),
+                        )
+                        .child(label(format!("{} / {pages}", state.page + 1), 13., 18.))
+                        .child(
+                            icon_btn("rename-right", "chevron-right", p)
+                                .tooltip(tr!("common.next_page"))
+                                .disabled(state.page + 1 >= pages)
+                                .on_click(cx.listener(move |s, _, _, cx| {
                                     s.rename.page = (s.rename.page + 1).min(pages - 1);
                                     cx.notify()
-                                }),
-                            )),
-                    );
+                                })),
+                        ),
+                );
             }
             card = card.child(label(tr!("rename.note"), 13., 18.).text_color(p.secondary));
         }
         if let Some(error) = &state.error {
-            card = card.child(label(error.clone(), 13., 18.).text_color(p.secondary))
+            card = card.child(label(error.clone(), 13., 18.).text_color(p.danger))
         }
         let buttons = row().gap(px(8.)).child(spacer()).child(
-            button("cancel-rename")
+            secondary_button("cancel-rename", p)
                 .child(tr!("common.cancel"))
                 .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
         );
-        let button = button("apply-rename").bg(p.active).px(px(14.)).h(px(32.));
+        let button = primary_button("apply-rename").disabled(
+            state.pending.is_some()
+                || (!state.reversing && state.name.read(cx).value().trim().is_empty()),
+        );
         let action = if state.preview.is_some() {
             button
                 .child(if state.reversing {

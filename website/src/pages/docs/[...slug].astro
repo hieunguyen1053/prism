@@ -138,6 +138,13 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
   const here = document.querySelector<HTMLElement>('#topics [aria-current]')!;
   if (here.offsetTop > sidebar.clientHeight - 60)
     sidebar.scrollTop = here.offsetTop - sidebar.clientHeight / 2;
+  for (const code of document.querySelectorAll<HTMLElement>('.prose td > code')) {
+    const value = code.textContent?.trim() ?? '';
+    if (/^#[0-9a-f]{6}$/i.test(value)) {
+      code.classList.add('color-value');
+      code.style.setProperty('--sample', value);
+    }
+  }
   for (const pre of document.querySelectorAll('pre')) {
     const box = document.createElement('div');
     box.className = 'codebox';

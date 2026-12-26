@@ -328,21 +328,25 @@ impl Workspace {
             .child(spacer())
             .child(
                 button("import-doi")
-                    .h(px(26.))
-                    .text_color(p.focus)
+                    .h(px(COMPACT_HEIGHT))
+                    .text_color(p.accent)
                     .child(tr!("citations.doi"))
                     .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
             )
             .child(
                 icon_btn("cancel-citation", "x", p)
+                    .tooltip(tr!("common.close"))
                     .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
             );
         overlay().child(
-            card.w(px(600.))
+            card.id("citation-dialog")
+                .role(Role::Dialog)
+                .aria_label(tr!("citations.title"))
+                .w(px(600.))
                 .p(px(16.))
                 .gap(px(10.))
                 .child(header)
-                .child(field(&picker.field, p))
+                .child(search_field(&picker.field, p))
                 .child(self.reference_results(px(328.), p, cx))
                 .child(label(tr!("citations.shortcuts"), 12., 18.).text_color(p.muted)),
         )

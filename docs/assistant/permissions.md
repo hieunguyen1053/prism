@@ -15,6 +15,18 @@ status: published
 
 On macOS and Linux, **Ask for approval** runs approved Bash commands in a read-only project sandbox. Linux requires `bubblewrap` for this tool. Windows does not expose Bash.
 
+## Check access when returning to a chat
+
+**Unreleased · Prism 1.0.1**
+
+Hover over the shield in the composer to check the current mode. **Full access** requires confirmation and shows a warning while active. Press **Esc** at the prompt to keep your previous mode.
+
+On Windows the confirmation covers edits to project files. On macOS and Linux it also describes what shell commands can do, including sending data over the network.
+
+When you load a saved conversation that used **Full access**, it opens in **Ask for approval**. This also applies to conversations saved by older versions. **Read only** stays read-only. Expanding or collapsing the active chat keeps its current permissions. To stop full access now, stop any active reply and choose a more restrictive mode from the shield menu.
+
+Review any [shared folders](/docs/assistant/attachments#share-a-folder-for-reading) separately.
+
 ## Allow Zotero tools for one project
 
 [Enable assistant access](/docs/research/zotero#give-the-assistant-access) separately for each project. The editor’s selected libraries determine what `ZoteroSearch` and `ZoteroGetItem` can read. These tools can send reference metadata and abstracts to your provider. `ZoteroImport` is unavailable in **Read only** and always presents a diff for approval in the other modes. While Zotero access is enabled, the assistant also asks before using ordinary file editing tools to change any `.bib` file. Declining leaves the file unchanged.

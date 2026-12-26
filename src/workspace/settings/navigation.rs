@@ -180,10 +180,8 @@ impl SettingsWindow {
             let item = row()
                 .w_full()
                 .flex_shrink_0()
-                .rounded(px(5.))
-                .when(current, |b| {
-                    b.bg(p.text.opacity(if p.dark { 0.10 } else { 0.065 }))
-                })
+                .rounded(px(CONTROL_RADIUS))
+                .when(current, |b| b.bg(p.selected))
                 .child(
                     button(("settings-expand", page as usize))
                         .compact()
@@ -233,7 +231,7 @@ impl SettingsWindow {
                                     } else {
                                         FontWeight::NORMAL
                                     })
-                                    .text_color(p.text),
+                                    .text_color(if current { p.accent } else { p.text }),
                             ),
                         )
                         .on_click(cx.listener(move |s, _, w, cx| {
@@ -275,7 +273,7 @@ impl SettingsWindow {
                                                 FontWeight::NORMAL
                                             })
                                             .text_color(if selected {
-                                                p.text
+                                                p.accent
                                             } else {
                                                 p.secondary
                                             }),
@@ -306,8 +304,8 @@ impl SettingsWindow {
                     .aria_label(tr!("settings.search"))
                     .prefix(icon("search", 14.).text_color(p.secondary))
                     .cleanable(true)
-                    .min_h(px(30.))
-                    .rounded(px(5.))
+                    .min_h(px(COMPACT_HEIGHT))
+                    .rounded(px(CONTROL_RADIUS))
                     .text_size(px(13.)),
             )
             .child(
@@ -451,7 +449,7 @@ impl SettingsWindow {
                             label(message.clone(), 13., 19.)
                                 .px(px(pad))
                                 .py(px(6.))
-                                .text_color(controls::error_color(p))
+                                .text_color(p.danger)
                                 .whitespace_normal(),
                         )
                     })

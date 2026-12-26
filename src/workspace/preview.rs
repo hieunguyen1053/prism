@@ -815,7 +815,6 @@ impl Workspace {
             };
         let visible = self.schedule_pages(inline, width, height, w, cx);
         let view = self.pdf_ref(inline).unwrap();
-        let error_color = rgb(if p.dark { 0xfca5a5 } else { 0xb91c1c });
         let mut root = col()
             .size_full()
             .relative()
@@ -839,8 +838,8 @@ impl Workspace {
                     })
                     .h(px(28.))
                     .flex_shrink_0()
-                    .bg(rgb(if p.dark { 0x55390e } else { 0xfef3c7 }))
-                    .text_color(rgb(if p.dark { 0xfde68a } else { 0x854d0e }))
+                    .bg(p.warning_bg)
+                    .text_color(p.warning)
                     .child(
                         label(status, 11., 16.)
                             .font_weight(FontWeight::MEDIUM)
@@ -856,8 +855,8 @@ impl Workspace {
                     .px(px(10.))
                     .rounded(px(0.))
                     .flex_shrink_0()
-                    .bg(rgb(if p.dark { 0x55390e } else { 0xfef3c7 }))
-                    .text_color(rgb(if p.dark { 0xfde68a } else { 0x854d0e }))
+                    .bg(p.warning_bg)
+                    .text_color(p.warning)
                     .child(icon("triangle-alert", 15.))
                     .child(label(tr!("pdf.missing_glyphs"), 12., 18.).truncate())
                     .child(icon("chevron-right", 14.))
@@ -898,7 +897,7 @@ impl Workspace {
                         .flex_1()
                         .gap(px(12.))
                         .px(px(20.))
-                        .child(icon("circle-alert", 42.).text_color(error_color))
+                        .child(icon("circle-alert", 42.).text_color(p.danger))
                         .child(title(tr!("pdf.error")))
                         .child(label(e.clone(), 12., 18.).text_center().line_clamp(6))
                         .child(
@@ -961,6 +960,7 @@ impl Workspace {
             .w(px(doc_width))
             .h(px(total))
             .flex_shrink_0();
+        let paper_accent = Palette::paper_accent(self.settings.invert_pdf);
         let draw_region = |r: pdf::Region| {
             div()
                 .absolute()
@@ -968,7 +968,7 @@ impl Workspace {
                 .top(px(r.y * scale))
                 .w(px(r.w * scale))
                 .h(px(r.h * scale))
-                .bg(rgba(0x3b82f650))
+                .bg(paper_accent.opacity(0.24))
         };
         for i in visible {
             let pg = &view.pages[i];
@@ -1049,7 +1049,7 @@ impl Workspace {
                 paper = paper.child(
                     draw_region(pdf::Region::between(drag.from, drag.to))
                         .border_1()
-                        .border_color(rgb(BLUE)),
+                        .border_color(paper_accent),
                 );
             }
             pages = pages.child(paper);
@@ -1133,8 +1133,8 @@ impl Workspace {
                         .rounded(px(10.))
                         .h(px(34.))
                         .px(px(12.))
-                        .bg(rgb(if p.dark { 0x3c2023 } else { 0xfef2f2 }))
-                        .text_color(error_color)
+                        .bg(p.danger_bg)
+                        .text_color(p.danger)
                         .child(icon("circle-alert", 14.))
                         .child(tr!("pdf.failed"))
                         .on_click(cx.listener(|s, _, _, cx| s.show_panel(Panel::Log, cx))),

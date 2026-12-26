@@ -3,9 +3,9 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'website/**', '.github/workflows/website.yml']
+    paths: ['assets/palette.json', 'docs/**', 'website/**', '.github/workflows/website.yml']
   pull_request:
-    paths: ['docs/**', 'website/**', '.github/workflows/website.yml']
+    paths: ['assets/palette.json', 'docs/**', 'website/**', '.github/workflows/website.yml']
   workflow_dispatch:
 
 permissions:

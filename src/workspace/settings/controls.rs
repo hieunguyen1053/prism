@@ -3,10 +3,6 @@ use super::*;
 use crate::storage::Keymap;
 use gpui_component::button::Button;
 
-pub(super) fn error_color(p: Palette) -> Hsla {
-    rgb(if p.dark { 0xf99090 } else { 0xb32b2b }).into()
-}
-
 pub(super) fn section_label(name: &str, p: Palette) -> Div {
     label(name.to_uppercase(), 12., 17.)
         .font_family(MONO)
@@ -48,11 +44,11 @@ pub(super) fn option_row(name: &'static str, note: impl Into<SharedString>, p: P
 pub(super) fn action(id: impl Into<ElementId>, name: &'static str, p: Palette) -> Button {
     button(id)
         .small()
-        .rounded(px(5.))
+        .rounded(px(CONTROL_RADIUS))
         .border_1()
         .border_color(p.border_heavy)
         .bg(p.app)
-        .h(px(30.))
+        .h(px(COMPACT_HEIGHT))
         .px(px(10.))
         .text_size(px(13.))
         .accessibility_label(name)
@@ -63,8 +59,8 @@ pub(super) fn small_input(state: &Entity<InputState>, name: &'static str) -> Inp
     Input::new(state)
         .aria_label(name)
         .small()
-        .min_h(px(30.))
-        .rounded(px(5.))
+        .min_h(px(COMPACT_HEIGHT))
+        .rounded(px(CONTROL_RADIUS))
         .text_size(px(13.))
 }
 
@@ -129,7 +125,7 @@ impl SettingsWindow {
                     .gap(px(2.))
                     .p(px(2.))
                     .bg(p.hover)
-                    .rounded(px(5.))
+                    .rounded(px(CONTROL_RADIUS))
                     .flex_shrink_0();
                 for (label, map) in [
                     (tr!("chat.default"), Keymap::Default),
@@ -195,7 +191,7 @@ impl SettingsWindow {
                             .font_family(MONO)
                             .text_size(px(13.))
                             .line_height(px(20.))
-                            .rounded(px(5.))
+                            .rounded(px(CONTROL_RADIUS))
                             .h(px(height)),
                     )
                     .when(
@@ -204,7 +200,7 @@ impl SettingsWindow {
                             r.child(
                                 label(tr!("history.invalid"), 13., 18.)
                                     .mt(px(6.))
-                                    .text_color(error_color(p))
+                                    .text_color(p.danger)
                                     .whitespace_normal(),
                             )
                         },

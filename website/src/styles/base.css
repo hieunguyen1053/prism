@@ -1,15 +1,6 @@
 :root {
-  --bg: #fff;
-  --text: #1a1c1f;
-  --muted: #5b616b;
-  --faint: #666e7b;
   --panel: #f7f8fa;
   --line: #e4e6ea;
-  --accent: #3a83f7;
-  --link: #175fc9;
-  --soft: #eef5ff;
-  --ink: #151619;
-  --inverse: white;
   --shadow: 0 14px 45px #252e4610, 0 3px 9px #232c3e09;
   --mono: 'Geist Mono', monospace;
   color-scheme: light;
@@ -17,16 +8,8 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #181818;
-  --text: #f5f5f5;
-  --muted: #bcbec6;
-  --faint: #a3a7af;
   --line: #34363a;
   --panel: #212121;
-  --ink: #fafafa;
-  --inverse: #181818;
-  --link: #8cb9ff;
-  --soft: #233248;
   --shadow: 0 14px 48px #0003, 0 3px 9px #0002;
 }
 [data-theme='dark'] .light,
@@ -39,7 +22,7 @@
 body {
   margin: 0;
   color: var(--text);
-  background: var(--bg);
+  background: var(--app);
   font:
     16px/1.55 'Geist Variable',
     Arial,
@@ -93,10 +76,10 @@ svg {
   flex-shrink: 0;
 }
 a:hover {
-  color: var(--link);
+  color: var(--accent);
 }
 :focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 .skip {
@@ -104,7 +87,7 @@ a:hover {
   z-index: 10;
   top: 10px;
   left: 10px;
-  background: var(--bg);
+  background: var(--app);
   padding: 10px;
   transform: translateY(-160%);
 }
@@ -119,7 +102,7 @@ a:hover {
 .bar {
   position: sticky;
   top: 0;
-  background: var(--bg);
+  background: var(--app);
   border-bottom: 1px solid var(--line);
   z-index: 5;
 }
@@ -152,11 +135,11 @@ a:hover {
   font-size: 14px;
   gap: 3px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--secondary);
 }
 .mainnav a:hover,
 .mainnav a.current {
-  color: var(--link);
+  color: var(--accent);
 }
 .actions {
   gap: 5px;
@@ -184,26 +167,26 @@ a:hover {
   padding: 0 21px;
   border: 1px solid var(--line);
   border-radius: 11px;
-  background: var(--bg);
+  background: var(--app);
   box-shadow: 0 2px 4px #212b4009;
 }
 .btn:hover {
   background: var(--panel);
-  color: var(--ink);
-  border-color: var(--faint);
+  color: var(--btn);
+  border-color: var(--muted);
 }
 .primary {
-  background: var(--ink);
-  color: var(--inverse);
-  border-color: var(--ink);
+  background: var(--btn);
+  color: var(--btn-text);
+  border-color: var(--btn);
 }
 .primary:hover {
-  color: var(--inverse);
-  background: color-mix(in srgb, var(--ink), var(--bg) 15%);
+  color: var(--btn-text);
+  background: color-mix(in srgb, var(--btn), var(--app) 15%);
   border-color: transparent;
 }
 .textlink {
-  color: var(--link);
+  color: var(--accent);
   font-size: 15px;
   font-weight: 550;
   gap: 6px;
@@ -216,7 +199,7 @@ footer {
   border-top: 1px solid var(--line);
   padding: 52px 0 64px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--secondary);
 }
 footer .wrap {
   display: grid;
@@ -246,7 +229,7 @@ footer .brand {
     display: none;
     position: absolute;
     inset: 100% 0 auto;
-    background: var(--bg);
+    background: var(--app);
     padding: 14px 5%;
     box-shadow: var(--shadow);
     border-block: 1px solid var(--line);

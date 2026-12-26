@@ -181,8 +181,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let picker = &self.citations;
-        let mut list = col()
-            .id("reference-list")
+        let mut list = result_list("reference-list", tr!("citations.title"))
             .max_h(height)
             .overflow_y_scroll()
             .track_scroll(&picker.scroll)
@@ -214,12 +213,15 @@ impl Workspace {
             list = list.child(
                 col()
                     .id(("reference", i))
-                    .rounded(px(5.))
+                    .role(Role::ListBoxOption)
+                    .aria_selected(i == picker.selected)
+                    .aria_label(format!("{} · {} · {}", entry.key, entry.title, details))
+                    .rounded(px(CONTROL_RADIUS))
                     .px(px(10.))
                     .py(px(5.))
                     .flex_shrink_0()
-                    .when(i == picker.selected, |s| s.bg(p.active))
-                    .hover(move |s| s.bg(p.hover))
+                    .when(i == picker.selected, |s| s.bg(p.selected))
+                    .when(i != picker.selected, |s| s.hover(move |s| s.bg(p.hover)))
                     .cursor_pointer()
                     .child(
                         row()
@@ -227,7 +229,7 @@ impl Workspace {
                             .child(
                                 label(entry.key.clone(), 13., 19.)
                                     .font_family(MONO)
-                                    .text_color(p.focus)
+                                    .text_color(p.accent)
                                     .flex_1()
                                     .truncate(),
                             )
@@ -280,7 +282,7 @@ impl Workspace {
                         button("inline-doi")
                             .px(px(6.))
                             .h(px(26.))
-                            .text_color(p.focus)
+                            .text_color(p.accent)
                             .child(tr!("citations.doi"))
                             .on_click(cx.listener(|s, _, w, cx| s.open_doi(w, cx))),
                     )
@@ -288,7 +290,7 @@ impl Workspace {
                         button("inline-new")
                             .px(px(6.))
                             .h(px(26.))
-                            .text_color(p.focus)
+                            .text_color(p.accent)
                             .child(tr!("dialog.new_file"))
                             .on_click(cx.listener(|s, _, w, cx| {
                                 s.citations.clear();

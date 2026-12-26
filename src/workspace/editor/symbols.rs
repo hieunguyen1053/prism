@@ -197,7 +197,8 @@ impl Workspace {
             filters = filters.child(
                 button(("symbol-group", i))
                     .label(tr!(*name))
-                    .when(i == state.group, |v| v.bg(p.active))
+                    .toggled(i == state.group)
+                    .when(i == state.group, |v| v.bg(p.selected).text_color(p.accent))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         s.symbols.group = i;
                         s.symbols.reset();
@@ -206,8 +207,7 @@ impl Workspace {
                     })),
             );
         }
-        let mut list = col()
-            .id("symbols")
+        let mut list = result_list("symbols", tr!("editor.symbols"))
             .overflow_y_scroll()
             .max_h(px(320.))
             .track_scroll(&state.scroll);
@@ -222,16 +222,12 @@ impl Workspace {
         }
         for (i, symbol) in items.into_iter().enumerate() {
             list = list.child(
-                row()
-                    .id(("symbol", i))
+                result_row(("symbol", i), i == state.selected, p)
+                    .aria_label(format!("{} · {}", tr!(symbol.name), symbol.command))
                     .h(px(42.))
                     .flex_shrink_0()
                     .px(px(10.))
                     .gap(px(10.))
-                    .rounded(px(8.))
-                    .when(i == state.selected, |r| r.bg(p.active))
-                    .cursor_pointer()
-                    .hover(move |r| r.bg(p.hover))
                     .child(center().w(px(36.)).child(label(symbol.glyph, 22., 30.)))
                     .child(label(tr!(symbol.name), 14., 20.).truncate())
                     .child(spacer())
@@ -251,10 +247,13 @@ impl Workspace {
         }
         overlay().child(
             col()
+                .id("symbols-dialog")
+                .role(Role::Dialog)
+                .aria_label(tr!("editor.symbols"))
                 .w(px(620.))
                 .max_w(relative(0.95))
                 .bg(p.card)
-                .rounded(px(18.))
+                .rounded(px(DIALOG_RADIUS))
                 .p(px(16.))
                 .gap(px(10.))
                 .shadow(panel_shadows().to_vec())
@@ -265,10 +264,11 @@ impl Workspace {
                         .child(spacer())
                         .child(
                             icon_btn("close-symbols", "x", p)
+                                .tooltip(tr!("common.close"))
                                 .on_click(cx.listener(|s, _, w, cx| s.cancel_symbols(w, cx))),
                         ),
                 )
-                .child(field(&state.input, p))
+                .child(search_field(&state.input, p))
                 .child(filters)
                 .child(list)
                 .child(label(tr!("symbols.note"), 12., 18.).text_color(p.muted)),

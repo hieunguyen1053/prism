@@ -21,6 +21,8 @@ The assistant receives current LaTeX diagnostics, including locations and nearby
 
 Use [permissions](/docs/assistant/permissions) to control actions and inspect attachments separately. Check your provider’s data policy before sharing sensitive content.
 
+**Unreleased · Prism 1.0.1** — Reloading a saved chat clears [extra folder access](/docs/assistant/attachments#share-a-folder-for-reading) and resets **Full access** to **Ask for approval**. Previously shared excerpts may still appear in the conversation and in your provider’s records.
+
 ## Collaboration and integrations
 
 - [GitHub Sync](/docs/collaboration/github-sync) sends earlier commits on the branch along with the selected changes. Deselecting an edit leaves older committed copies in that history.

@@ -252,17 +252,27 @@ struct Claims {
     nonce: Option<String>,
 }
 fn validate(token: &str, client: &str, nonce: Option<&str>) -> Result<Claims> {
-    use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
+    validate_with_keys(token, client, nonce, || {
+        Ok(net::client()?
+            .get(JWKS)
+            .send()?
+            .error_for_status()?
+            .json()?)
+    })
+}
+
+fn validate_with_keys(
+    token: &str,
+    client: &str,
+    nonce: Option<&str>,
+    load_keys: impl FnOnce() -> Result<jsonwebtoken::jwk::JwkSet>,
+) -> Result<Claims> {
+    use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
     let header = decode_header(token)?;
     ensure!(header.alg == Algorithm::RS256, "Unsupported ID token");
-    let keys: JwkSet = net::client()?
-        .get(JWKS)
-        .send()?
-        .error_for_status()?
-        .json()?;
-    let key = keys
-        .find(header.kid.as_deref().context("Missing key identifier")?)
-        .context("Unknown OpenAI public key")?;
+    let kid = header.kid.as_deref().context("Missing key identifier")?;
+    let keys = load_keys()?;
+    let key = keys.find(kid).context("Unknown OpenAI public key")?;
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_audience(&[client]);
     validation.set_issuer(&[ISSUER]);
@@ -785,6 +795,55 @@ fn logout_at(home: &std::path::Path, registration: &str) -> Result<SignedOut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verify_id_token_with_local_public_keys() -> Result<()> {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        // Signed once with a disposable test key. Only the public components
+        // and signature are needed to exercise ID token verification offline.
+        let modulus = concat!(
+            "0am3tq0rh4kAQPYO15_ZGD6p0mpyJL5S0_f_LOOy-p293QEy5PPGIXshb5Igvanjp9WsfoNd2F",
+            "lyXNM5vWIEs31YM4qGo4q4XHu0YPa4xFzH__Soy6m172m4_J4xN_pNoSMp7FjFSGcASAMg5VOy",
+            "p69DnHMduAMXaxtTdc_YSG9mFMOziQHKrt7P5QbUY-ytS0fsrN1qBzDFlHwtgPKRpj9mfun4ye",
+            "wc7A2aJ0xMew9Q8BnxMvx9_mElUQ0aYdjoljbdx8WKTDE7TEQb2SBLVy9cnS9Sffr4x1Il7lT_",
+            "Ab6W4QYQg0iiS7uQET7hGxWRv9WFzZ0PGtBSoIGX0XuxKQ",
+        );
+        let signature = concat!(
+            "uvIQTdS-CxbBurr7QjNf_300cK76Et_eOd4-AHwfGRu_83RQE1DPkRqtnHpcsyHos_fRmYwb3-",
+            "0eSPL_WIUGKWKCftmSzIMY0wEqcHmN9GFJLjkN7ivzUA8UmN51D5_d7BreLGD9hWMgfGcaMfAU",
+            "IgH2cOcvHuX8s30-iBWo8BAc8vKZS9MoohhnK_WSQ1I9nq2QhBF6v_gTZCKe0gi0kMlFTNXpcg",
+            "DnAApANkyvlCeiLWV8dzwjmh-tVwmg-UGcAQugtiqlXWpcSXp734Q6V1-0NAosz8KSX-mnBOu_",
+            "87je55voFDYFOvkCI9v6gwYDdM57Q4kVB02b09_HmZGJ2Q",
+        );
+        let header = r#"{"alg":"RS256","kid":"fixture"}"#;
+        let payload = r#"{"iss":"https://auth.openai.com","aud":"prism-test","sub":"fixture-user","nonce":"test-nonce","exp":4102444800}"#;
+        let fixture = |claims: &str| {
+            format!(
+                "{}.{}.{signature}",
+                URL_SAFE_NO_PAD.encode(header),
+                URL_SAFE_NO_PAD.encode(claims),
+            )
+        };
+        let keys = || {
+            Ok(serde_json::from_value(serde_json::json!({
+                "keys": [{
+                    "kty": "RSA", "kid": "fixture", "alg": "RS256",
+                    "use": "sig", "n": modulus, "e": "AQAB"
+                }]
+            }))?)
+        };
+        let token = fixture(payload);
+        let claims = validate_with_keys(&token, "prism-test", Some("test-nonce"), keys)?;
+        assert_eq!(claims.sub, "fixture-user");
+        assert!(validate_with_keys(&token, "other-client", None, keys).is_err());
+        assert!(validate_with_keys(&token, "prism-test", Some("other-nonce"), keys).is_err());
+        let missing_key = || Ok(jsonwebtoken::jwk::JwkSet::default());
+        assert!(validate_with_keys(&token, "prism-test", None, missing_key).is_err());
+        let altered = fixture(&payload.replace("fixture-user", "different-user"));
+        assert!(validate_with_keys(&altered, "prism-test", None, keys).is_err());
+        Ok(())
+    }
+
     #[test]
     fn openai_registration_and_scopes() -> Result<()> {
         let url = authorize_uri(

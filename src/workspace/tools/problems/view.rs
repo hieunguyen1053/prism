@@ -48,9 +48,9 @@ impl Item {
 
     fn color(&self, p: Palette) -> Hsla {
         match self.key.severity {
-            "error" => rgb(if p.dark { 0xff8078 } else { 0xc9342c }).into(),
-            "warning" => rgb(if p.dark { 0xfbbf64 } else { 0xa65d03 }).into(),
-            "box" => rgb(if p.dark { 0x82b4ff } else { 0x326ac3 }).into(),
+            "error" => p.danger,
+            "warning" => p.warning,
+            "box" => p.accent,
             _ => p.secondary,
         }
     }
@@ -71,7 +71,7 @@ impl Item {
                         .focus_visible(|s| s.underline())
                         .self_start()
                         .cursor_pointer()
-                        .text_color(rgb(if p.dark { 0x82b4ff } else { 0x175dbc }))
+                        .text_color(p.accent)
                         .hover(|s| s.underline())
                         .tooltip(tip(url))
                         .on_click(move |_, _, cx| cx.open_url(url)),
@@ -220,6 +220,11 @@ impl Workspace {
             tooltip.push(' ');
             tooltip.push_str(note);
         }
+        let symbol = match item.key.severity {
+            "error" => "circle-alert",
+            "warning" => "triangle-alert",
+            _ => "info",
+        };
         let message = col()
             .id(("problem", i))
             .flex_1()
@@ -232,15 +237,25 @@ impl Workspace {
                     .when(!expanded, |s| s.line_clamp(2).text_ellipsis()),
             )
             .child(
-                label(caption.clone(), 12., 17.)
-                    .text_color(p.secondary)
-                    .truncate()
-                    .text_ellipsis_start(),
+                row()
+                    .gap(px(5.))
+                    .child(icon(symbol, 13.).text_color(item.color(p)))
+                    .child(
+                        label(caption.clone(), 12., 17.)
+                            .text_color(p.secondary)
+                            .flex_1()
+                            .truncate()
+                            .text_ellipsis_start(),
+                    ),
             )
             .tooltip(tip(tooltip))
             .when(jump, |s| {
                 s.role(Role::Link)
-                    .aria_label(tr!("problems.at", message = headline, caption = caption))
+                    .aria_label(format!(
+                        "{} · {}",
+                        item.kind(),
+                        tr!("problems.at", message = headline, caption = caption)
+                    ))
                     .focusable()
                     .tab_stop(true)
                     .focus_visible(|s| s.underline())
@@ -250,7 +265,7 @@ impl Workspace {
         let mut header = row()
             .px(px(if narrow { 4. } else { 10. }))
             .gap(px(2.))
-            .when(selected, |s| s.bg(p.active))
+            .when(selected, |s| s.bg(p.selected))
             .when(!selected, |s| s.hover(|s| s.bg(p.hover)))
             .child(toggle)
             .child(message);

@@ -115,7 +115,7 @@ pub(super) fn list(
     let items = definitions().into_iter().filter(|(name, _, _)| {
         permits(allowed, name)
             && (zotero || !name.starts_with("Zotero"))
-            && (!cfg!(target_os = "windows") || *name != "Bash")
+            && (SHELL_SUPPORTED || *name != "Bash")
             && (permission_mode != PermissionMode::ReadOnly || !matches!(*name, "Edit" | "Write" | "Bash" | "ZoteroImport"))
     }).map(|(name, description, parameters)| {
         let mut function = json!({"name":name,"description":description,"parameters":parameters,"strict":true});

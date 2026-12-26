@@ -281,11 +281,7 @@ impl Workspace {
                 .w_full()
                 .flex_shrink_0()
                 .whitespace_normal()
-                .text_color(if failed {
-                    rgb(if p.dark { 0xfca5a5 } else { 0xb4232b }).into()
-                } else {
-                    p.secondary
-                }),
+                .text_color(if failed { p.danger } else { p.secondary }),
             );
         }
         if state.uninitialized {

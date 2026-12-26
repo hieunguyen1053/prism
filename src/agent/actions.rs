@@ -96,8 +96,8 @@ impl Worker {
             }
             Tool::Bash(b) => {
                 ensure!(
-                    !cfg!(target_os = "windows"),
-                    "Read-only shell commands are not available on Windows yet."
+                    SHELL_SUPPORTED,
+                    "Shell commands are not available on Windows."
                 );
                 let command = &b.command;
                 ensure!(
@@ -365,9 +365,8 @@ impl Worker {
         };
         let mut out = String::new();
         let mut count = 0;
-        for (i, dir) in std::iter::once(&self.turn.root)
-            .chain(self.turn.extra_dirs.iter())
-            .enumerate()
+        for (i, dir) in std::iter::once((0, &self.turn.root))
+            .chain(self.turn.extra_dirs.iter().map(|(i, dir)| (i + 1, dir)))
         {
             let prefix = if i > 0 {
                 format!("external_{i}/")

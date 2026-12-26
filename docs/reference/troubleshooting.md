@@ -26,3 +26,11 @@ Confirm the provider, endpoint, protocol and selected model in [Integrations](/d
 If you suspect a security vulnerability, [report it privately on GitHub](https://github.com/hieunguyen1053/prism/security/advisories/new).
 
 Try the same steps in [a minimal project](/docs/getting-started/first-project). Include the Prism version, OS, actions, expected result and first relevant error in a [GitHub issue](https://github.com/hieunguyen1053/prism/issues/new). Replace private manuscript text with a small example.
+
+## Review the debug log
+
+**Unreleased · Prism 1.0.1**
+
+Choose **Help → Debug Information…** and review the preview. Prism replaces matching project and home directory paths with `<project>` and `~`. **Copy Log** copies the preview. Paste it into a local editor and remove any remaining sensitive text, filenames, credentials or other paths before sharing.
+
+The separate **Copy raw logs** action in [Problems and Compilation Log](/docs/compilation/diagnostics) preserves the original compiler output.

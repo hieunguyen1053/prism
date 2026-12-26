@@ -14,6 +14,8 @@ status: published
 
 Expand **Raw logs** to inspect the compiler output. Use **Copy raw logs** to copy it. Remove local paths and private text before sharing logs with others.
 
+**Unreleased · Prism 1.0.1** — Each problem has an icon for its severity. To share a report with known local paths shortened, [review the debug log](/docs/reference/troubleshooting#review-the-debug-log) first.
+
 ## Try a small repair
 
 If you see `Undefined control sequence` after typing `\sectoin{Results}`, replace it with `\section{Results}`. If the spelling is correct, check the package or macro definition in your preamble.
