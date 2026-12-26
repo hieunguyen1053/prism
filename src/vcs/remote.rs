@@ -196,6 +196,48 @@ impl Remote {
         Ok(Self { name, fetch, push })
     }
 
+    pub(super) fn github_name(&self) -> Result<&str> {
+        ensure!(
+            self.same_endpoint(),
+            "Different send and receive destinations. Use Advanced Git."
+        );
+        #[cfg(test)]
+        if Path::new(&self.fetch).is_absolute() {
+            return Ok("fixture/paper");
+        }
+        let name = self
+            .fetch
+            .strip_prefix("https://github.com/")
+            .or_else(|| self.fetch.strip_prefix("git@github.com:"))
+            .or_else(|| self.fetch.strip_prefix("ssh://git@github.com/"))
+            .filter(|s| github::https_repository(&format!("https://github.com/{s}")))
+            .context("This project uses a different service. Use Advanced Git.")?
+            .trim_end_matches('/');
+        Ok(name.strip_suffix(".git").unwrap_or(name))
+    }
+
+    pub(super) fn branch_exists(
+        &self,
+        root: &Path,
+        branch: &str,
+        account: Option<&Account>,
+    ) -> Result<bool> {
+        ensure!(super::sync::valid_branch(branch), "Invalid branch.");
+        self.run_checked(
+            root,
+            false,
+            account,
+            &[
+                "ls-remote",
+                "--exit-code",
+                "--heads",
+                "--",
+                &self.fetch,
+                &format!("refs/heads/{branch}"),
+            ],
+        )
+    }
+
     pub fn same_endpoint(&self) -> bool {
         self.fetch == self.push
     }
@@ -273,6 +315,16 @@ impl Remote {
         account: Option<&Account>,
         args: &[&str],
     ) -> Result<()> {
+        self.run_checked(root, publish, account, args).map(|_| ())
+    }
+
+    fn run_checked(
+        &self,
+        root: &Path,
+        publish: bool,
+        account: Option<&Account>,
+        args: &[&str],
+    ) -> Result<bool> {
         if publish {
             let repo = super::repository(root)?;
             let configured = repo.config()?.get_path("core.hooksPath").ok();
@@ -410,7 +462,10 @@ impl Remote {
         };
         let message = reader.join().unwrap_or_default();
         if status.success() {
-            return Ok(());
+            return Ok(true);
+        }
+        if args.first() == Some(&"ls-remote") && status.code() == Some(2) {
+            return Ok(false);
         }
         Err(transport_error(&message, publish))
     }

@@ -4,6 +4,7 @@ pub mod changes;
 pub mod comments;
 #[cfg(any(test, feature = "visual-tests"))]
 pub(crate) mod fixture;
+pub mod guided;
 pub mod local;
 pub(crate) mod privacy;
 pub(crate) mod remote;

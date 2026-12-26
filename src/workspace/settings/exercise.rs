@@ -1,4 +1,4 @@
-//! Hit the rendered controls without hard-coding their screen coordinates.
+//! Hit the rendered controls so translations and window sizes can change.
 use super::*;
 use crate::exercise::Driver;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -20,10 +20,10 @@ impl SettingsWindow {
     }
 
     pub(crate) fn on_settings_page(&self, id: &str) -> bool {
-        self.nav.detail.map_or_else(
-            || crate::i18n::text_in("en", self.nav.page.key()),
-            |service| service.name("en"),
-        ) == id
+        self.nav
+            .detail
+            .map_or_else(|| self.nav.page.key(), |service| service.name("en"))
+            == id
     }
 }
 
@@ -81,7 +81,7 @@ impl Driver<'_, SettingsWindow> {
                 })?;
             }
             self.key("escape").await?;
-            ensure!(self.read(|s, _| s.on_settings_page("Integrations"))?);
+            ensure!(self.read(|s, _| s.on_settings_page("settings.integrations"))?);
         }
         self.key("cmd-f").await?;
         self.type_text("private-draft").await?;
@@ -116,7 +116,7 @@ impl Driver<'_, SettingsWindow> {
         ensure!(
             self.read(|s, _| s.prefs.failed
                 && s.prefs.status_for == Some(Service::Api)
-                && s.prefs.status == "Enter a model ID or fetch available models.")?,
+                && s.prefs.status == tr!("settings.enter_model"))?,
             "Show the missing model error"
         );
         self.shot("settings-api-error")?;
@@ -126,9 +126,9 @@ impl Driver<'_, SettingsWindow> {
             s.prefs.begin_status(Service::Api);
             set_input(&s.prefs.model, "unsaved-test-model", w, cx);
         })?;
-        self.setting("Files & History").await?;
+        self.setting("settings.files_history").await?;
         self.shot("settings-files")?;
-        self.setting("Local History").await?;
+        self.setting("history.title").await?;
         let history_position = self.read(|s, _| s.targets.borrow()["Exclude"].origin.y)?;
         ensure!(
             self.cx
@@ -147,9 +147,11 @@ impl Driver<'_, SettingsWindow> {
         );
         self.setting("Compile as you type").await?;
         self.key("escape").await?;
-        ensure!(self.read(|s, _| s.on_settings_page("Files & History")
-            && s.has_control("Patterns")
-            && s.targets.borrow()["Exclude"].origin.y == history_position)?);
+        ensure!(
+            self.read(|s, _| s.on_settings_page("settings.files_history")
+                && s.has_control("Patterns")
+                && s.targets.borrow()["Exclude"].origin.y == history_position)?
+        );
         for (scroll, group) in [(900., Group::Explorer), (-900., Group::History)] {
             self.cx.update(|w, cx| {
                 w.dispatch_event(
@@ -168,8 +170,20 @@ impl Driver<'_, SettingsWindow> {
                 "Follow the visible group {group:?}"
             );
         }
-        self.setting("Integrations").await?;
+        self.setting("settings.integrations").await?;
+        let model = self.change(|s, w, cx| {
+            s.settings.language = *Language::ALL.iter().find(|l| l.code == "vi").unwrap();
+            s.prefs.language_select.update(cx, |select, cx| {
+                select.set_selected_value(&s.settings.language, w, cx)
+            });
+            s.settings.language.apply(cx);
+            cx.notify();
+            std::mem::take(&mut s.settings.model)
+        })?;
+        self.frame().await?;
+        self.shot("integrations-vi")?;
         self.change(|s, w, cx| {
+            s.settings.model = model;
             s.settings.theme = "Dark".into();
             s.p(w).apply(w, cx);
             cx.notify();
@@ -177,19 +191,27 @@ impl Driver<'_, SettingsWindow> {
         self.cx.update(|w, _| w.resize(size(px(792.), px(520.))))?;
         self.frame().await?;
         self.frame().await?;
-        self.shot("integrations-narrow-dark")?;
+        self.shot("integrations-narrow-vi")?;
         self.setting("Zotero").await?;
-        self.shot("settings-zotero-dark")?;
+        self.shot("settings-zotero-vi")?;
         self.key("escape").await?;
         self.key("cmd-f").await?;
-        self.type_text("editor font size").await?;
-        ensure!(self.read(|s, _| s.has_control("Editor font size"))?);
-        self.shot("settings-search-dark")?;
+        self.type_text("ngon ngu").await?;
+        ensure!(
+            self.read(|s, _| s.has_control("Interface language"))?,
+            "Vietnamese settings search"
+        );
+        self.shot("settings-search-vi")?;
         self.key("escape").await?;
         self.setting("OpenAI compatible").await?;
-        self.shot("settings-api-dark")?;
+        self.shot("settings-api-vi")?;
         self.key("escape").await?;
         self.change(|s, w, cx| {
+            s.settings.language = Language::default();
+            s.prefs.language_select.update(cx, |select, cx| {
+                select.set_selected_value(&s.settings.language, w, cx)
+            });
+            s.settings.language.apply(cx);
             s.settings.theme = "Light".into();
             s.p(w).apply(w, cx);
             cx.notify();
@@ -206,7 +228,7 @@ impl Workspace {
         d: &mut Driver<'_, Self>,
         name: &str,
     ) -> Result<()> {
-        if name == "Advanced Git" {
+        if name == "GitHub Sync" {
             let ratio = d.read(|s, _| s.settings.sidebar)?;
             for width in [200., 280., 432.] {
                 d.change(|s, w, cx| {
@@ -238,12 +260,10 @@ impl Workspace {
         let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
         let mut prefs = Driver::new(view, &mut settings_cx);
         prefs.frame().await?;
-        if name == "Advanced Git" {
-            prefs.shot("settings-general")?;
-            d.shot("settings-footer")?;
-        }
-        prefs.setting("Integrations").await?;
-        if name == "Advanced Git" {
+        prefs.shot("settings-general")?;
+        d.shot("settings-footer")?;
+        prefs.setting("settings.integrations").await?;
+        if name == "GitHub Sync" {
             prefs.check_integrations().await?;
         }
         prefs.setting(name).await?;

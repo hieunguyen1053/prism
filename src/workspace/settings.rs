@@ -143,7 +143,7 @@ impl Preferences {
             cx.new(|cx| InputState::new(w, cx).default_value(settings.font_size.to_string()));
         let patterns = cx.new(|cx| {
             TextareaState::new(w, cx)
-                .rows(32)
+                .rows(8)
                 .default_value(settings.patterns.clone())
         });
         cx.subscribe_in(&font, w, |v, f, ev: &InputEvent, w, cx| {

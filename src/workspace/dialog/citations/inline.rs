@@ -33,6 +33,8 @@ impl Workspace {
     ) -> bool {
         if self.dialog.is_some()
             || self.menu.is_some()
+            || self.versions.is_some()
+            || self.hub.is_some()
             || !self
                 .active_tab()
                 .is_some_and(|t| t.kind == Kind::Tex && !t.large && t.merge.is_none())

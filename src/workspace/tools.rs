@@ -5,7 +5,56 @@ mod problems;
 mod words;
 
 use super::*;
+use gpui_component::button::Button;
 use similar::ChangeTag;
+
+pub(super) fn subtab(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    selected: bool,
+    width: f32,
+    p: Palette,
+) -> Button {
+    let name = name.into();
+    button(id)
+        .role(Role::Tab)
+        .tooltip(name.clone())
+        .accessibility_label(name.clone())
+        .aria_selected(selected)
+        .h(px(30.))
+        .min_w_0()
+        .flex_1()
+        .px(px(3.))
+        .text_color(if selected { p.text } else { p.secondary })
+        .when(selected, |b| b.bg(p.card))
+        .child(label(name, if width < 320. { 12. } else { 13. }, 18.).truncate())
+}
+
+pub(super) fn subtab_bar<T>(
+    pages: &[T],
+    columns: usize,
+    action: Button,
+    render: impl Fn(&T) -> Button,
+) -> Div {
+    let mut tabs = col().flex_1().gap(px(4.));
+    for group in pages.chunks(columns) {
+        tabs = tabs.child(
+            row()
+                .gap(px(4.))
+                .w_full()
+                .children(group.iter().map(&render)),
+        );
+    }
+    row()
+        .w_full()
+        .flex_shrink_0()
+        .pt(px(10.))
+        .px(px(10.))
+        .gap(px(6.))
+        .child(tabs)
+        .child(action.size(px(28.)))
+}
+
 #[derive(Default)]
 pub(super) struct Tools {
     live: live::Live,
@@ -305,48 +354,11 @@ impl Workspace {
     pub(super) fn has_commit_history(&self) -> bool {
         !self.tools.versions.is_empty()
     }
-    pub(super) fn history_popover(&self) -> bool {
-        self.panel == Panel::Pdf
-            && matches!(self.menu, Some((Popup::History | Popup::Version(_), _)))
-    }
-
-    pub(super) fn render_history(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let top = crate::menus::height() + 2. * FRAME_GAP + 46.;
-        let right = 2. * FRAME_GAP + 8.;
-        let height = (f32::from(w.viewport_size().height) - top - 18.).clamp(120., 512.);
-        col()
-            .absolute()
-            .occlude()
-            .top(px(top))
-            .right(px(right))
-            .w(px(
-                (f32::from(w.viewport_size().width) - right - 8.).min(384.)
-            ))
-            .bg(p.card)
-            .text_color(p.text)
-            .rounded(px(14.))
-            .border_1()
-            .border_color(p.border)
-            .shadow(panel_shadows().to_vec())
-            .on_mouse_down_out(cx.listener(|s, _, _, cx| {
-                if matches!(s.menu, Some((Popup::History, _))) {
-                    s.menu = None;
-                    cx.notify();
-                }
-            }))
-            .child(self.version_list(p, Some(height), cx))
-    }
-
-    pub(super) fn version_list(
-        &self,
-        p: Palette,
-        popover: Option<f32>,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(super) fn version_list(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let mut list = col()
             .id("versions")
-            .when_some(popover, |list, height| list.max_h(px(height - 78.)))
-            .when(popover.is_none(), |list| list.flex_1().min_h_0())
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .flex_shrink_0();
         if self.tools.versions.is_empty() {
@@ -458,21 +470,6 @@ impl Workspace {
                         })),
                 )
             });
-        if popover.is_some() {
-            return col()
-                .child(
-                    row()
-                        .gap(px(8.))
-                        .h(px(37.))
-                        .px(px(12.))
-                        .border_b_1()
-                        .border_color(p.border)
-                        .child(icon("rotate-ccw-clock", 16.))
-                        .child(title("History")),
-                )
-                .child(list)
-                .when(!self.tools.versions.is_empty(), |el| el.child(footer));
-        }
         col()
             .flex_1()
             .min_h_0()
@@ -516,10 +513,18 @@ impl Workspace {
             .when(narrow, |s| s.px(px(6.)).gap(px(2.)))
             .border_b_1()
             .border_color(p.border);
+        let advanced = self.panel == Panel::Version && !self.collaboration.review_only;
         let panels = [
             (Panel::Info, tr!("command.metrics")),
             (Panel::CitationHealth, tr!("command.citation_health")),
-            (Panel::Version, tr!("tools.version")),
+            (
+                Panel::Version,
+                if advanced {
+                    tr!("command.git")
+                } else {
+                    tr!("editor.review")
+                },
+            ),
             (Panel::Log, tr!("tools.problems")),
         ];
         let compact = narrow
@@ -532,6 +537,7 @@ impl Workspace {
         for (i, (which, name)) in panels.into_iter().enumerate() {
             let selected = which == self.panel;
             let caption = match which {
+                Panel::Version if advanced && (compact || width < 480.) => "Git",
                 Panel::Info if compact => tr!("problems.info"),
                 Panel::CitationHealth if compact => tr!("tools.citations"),
                 _ => name,
@@ -559,7 +565,11 @@ impl Workspace {
                     .when(compact || caption != name, |v| v.tooltip(tip(name)))
                     .on_click(cx.listener(move |v, _, w, cx| {
                         if which == Panel::Version {
-                            v.open_collaboration(false, w, cx)
+                            if advanced {
+                                v.open_advanced(w, cx)
+                            } else {
+                                v.open_review(w, cx)
+                            }
                         } else {
                             v.show_panel(which, cx)
                         }
@@ -570,7 +580,7 @@ impl Workspace {
             Panel::Info => self.metrics_view(width, p, cx),
             Panel::CitationHealth => self.health_panel(narrow, p, cx),
             Panel::Version => self.collaboration_panel(width, p, cx),
-            Panel::Log => self.log_view(p, cx),
+            Panel::Log => self.log_view(width, p, w, cx),
             _ => unreachable!(),
         };
         col()

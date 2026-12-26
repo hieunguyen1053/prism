@@ -78,6 +78,8 @@ impl Builtin {
     pub fn skill(self) -> Skill {
         Skill {
             name: self.title().into(),
+            slash: String::new(),
+            builtin: Some(self),
             description: self.prompt().into(),
             instructions: self.instructions().into(),
         }
@@ -252,7 +254,7 @@ mod tests {
     #[test]
     fn bundled_skill_and_selected_keys_without_project_setup() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let skills = crate::conversation::skills(root.path(), None);
+        let skills = crate::conversation::skills(root.path(), None, &[]);
         assert!(
             skills
                 .iter()

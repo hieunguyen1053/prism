@@ -8,9 +8,11 @@ status: unreleased
 ## Read a report
 
 1. Choose **Tools → Problems and Compilation Log** after a build.
-2. Filter by **Errors** first. Choose a message with a location to open the affected source.
-3. Use **F8** and **Shift+F8** to move between findings. Open **Raw log** for surrounding compiler output.
+2. Start with **Errors**. Choose a message with a location to jump to the source. Use the arrow next to the message to expand its context. For common mistakes, **Learn more** opens a guide on Overleaf.
+3. Use **F8** and **Shift+F8** to move through the filtered list. Check **Warnings** and **Info** for other findings, including box warnings under **Info**. Select **All logs** to see the full list again.
 4. Fix the first cause and recompile. One missing brace can produce many later errors.
+
+Expand **Raw logs** to inspect the compiler output. Use **Copy raw logs** to copy it. Remove local paths and private text before sharing logs with others.
 
 ## Try a small repair
 

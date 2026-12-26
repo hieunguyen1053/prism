@@ -12,7 +12,7 @@ use super::*;
 use chrono::{DateTime, Local};
 use local_history::{Archive, Source, worker};
 use preview::Mode;
-pub(super) use preview::Preview;
+pub(super) use preview::{Preview, full_diff};
 use tools::Comparison;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

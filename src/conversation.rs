@@ -9,7 +9,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -310,6 +310,8 @@ pub struct Slash {
 #[derive(Clone, Debug)]
 pub struct Skill {
     pub name: String,
+    pub slash: String,
+    pub builtin: Option<research::Builtin>,
     pub description: String,
     pub instructions: String,
 }
@@ -341,6 +343,8 @@ fn parse_skill(path: &Path, contents: &str) -> Skill {
     }
     Skill {
         name,
+        slash: String::new(),
+        builtin: None,
         description,
         instructions: body.trim().into(),
     }
@@ -382,7 +386,7 @@ fn add_skill_scope(path: &Path, list: &mut Vec<Skill>) {
     }
 }
 
-pub fn skills(root: &Path, home: Option<PathBuf>) -> Vec<Skill> {
+pub fn skills(root: &Path, home: Option<PathBuf>, commands: &[Slash]) -> Vec<Skill> {
     let mut list = research::ACTIONS.iter().map(|s| s.skill()).collect();
     for base in [root.join(".agents/skills"), root.join(".codex/skills")] {
         add_skill_scope(&base, &mut list);
@@ -391,6 +395,23 @@ pub fn skills(root: &Path, home: Option<PathBuf>) -> Vec<Skill> {
         for base in [home.join(".agents/skills"), home.join(".codex/skills")] {
             add_skill_scope(&base, &mut list);
         }
+    }
+    // Keep existing commands callable even when a skill has the same name.
+    let mut used: HashSet<_> = commands.iter().map(|cmd| cmd.name.to_lowercase()).collect();
+    for skill in &mut list {
+        let base = skill
+            .name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("-")
+            .to_lowercase();
+        let mut key = base.clone();
+        let mut suffix = 2;
+        while !used.insert(key.clone()) {
+            key = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        skill.slash = key;
     }
     list
 }
@@ -506,6 +527,51 @@ mod tests {
         assert_ne!(scope(&prefs), c.scope);
         Conversation::delete(&c.id, &a, &store)?;
         assert!(Conversation::list(&a, &store)?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn skills_have_distinct_slash_names_and_keep_project_precedence() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let home = tempfile::tempdir()?;
+        for (base, path, name, body) in [
+            (
+                root.path(),
+                ".agents/skills/style",
+                "House Style",
+                "Project",
+            ),
+            (root.path(), ".codex/skills/check", "review", "Review skill"),
+            (
+                home.path(),
+                ".codex/skills/style",
+                "house style",
+                "Personal",
+            ),
+            (home.path(), ".agents/skills/other", "House-Style", "Other"),
+        ] {
+            let dir = base.join(path);
+            fs::create_dir_all(&dir)?;
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {name}\n---\n{body}"),
+            )?;
+        }
+        let commands = commands(root.path(), None);
+        let skills = skills(root.path(), Some(home.path().into()), &commands);
+        assert_eq!(
+            skills.iter().map(|s| s.slash.as_str()).collect::<Vec<_>>(),
+            [
+                "literature-review",
+                "citation-verification",
+                "ai-reviewer",
+                "journal-formatting",
+                "house-style",
+                "review-2",
+                "house-style-2"
+            ]
+        );
+        assert_eq!(skills[4].instructions, "Project");
+        assert!(skills[4].builtin.is_none());
         Ok(())
     }
     #[test]

@@ -34,6 +34,8 @@ enum Page {
 
 pub(super) struct State {
     page: Page,
+    pub(super) review_only: bool,
+    advanced_page: Page,
     uninitialized: bool,
     staging: staging::Staging,
     publish: Option<publishing::Form>,
@@ -50,6 +52,8 @@ impl State {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         Self {
             page: Page::Changes,
+            review_only: false,
+            advanced_page: Page::Changes,
             uninitialized: false,
             staging: staging::Staging::new(w, cx),
             publish: None,
@@ -91,21 +95,30 @@ impl Workspace {
             self.branch_work(branches::Action::Refresh, w, cx)
         }
     }
-    pub(super) fn open_commit_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.collaboration.busy {
-            self.collaboration.page = Page::History;
+    pub(super) fn open_advanced(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.collaboration.busy {
+            return;
+        }
+        self.collaboration.review_only = false;
+        self.collaboration.page = self.collaboration.advanced_page;
+        self.open_collaboration(false, w, cx);
+    }
+
+    pub(super) fn open_review(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.collaboration.busy {
+            return;
+        }
+        self.collaboration.review_only = true;
+        if !matches!(self.collaboration.page, Page::Comments | Page::Track) {
+            self.collaboration.page = Page::Comments;
         }
         self.open_collaboration(false, w, cx);
     }
+
     pub(super) fn open_git_changes(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.collaboration.busy {
+            self.collaboration.review_only = false;
             self.collaboration.page = Page::Changes;
-        }
-        self.open_collaboration(false, w, cx);
-    }
-    pub(super) fn open_git_sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.collaboration.busy {
-            self.collaboration.page = Page::Sync;
         }
         self.open_collaboration(false, w, cx);
     }
@@ -121,6 +134,10 @@ impl Workspace {
             self.chat.mode = ChatMode::Minimal;
         }
         self.show_panel(Panel::Version, cx);
+        if start && !self.collaboration.busy {
+            self.collaboration.review_only = true;
+            self.collaboration.page = Page::Comments;
+        }
         if start && !self.collaboration.busy && self.root.join(".git").exists() {
             self.collaboration.uninitialized = false;
             self.collaboration.page = Page::Comments;
@@ -135,6 +152,12 @@ impl Workspace {
             return;
         }
         self.tools.compare = None;
+        if !matches!(page, Page::Comments | Page::Track) {
+            self.collaboration.review_only = false;
+        }
+        if !self.collaboration.review_only {
+            self.collaboration.advanced_page = page;
+        }
         self.collaboration.page = page;
         self.collaboration.branches.confirm = None;
         self.collaboration.uninitialized = !self.root.join(".git").exists();
@@ -167,45 +190,33 @@ impl Workspace {
             (Page::Track, tr!("git.track")),
             (Page::Sync, tr!("git.sync")),
         ];
-        let columns = if width >= 650. {
+        let pages = if self.collaboration.review_only {
+            &pages[3..5]
+        } else {
+            &pages[..]
+        };
+        let columns = if self.collaboration.review_only {
+            2
+        } else if width >= 650. {
             6
         } else if width >= 370. {
             3
         } else {
             2
         };
-        let mut tabs = col().flex_1().gap(px(4.));
-        for group in pages.chunks(columns) {
-            let mut line = row().gap(px(4.)).w_full();
-            for &(page, name) in group {
-                let selected = page == self.collaboration.page;
-                line = line.child(
-                    button(("git-page", page as usize))
-                        .h(px(30.))
-                        .min_w_0()
-                        .flex_1()
-                        .px(px(3.))
-                        .text_color(if selected { p.text } else { p.secondary })
-                        .when(selected, |b| b.bg(p.card))
-                        .child(label(name, if width < 320. { 12. } else { 13. }, 18.).truncate())
-                        .on_click(cx.listener(move |s, _, w, cx| s.switch_git(page, w, cx))),
-                );
-            }
-            tabs = tabs.child(line);
-        }
-        row()
-            .w_full()
-            .flex_shrink_0()
-            .pt(px(10.))
-            .px(px(10.))
-            .gap(px(6.))
-            .child(tabs)
-            .child(
-                icon_btn("git-refresh", "refresh-cw", p)
-                    .size(px(28.))
-                    .tooltip(tr!("git.refresh_label"))
-                    .on_click(cx.listener(|s, _, w, cx| s.switch_git(s.collaboration.page, w, cx))),
+        let refresh = icon_btn("git-refresh", "refresh-cw", p)
+            .tooltip(tr!("git.refresh_label"))
+            .on_click(cx.listener(|s, _, w, cx| s.switch_git(s.collaboration.page, w, cx)));
+        tools::subtab_bar(pages, columns, refresh, |&(page, name)| {
+            tools::subtab(
+                ("git-page", page as usize),
+                name,
+                page == self.collaboration.page,
+                width,
+                p,
             )
+            .on_click(cx.listener(move |s, _, w, cx| s.switch_git(page, w, cx)))
+        })
     }
 
     pub(super) fn collaboration_panel(
@@ -216,6 +227,40 @@ impl Workspace {
     ) -> Div {
         let state = &self.collaboration;
         let mut panel = col().flex_1().min_h_0().w_full().text_color(p.text);
+        if state.review_only && state.uninitialized {
+            return panel.child(
+                col()
+                    .p(px(20.))
+                    .gap(px(12.))
+                    .child(title(tr!("git.review")))
+                    .child(
+                        label(tr!("git.review_note"), 13., 19.)
+                            .text_color(p.secondary)
+                            .whitespace_normal(),
+                    )
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(
+                                button("review-github")
+                                    .child(tr!("hub.title"))
+                                    .bg(p.btn)
+                                    .text_color(p.btn_text)
+                                    .px(px(14.))
+                                    .h(px(32.))
+                                    .on_click(cx.listener(|s, _, w, cx| s.open_hub(w, cx))),
+                            )
+                            .child(
+                                button("review-advanced")
+                                    .child(tr!("command.git"))
+                                    .px(px(12.))
+                                    .h(px(32.))
+                                    .on_click(cx.listener(|s, _, w, cx| s.open_advanced(w, cx))),
+                            ),
+                    ),
+            );
+        }
         if !state.uninitialized {
             panel = panel.child(self.git_navigation(width, p, cx));
         }
@@ -248,7 +293,7 @@ impl Workspace {
         }
         panel.child(match state.page {
             Page::Changes => self.staging_panel(p, cx),
-            Page::History => self.version_list(p, None, cx),
+            Page::History => self.version_list(p, cx),
             Page::Branches => self.branches_panel(p, cx),
             Page::Comments => self.discussions_panel(p, cx),
             Page::Track => self.changes_panel(p, cx),

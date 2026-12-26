@@ -43,12 +43,11 @@ impl Workspace {
         d.key("cmd-s").await?;
         worker::flush()?;
         ensure!(
-            !dir.join("home/History").exists(),
-            "Opening, compiling and clean saves must not create entries"
+            Archive::new(&root).files()?.is_empty(),
+            "Opening, compiling and clean saves must not create per-file entries"
         );
         d.shot("timeline-collapsed")?;
-        let bottom = d.cx.update(|w, _| f32::from(w.viewport_size().height))?;
-        d.click(78., bottom - 84.).await?;
+        d.menu("View", "Toggle Timeline").await?;
         ensure!(d.read(|s, _| s.timeline.open)?, "Open Timeline in Files");
         let edit = original.replace("{Title}", "{Local History}");
         d.change(|s, w, cx| s.replace(0..original.len(), edit.clone(), Some(0..0), w, cx))?;

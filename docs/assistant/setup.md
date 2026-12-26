@@ -12,6 +12,8 @@ status: published
 3. In the [sample project](/docs/getting-started/first-project), type `@` to attach `main.tex`. Ask “Which equation does the last sentence refer to? Quote the label.”
 4. Check the answer against `eq:snell`. For editing tasks, switch to **Ask for approval** and [review the diff](/docs/assistant/reviewing-edits).
 
+**Unreleased** · Start a message with `/` to choose a [research or custom skill](/docs/assistant/research-tools#choose-a-command-or-skill). Check the draft and attached sources before sending.
+
 ## Follow progress
 
 Expand an activity summary to inspect individual calls, open project files or copy output. Failed and declined actions appear separately.

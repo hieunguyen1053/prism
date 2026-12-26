@@ -67,7 +67,7 @@ pub(super) enum Field {
     MergeWindow,
     Exclude,
     Account(Service),
-    GitSync,
+    GitHubSync,
     Git,
 }
 
@@ -147,7 +147,7 @@ impl Group {
             Self::History => &[Record, Size, Entries, MergeWindow, Exclude],
             Self::Providers => &[Account(Service::ChatGpt), Account(Service::Api)],
             Self::References => &[Account(Service::Zotero)],
-            Self::VersionControl => &[Account(Service::GitHub), GitSync, Git],
+            Self::VersionControl => &[Account(Service::GitHub), GitHubSync, Git],
         }
     }
 }
@@ -173,7 +173,7 @@ impl Service {
 
 impl Field {
     pub(super) fn visible(self, project: bool) -> bool {
-        project || !matches!(self, Self::GitSync | Self::Git)
+        project || !matches!(self, Self::GitHubSync | Self::Git)
     }
 
     pub(super) fn labels(self, locale: &str) -> (&'static str, &'static str) {
@@ -206,8 +206,8 @@ impl Field {
                 };
                 return (service.name(locale), text_in(locale, note));
             }
-            GitSync => ("settings.git_sync", "hub.note"),
-            Git => ("settings.advanced_git", "hub.advanced_note"),
+            GitHubSync => ("hub.title", "hub.note"),
+            Git => ("command.git", "hub.advanced_note"),
         };
         (text_in(locale, name), text_in(locale, note))
     }
@@ -327,8 +327,8 @@ mod tests {
                 .count(),
             4
         );
-        assert!(!Field::Git.visible(false) && !Field::GitSync.visible(false));
-        assert!(Field::Git.visible(true) && Field::GitSync.visible(true));
+        assert!(!Field::Git.visible(false) && !Field::GitHubSync.visible(false));
+        assert!(Field::Git.visible(true) && Field::GitHubSync.visible(true));
     }
 
     #[test]

@@ -50,6 +50,24 @@ impl Account {
         Ok(Zeroizing::new(token))
     }
 
+    pub fn repository(&self, full_name: &str) -> Result<Repository> {
+        let request = Repository {
+            full_name: full_name.into(),
+            private: true,
+        };
+        request.parts()?;
+        let result: Repository =
+            json(Api::new()?.request(&format!("/repos/{full_name}"), &self.token()?, false))?;
+        ensure!(
+            result.full_name.eq_ignore_ascii_case(full_name),
+            "The repository has moved. Review the destination in Advanced Git."
+        );
+        Ok(result)
+    }
+    pub fn noreply(&self) -> String {
+        format!("{}+{}@users.noreply.github.com", self.id, self.login)
+    }
+
     pub fn repositories(&self) -> Result<Vec<Repository>> {
         Api::new()?.repositories(self)
     }

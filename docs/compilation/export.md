@@ -7,8 +7,8 @@ status: unreleased
 
 ## Prepare a clean copy
 
-1. Save all files and turn off [draft preview](/docs/compilation/draft-mode).
-2. Recompile. Wait for the job to finish and resolve errors.
+1. Save all files. If [draft preview](/docs/compilation/draft-mode) is active, clear **Skip images (draft mode)** beside **Recompile** to start a full build. Otherwise choose **Recompile**.
+2. Wait for the build to finish and resolve errors.
 3. Inspect figures, references and the final page. Check that no draft banner remains.
 4. Choose **File → Export Final PDF…** and select a destination. Open the exported file to confirm it contains the latest edit.
 

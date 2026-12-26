@@ -5860,6 +5860,7 @@ dependencies = [
  "hmac 0.12.1",
  "icu_locale_core",
  "icu_plurals",
+ "ignore",
  "image",
  "jsonwebtoken",
  "keyring",
@@ -5902,6 +5903,7 @@ dependencies = [
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

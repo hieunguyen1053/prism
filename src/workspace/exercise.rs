@@ -24,14 +24,22 @@ impl Workspace {
                 Self::exercise_git(&mut d).await
             } else if dir.join("mcp-activity").is_file() {
                 Self::exercise_access(&mut d).await
-            } else if dir.join("zotero-activity").is_file() {
-                Self::exercise_zotero(&mut d).await
-            } else if dir.join("timeline-activity").is_file() {
-                Self::exercise_timeline(&mut d).await
-            } else if dir.join("chat-activity").is_file() {
-                Self::exercise_activity(&mut d).await
             } else if dir.join("outline-activity").is_file() {
                 Self::exercise_outline(&mut d).await
+            } else if dir.join("integrations-activity").is_file() {
+                Self::exercise_integrations(&mut d).await
+            } else if dir.join("zotero-activity").is_file() {
+                Self::exercise_zotero(&mut d).await
+            } else if dir.join("versions-activity").is_file() {
+                Self::exercise_versions(&mut d).await
+            } else if dir.join("timeline-activity").is_file() {
+                Self::exercise_timeline(&mut d).await
+            } else if dir.join("problems-activity").is_file() {
+                Self::exercise_problems(&mut d).await
+            } else if dir.join("skills-activity").is_file() {
+                Self::exercise_skills(&mut d).await
+            } else if dir.join("chat-activity").is_file() {
+                Self::exercise_activity(&mut d).await
             } else {
                 Self::exercise(&mut d).await
             };
@@ -306,8 +314,13 @@ impl Workspace {
             sample.get_pixel((x * scale).round() as u32, (y * scale).round() as u32)
         };
         d.shot("dark-pdf-toolbar")?;
-        // Sample the backgrounds above the Draft and Recompile text, then the page margin.
-        for (x, y) in [(1080., 30.), (994., 30.), (1160., 78.)] {
+        // Sample both halves of Recompile above their content, then the page margin.
+        let [compile, arrow] = d.read(|s, _| s.preview.compile_buttons.get())?;
+        for (x, y) in [
+            (arrow.center().x.into(), 30.),
+            (compile.center().x.into(), 30.),
+            (1160., 78.),
+        ] {
             ensure!(
                 at(x, y).0[..3].iter().all(|c| *c < 70),
                 "Light PDF panel control or margin at {x},{y}"
@@ -318,41 +331,57 @@ impl Workspace {
             "Dark theme should preserve white PDF paper"
         );
         d.shot("dark-preview")?;
+        Self::open_compile_menu(d).await?;
+        d.shot("dark-compile-options")?;
+        d.key("escape").await?;
+        ensure!(
+            d.read(|s, _| s.menu.is_none())?,
+            "Escape closes compile options"
+        );
+        let ratio = d.change(|s, _, cx| {
+            cx.notify();
+            std::mem::replace(&mut s.settings.editor, 1.)
+        })?;
+        d.frame().await?;
+        let item = Self::open_compile_menu(d).await?;
+        ensure!(
+            d.change(|s, w, _| s.right_width(w) == MIN_PANE
+                && item.x < w.viewport_size().width
+                && s.preview.compile_buttons.get()[0].size.width < px(44.))?,
+            "Compile options must remain accessible at the minimum PDF width"
+        );
+        d.shot("narrow-compile-options")?;
+        d.key("escape").await?;
+        d.change(|s, _, cx| {
+            s.settings.editor = ratio;
+            cx.notify();
+        })?;
+        d.frame().await?;
         ensure!(
             !root.join(".prism").exists() && !root.join(".git").exists(),
             "Opening, saving and compiling must not create repositories"
         );
         crate::vcs::fixture::init(&root, &["main.tex", "references.bib"])?;
         d.click(1359., 40.).await?;
-        d.until("Commit history loaded", |s, _| s.has_commit_history())
-            .await?;
-        ensure!(
-            d.read(|s, _| s.history_popover())?,
-            "History must keep the PDF visible"
-        );
+        d.until("Project history loaded", |s, _| {
+            s.versions.as_ref().is_some_and(|v| !v.items.is_empty())
+        })
+        .await?;
         d.shot("dark-history")?;
-        let sample = d.cx.update(|w, _| w.render_to_image())??;
-        let pixel = sample.get_pixel(sample.width() * 93 / 100, sample.height() * 9 / 100);
-        ensure!(
-            pixel.0[..3].iter().all(|c| *c < 60),
-            "History popover inherited PDF colors"
-        );
-        d.click(1359., 40.).await?;
-        ensure!(d.read(|s, _| s.menu.is_none())?, "Toggle PDF history off");
-        d.click(1359., 40.).await?;
-        d.down(1098., 115., MouseButton::Right, 1).await?;
-        d.up(1098., 115., MouseButton::Right, 1)?;
+        d.down(1250., 165., MouseButton::Right, 1).await?;
+        d.up(1250., 165., MouseButton::Right, 1)?;
         d.frame().await?;
         ensure!(
-            d.read(|s, _| matches!(s.menu, Some((Popup::Version(_), _))))?,
-            "Version context menu"
+            d.read(|s, _| matches!(s.menu, Some((Popup::Snapshot(_), _))))?,
+            "Snapshot context menu"
         );
         d.key("escape").await?;
+        d.key("escape").await?;
         ensure!(
-            d.read(|s, _| s.menu.is_none() && s.panel == Panel::Pdf)?,
-            "Close version context menu"
+            d.read(|s, _| s.versions.is_none() && s.panel == Panel::Pdf)?,
+            "Back to editor"
         );
-        eprintln!("✓ dark panels and PDF toolbar, white PDF paper, version context menu");
+        eprintln!("✓ dark panels and PDF toolbar, white PDF paper, project history");
         d.change(|s, w, cx| {
             s.settings.theme = "Light".into();
             s.p(w).apply(w, cx);
@@ -387,7 +416,7 @@ impl Workspace {
                 && settings::current(cx).is_some_and(|(h, _)| h == handle))?,
             "Repeated Settings must reuse the window"
         );
-        prefs.setting("Editor").await?;
+        prefs.setting("settings.editor").await?;
         prefs.shot("settings-editor")?;
         for size in [17, 14] {
             prefs.setting("Editor font size").await?;
@@ -399,10 +428,10 @@ impl Workspace {
             })
             .await?;
         }
-        prefs.setting("Compilation & PDF").await?;
+        prefs.setting("settings.compilation_pdf").await?;
         ensure!(
-            prefs.read(|v, _| v.on_settings_page("Compilation & PDF"))?,
-            "Compilation and PDF settings page"
+            prefs.read(|v, _| v.on_settings_page("settings.compilation_pdf"))?,
+            "PDF Viewer settings tab"
         );
         prefs.setting("PDF Dark Mode").await?;
         d.until("PDF dark mode in project", |s, _| s.settings.invert_pdf)
@@ -435,8 +464,8 @@ impl Workspace {
         let mut prefs = Driver::new(view, &mut settings_cx);
         prefs.frame().await?;
         ensure!(
-            prefs.read(|v, _| v.on_settings_page("Compilation & PDF"))?,
-            "Keep selected settings page"
+            prefs.read(|v, _| v.on_settings_page("settings.compilation_pdf"))?,
+            "Keep selected settings tab"
         );
         prefs.dispatch_key("escape")?;
         d.until("Dismiss native Settings", |_, cx| {

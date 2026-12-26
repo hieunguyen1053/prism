@@ -7,7 +7,7 @@ status: unreleased
 
 ## Choose a baseline
 
-Go to **Version → Track changes** and compare saved files with a branch, tag, commit or revision such as `HEAD~1`. Choose **Recent** to pick a commit from the history. The review pins that commit until you compare again. Save any unsaved buffers first. Use the arrows or a file name to move between changes.
+In the right-hand Tools panel, go to **Review → Track changes** and compare saved files with a branch, tag, commit or revision such as `HEAD~1`. Choose **Recent** to pick a commit from the history. The review pins that commit until you compare again. Save any unsaved buffers first. Use the arrows or a file name to move between changes.
 
 ## Resolve a difference
 

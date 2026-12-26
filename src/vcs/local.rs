@@ -50,7 +50,9 @@ impl Head {
     }
 
     pub fn title(&self) -> &str {
-        self.branch.as_deref().unwrap_or("Detached HEAD")
+        self.branch
+            .as_deref()
+            .unwrap_or_else(|| tr!("git.detached"))
     }
 
     pub(crate) fn lock<'a>(&self, repo: &'a Repository) -> Result<git2::Transaction<'a>> {
@@ -245,7 +247,7 @@ pub fn changes(root: &Path) -> Result<Changes> {
 }
 
 impl Changes {
-    fn check_index(&self, repo: &Repository) -> Result<()> {
+    pub(super) fn check_index(&self, repo: &Repository) -> Result<()> {
         ensure!(
             self.blocked.is_none()
                 && repo.state() == RepositoryState::Clean
@@ -307,6 +309,10 @@ impl Changes {
             .context("Could not update the Git index. Check for another Git operation.")
     }
 
+    pub(super) fn untouched(&self) -> bool {
+        !self.hidden_staged && self.staged.is_empty() && self.blocked.is_none()
+    }
+
     pub fn can_commit(&self) -> Result<()> {
         ensure!(
             self.blocked.is_none(),
@@ -326,6 +332,17 @@ impl Changes {
 
     pub fn commit(&self, root: &Path, message: &str) -> Result<Oid> {
         self.can_commit()?;
+        self.write_commit(root, message, None)
+    }
+
+    /// Guided publication prepares just the reviewed files in memory. Never
+    /// replace another client's staged work or publish a later edit.
+    pub(super) fn write_commit(
+        &self,
+        root: &Path,
+        message: &str,
+        selected: Option<&[(String, Option<Oid>)]>,
+    ) -> Result<Oid> {
         let message = message.trim();
         ensure!(
             !message.is_empty() && !message.contains('\0'),
@@ -354,7 +371,45 @@ impl Changes {
         let signature = repo
             .signature()
             .context("Configure user.name and user.email in Git before committing.")?;
-        let tree = repo.find_tree(repo.index()?.write_tree()?)?;
+        let mut index = repo.index()?;
+        if let Some(files) = selected {
+            ensure!(
+                self.untouched() && self.head.branch.is_some(),
+                "Finish staged work in Advanced Git first."
+            );
+            for (path, hash) in files {
+                let item = self
+                    .unstaged
+                    .iter()
+                    .find(|f| f.path == *path)
+                    .context("File changed. Review again.")?;
+                let name = Path::new(path);
+                let disk = project::project_path(root, path)?;
+                if let Some(hash) = hash {
+                    ensure!(
+                        item.disk == Some(File::stamp(root, path)?)
+                            && (item.before.is_some() || !repo.status_should_ignore(name)?),
+                        "File changed or is now ignored. Review again."
+                    );
+                    ensure!(
+                        Oid::hash_file(ObjectType::Blob, &disk)? == *hash,
+                        "File changed. Review again."
+                    );
+                    index.add_path(name)?;
+                    ensure!(
+                        index.get_path(name, 0).is_some_and(|e| e.id == *hash),
+                        "Git filters changed the reviewed file. Use Advanced Git."
+                    );
+                } else {
+                    ensure!(
+                        item.kind == "Deleted" && !disk.try_exists()?,
+                        "File reappeared. Review again."
+                    );
+                    index.remove_path(name)?;
+                }
+            }
+        }
+        let tree = repo.find_tree(index.write_tree()?)?;
         let parent = self.head.id.map(|id| repo.find_commit(id)).transpose()?;
         ensure!(
             parent.as_ref().is_none_or(|p| p.tree_id() != tree.id()),
@@ -368,7 +423,13 @@ impl Changes {
             &tree,
             &parent.iter().collect::<Vec<_>>(),
         )?;
+        if selected.is_some() {
+            privacy::publication(&repo, id)?;
+        }
         self.check_index(&repo)?;
+        if selected.is_some() {
+            index.write()?;
+        }
         txn.set_target(
             &format!("refs/heads/{}", self.head.title()),
             id,

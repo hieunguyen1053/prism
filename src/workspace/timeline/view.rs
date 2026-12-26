@@ -34,7 +34,7 @@ impl Workspace {
             return 0.;
         }
         if !self.timeline.open {
-            return HEADER;
+            return 0.;
         }
         let preferred = if self.timeline.height > 0. {
             self.timeline.height

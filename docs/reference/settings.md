@@ -18,7 +18,10 @@ Open **Settings** from the sidebar. On main, use **Prism → Settings…** on ma
 | Control automatic compilation | [Compilation & PDF → Compilation](/docs/compilation/pdf-preview) |
 | Connect ChatGPT or an API | [Integrations](/docs/assistant/providers) |
 | Choose libraries for reference search | [Integrations → Zotero](/docs/research/zotero) |
-| Link a repository on main | [Integrations → GitHub](/docs/collaboration/github) |
+| Manage local versions on main | [Files & History → Local History](/docs/collaboration/project-history#storage-and-limits) |
+| Connect a GitHub account on main | [Integrations → GitHub](/docs/collaboration/github) |
+| Review files to share on main | [Integrations → GitHub Sync](/docs/collaboration/github-sync) |
+| Stage changes and manage branches on main | [Integrations → Advanced Git](/docs/collaboration/git) |
 
 ## Project-specific controls
 

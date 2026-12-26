@@ -19,6 +19,9 @@ impl Command {
     // Returning the focus path together with availability keeps menu clicks,
     // keyboard shortcuts and the command palette on the same preconditions.
     fn target(self, s: &Workspace, cx: &App) -> Option<Target> {
+        if s.versions.is_some() || s.hub.is_some() {
+            return None;
+        }
         let tab = s.active_tab();
         let editor = s.chat.mode != ChatMode::Maximum
             && s.tools.compare.is_none()
@@ -28,7 +31,7 @@ impl Command {
         let enabled = match self {
             Self::Compile => s.files.iter().any(|f| f.kind == Kind::Tex),
             Self::CancelBuild => s.build.job.is_some(),
-            Self::Draft => s.build.job.is_none() && s.files.iter().any(|f| f.kind == Kind::Tex),
+            Self::Draft => s.can_toggle_draft(),
             Self::ExportPdf => s.can_export_final(),
             Self::NotePreview => editor && s.is_note(),
             Self::ConvertNote => return at_caret(s.is_note()),
@@ -228,9 +231,9 @@ impl Workspace {
             Command::Metrics => self.show_panel(Panel::Info, cx),
             Command::Mcp => self.show_mcp_access(cx),
             Command::CitationHealth => self.show_panel(Panel::CitationHealth, cx),
-            Command::History => self.open_commit_history(w, cx),
+            Command::History => self.open_history(w, cx),
             Command::Pdf => self.show_panel(Panel::Pdf, cx),
-            Command::Git => self.open_collaboration(false, w, cx),
+            Command::Git => self.open_advanced(w, cx),
             Command::Discussion => self.open_collaboration(true, w, cx),
             Command::DebugInfo => self.modal(Dialog::Debug, w, cx),
             Command::Files => self.side = Side::Files,
@@ -620,7 +623,13 @@ impl Workspace {
         ensure!(d.read(|s, _| s.preview.capture)?, "PDF capture from Tools");
         d.key("escape").await?;
         d.menu("View", "Focus Editor").await?;
-        d.menu("Tools", "Toggle Draft Preview").await?;
+        if menus::height() > 0. {
+            Self::open_compile_menu(d).await?;
+            d.shot("compile-options-with-menu-bar")?;
+            d.key("enter").await?;
+        } else {
+            d.menu("Tools", "Toggle Draft Preview").await?;
+        }
         d.until("draft preview", |s, _| s.build.job.is_none())
             .await?;
         ensure!(
@@ -639,10 +648,8 @@ impl Workspace {
         d.until("menu compile", |s, _| s.build.job.is_none())
             .await?;
         ensure!(
-            d.read(|s, _| s.build.error.is_none() && !s.preview.draft)?
-                && d.cx
-                    .update(|w, cx| w.is_action_available(&menus::ExportPdf, cx))?,
-            "Recompiling enables final PDF export"
+            d.read(|s, _| s.build.error.is_none() && s.build.draft && s.preview.draft)?,
+            "Tools → Recompile must keep the selected draft mode"
         );
         d.key("cmd-enter").await?;
         ensure!(
@@ -651,6 +658,18 @@ impl Workspace {
         );
         d.until("keyboard compile", |s, _| s.build.job.is_none())
             .await?;
+        ensure!(
+            d.read(|s, _| s.preview.draft && !s.can_export_final())?,
+            "Recompile shortcut must keep the draft isolated"
+        );
+        d.menu("Tools", "Toggle Draft Preview").await?;
+        d.until("final build", |s, _| s.build.job.is_none()).await?;
+        ensure!(
+            d.read(|s, _| s.build.error.is_none() && !s.build.draft && !s.preview.draft)?
+                && d.cx
+                    .update(|w, cx| w.is_action_available(&menus::ExportPdf, cx))?,
+            "Turning off draft enables final PDF export"
+        );
         let original = d.cx.update(|w, _| w.window_handle())?;
         d.menu("File", "New Project…").await?;
         d.until("project wizard in a separate window", |_, cx| {

@@ -187,11 +187,11 @@ impl Workspace {
         let history_y = menus::height() + 2. * FRAME_GAP + 24.;
         d.click(history_x, history_y).await?;
         ensure!(
-            d.read(|s, _| s.history_popover())?,
+            d.read(|s, _| s.versions.is_some())?,
             "History is visible on the Vietnamese PDF toolbar"
         );
-        d.click(history_x, history_y).await?;
-        ensure!(d.read(|s, _| !s.history_popover())?, "Dismiss PDF history");
+        d.key("escape").await?;
+        ensure!(d.read(|s, _| s.versions.is_none())?, "Return to the PDF");
         Self::exercise_live(d).await?;
 
         // Legacy T1 is intentionally incompatible. The author still gets the

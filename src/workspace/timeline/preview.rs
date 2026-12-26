@@ -53,6 +53,46 @@ struct Data {
     removed: usize,
 }
 
+pub(in crate::workspace) fn full_diff(
+    a: &str,
+    b: &str,
+) -> (Vec<PreviewLine>, Option<usize>, usize, usize) {
+    let (mut added, mut removed) = (0, 0);
+    let mut first = None;
+    let mut lines = Vec::new();
+    if a == b {
+        for (i, line) in b.lines().enumerate() {
+            lines.push(PreviewLine {
+                number: i + 1,
+                tag: ChangeTag::Equal,
+                separated: false,
+                text: line.into(),
+            });
+        }
+    } else {
+        let diff = TextDiff::configure()
+            .timeout(Duration::from_millis(200))
+            .diff_lines(a, b);
+        for change in diff.iter_all_changes() {
+            if change.tag() != ChangeTag::Equal {
+                first.get_or_insert(lines.len());
+                if change.tag() == ChangeTag::Insert {
+                    added += 1;
+                } else {
+                    removed += 1;
+                }
+            }
+            lines.push(PreviewLine {
+                number: change.new_index().or(change.old_index()).unwrap_or(0) + 1,
+                tag: change.tag(),
+                separated: false,
+                text: change.value().into(),
+            });
+        }
+    }
+    (lines, first, added, removed)
+}
+
 impl Data {
     fn load(root: &Path, version: &Version, mode: &Mode, draft: Option<String>) -> Result<Self> {
         let contents = version.read(root)?;
@@ -79,39 +119,7 @@ impl Data {
             Mode::Contents => (&plan.contents, &plan.contents),
             Mode::Restore => (current, &plan.contents),
         };
-        let (mut added, mut removed) = (0, 0);
-        let mut first = None;
-        let mut lines = Vec::new();
-        if a == b {
-            for (i, line) in b.lines().enumerate() {
-                lines.push(PreviewLine {
-                    number: i + 1,
-                    tag: ChangeTag::Equal,
-                    separated: false,
-                    text: line.into(),
-                });
-            }
-        } else {
-            let diff = TextDiff::configure()
-                .timeout(Duration::from_millis(200))
-                .diff_lines(a, b);
-            for change in diff.iter_all_changes() {
-                if change.tag() != ChangeTag::Equal {
-                    first.get_or_insert(lines.len());
-                    if change.tag() == ChangeTag::Insert {
-                        added += 1;
-                    } else {
-                        removed += 1;
-                    }
-                }
-                lines.push(PreviewLine {
-                    number: change.new_index().or(change.old_index()).unwrap_or(0) + 1,
-                    tag: change.tag(),
-                    separated: false,
-                    text: change.value().into(),
-                });
-            }
-        }
+        let (lines, first, added, removed) = full_diff(a, b);
         Ok(Self {
             plan,
             lines,

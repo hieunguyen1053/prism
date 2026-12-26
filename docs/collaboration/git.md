@@ -7,9 +7,9 @@ status: unreleased
 
 ## Open a repository
 
-Open **Tools → Version** or choose [Settings → Integrations → Advanced Git](/docs/reference/find-settings#manage-integrations). Open the root folder of an existing checkout or choose **Initialize Git** to create a local repository on `main`. Opening, saving, compiling and reviewing assistant edits leave Git history alone. Prism uses your project's Git repository and ignores older private history folders.
+Open **Tools → Advanced Git** or choose [Settings → Integrations → Advanced Git](/docs/reference/find-settings#manage-integrations). Open the root folder of an existing checkout or choose **Initialize Git** to create a local repository on `main`. Opening, saving, compiling and reviewing assistant edits leave Git history alone. Prism uses your project's Git repository and ignores older private history folders.
 
-![The Version panel listing changes on the main branch](/version.webp)
+![Changes on the main branch](/version.webp)
 
 ## Make a commit
 
@@ -25,6 +25,8 @@ For a manuscript project, choose a specific message such as `Correct angle units
 
 ## Inspect a milestone
 
-Open **History** to inspect commits and compare each with its first parent. Right-click a commit to **Create tag…** or **Preview restore…**. A confirmed restore changes project files, including deletions, while keeping HEAD and the index intact. Review the result in **Changes** before committing it.
+Open **Advanced Git → History** to inspect commits and compare each with its first parent. Right-click a commit to **Create tag…** or **Preview restore…**. A confirmed restore changes project files, including deletions, while keeping HEAD and the index intact. Review the result in **Changes** before committing it.
+
+The clock above the PDF opens [Project History](/docs/collaboration/project-history), which keeps local snapshots independently of Git commits.
 
 Use [branches and tags](/docs/collaboration/branches) to mark a submission or [sync](/docs/collaboration/sync) when your commit is ready to share.

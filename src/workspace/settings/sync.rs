@@ -96,9 +96,15 @@ impl Workspace {
         }
         if was.local_history != self.settings.local_history {
             self.refresh_timeline(cx);
+            if was.local_history.enabled != self.settings.local_history.enabled {
+                self.history_settings_changed(cx);
+            }
         }
         if was.github_user != self.settings.github_user {
             self.reset_github_form();
+            if self.hub.is_some() {
+                self.open_hub(w, cx);
+            }
         }
         if was.theme != self.settings.theme {
             self.p(w).apply(w, cx);

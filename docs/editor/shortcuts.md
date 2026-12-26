@@ -29,6 +29,12 @@ These are the default shortcuts on **main**. Some commands and menu entries are 
 | Next / previous problem | F8 / ⇧F8 | F8 / Shift+F8 |
 | Settings | ⌘, | Ctrl+, |
 
+## Chat and Settings
+
+**Unreleased** · Type `/` at the start of a chat message to find [commands and skills](/docs/assistant/research-tools#choose-a-command-or-skill). Type `@` to search project files. Use the arrow keys to select an item and **Enter** or **Tab** to choose it.
+
+Inside [Settings](/docs/reference/find-settings), press **⌘F** or **Ctrl+F** to search. Press **Esc** to clear your search and return to the previous position. The [project picker](/docs/getting-started/project-picker#keyboard-shortcuts) also supports keyboard search and preview navigation.
+
 ## Vim and Emacs
 
 Pick **Default**, **Vim** or **Emacs** under **Settings → Editor → Keybindings**. The choice is saved and applies only to source editors. Chat, search fields and system shortcuts keep their normal behavior.

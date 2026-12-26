@@ -1,6 +1,22 @@
 use super::*;
-use gpui_component::Disableable;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+mod view;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Filter {
+    #[default]
+    All,
+    Errors,
+    Warnings,
+    Info,
+}
+
+impl Filter {
+    fn matches(self, item: &Item) -> bool {
+        self == Self::All || self == item.category()
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
@@ -13,9 +29,13 @@ struct Key {
 
 #[derive(Default)]
 pub(super) struct Problems {
-    filter: &'static str,
+    filter: Filter,
     selected: Option<Key>,
+    expanded: BTreeSet<Key>,
+    raw_open: bool,
     scroll: ScrollHandle,
+    raw_scroll: UniformListScrollHandle,
+    menu_button: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
 }
 
 struct Item {
@@ -69,7 +89,7 @@ impl Item {
             .unwrap_or_else(|| message.into());
         Self {
             title,
-            note: compiler::missing_character(message).then(|| tr!("problems.glyph").to_owned()),
+            note: None,
             key: Key {
                 path,
                 line: d.line,
@@ -118,6 +138,51 @@ impl Item {
         }
     }
 
+    fn category(&self) -> Filter {
+        match self.key.severity {
+            "error" => Filter::Errors,
+            "warning" => Filter::Warnings,
+            _ => Filter::Info,
+        }
+    }
+
+    fn guidance(&self) -> Option<(&str, &'static str)> {
+        let message = self.key.message.trim_start_matches("! ");
+        if compiler::missing_character(message) {
+            Some((
+                tr!("problems.glyph"),
+                "https://docs.overleaf.com/troubleshooting-and-support/typesetting-non-latin-languages",
+            ))
+        } else if message.starts_with("Undefined control sequence") {
+            Some((
+                tr!("problems.command"),
+                "https://www.overleaf.com/learn/latex/Errors/Undefined_control_sequence",
+            ))
+        } else if message.starts_with("Missing $ inserted") {
+            Some((
+                tr!("problems.math"),
+                "https://www.overleaf.com/learn/latex/Errors/Missing_%24_inserted",
+            ))
+        } else if message.starts_with("Extra alignment tab") {
+            Some((
+                tr!("problems.columns"),
+                "https://www.overleaf.com/learn/latex/Errors/Extra_alignment_tab_has_been_changed_to_%5Ccr",
+            ))
+        } else if let Some(note) = self.note.as_deref() {
+            Some((
+                note,
+                "https://www.overleaf.com/learn/latex/Referencing_Figures",
+            ))
+        } else if self.key.severity == "box" {
+            Some((
+                tr!("problems.box"),
+                "https://www.overleaf.com/learn/how-to/Understanding_underfull_and_overfull_box_warnings",
+            ))
+        } else {
+            None
+        }
+    }
+
     fn location(&self) -> String {
         match (&*self.key.path, self.key.line) {
             ("", _) => "Project".into(),
@@ -142,9 +207,11 @@ impl Item {
 }
 
 fn group(items: impl IntoIterator<Item = Item>) -> Vec<Item> {
-    let mut out = BTreeMap::<Key, Item>::new();
+    let mut seen = BTreeMap::<Key, usize>::new();
+    let mut out = Vec::<Item>::new();
     for item in items {
-        if let Some(prior) = out.get_mut(&item.key) {
+        if let Some(&index) = seen.get(&item.key) {
+            let prior = &mut out[index];
             if !item.context.is_empty()
                 && !prior.context.contains(&item.context)
                 && prior.context.len() < 2400
@@ -155,12 +222,13 @@ fn group(items: impl IntoIterator<Item = Item>) -> Vec<Item> {
                 prior.context.push_str(&item.context)
             }
         } else {
-            out.insert(item.key.clone(), item);
+            seen.insert(item.key.clone(), out.len());
+            out.push(item);
         }
     }
-    let mut items: Vec<_> = out.into_values().collect();
-    items.sort_by_key(|item| item.key.path.is_empty());
-    items
+    // Preserve the compiler's original order within each severity.
+    out.sort_by_key(Item::category);
+    out
 }
 
 impl Workspace {
@@ -200,8 +268,23 @@ impl Workspace {
         let filter = self.tools.problems.filter;
         self.problem_items()
             .into_iter()
-            .filter(|item| filter.is_empty() || item.key.severity == filter)
+            .filter(|item| filter.matches(item))
             .collect()
+    }
+
+    pub(in crate::workspace) fn show_missing_character(&mut self, cx: &mut Context<Self>) {
+        self.show_panel(Panel::Log, cx);
+        self.choose_filter(Filter::Warnings, cx);
+        if let Some((index, item)) = self
+            .listed_problems()
+            .into_iter()
+            .enumerate()
+            .find(|(_, item)| compiler::missing_character(&item.key.message))
+        {
+            self.tools.problems.selected = Some(item.key.clone());
+            self.tools.problems.expanded.insert(item.key);
+            self.tools.problems.scroll.scroll_to_item(index);
+        }
     }
 
     pub(in crate::workspace) fn fix_build(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -215,25 +298,40 @@ impl Workspace {
         self.prompt(&format!("Review the project logs and fix the warnings and errors. Keep changes minimal and explain what changed.\n\nRelevant logs\n{issues}"),w,cx)
     }
 
-    fn select_problem(&mut self, item: &Item, w: &mut Window, cx: &mut Context<Self>) {
+    fn can_jump_to_problem(&self, key: &Key) -> bool {
+        key.line.is_some_and(|line| line > 0)
+            && self
+                .files
+                .iter()
+                .any(|f| f.rel == key.path && f.kind.is_text())
+    }
+
+    fn select_problem(
+        &mut self,
+        item: &Item,
+        highlight_line: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = &item.key;
         self.tools.problems.selected = Some(key.clone());
         // Compiler output may refer to external package files. Only navigate to
         // known project files, and only select byte ranges from the live editor.
         if let Some(line) = key.line
-            && self
-                .files
-                .iter()
-                .any(|f| f.rel == key.path && f.kind.is_text())
+            && self.can_jump_to_problem(key)
         {
             self.jump(&key.path, line, w, cx);
-            if let Some(range) = &item.range
-                && let Some(tab) = self.active_tab().filter(|t| t.rel == key.path)
+            if let Some(tab) = self.active_tab().filter(|t| t.rel == key.path)
                 && let Some(ed) = &tab.editor
-                && tab.syntax.text.get(range.clone()).is_some()
-                && latex::line_range(&tab.syntax.text, line).contains(&range.start)
             {
-                ed.update(cx, |s, cx| folding::reveal(s, range.clone(), cx));
+                let text = &tab.syntax.text;
+                let source = latex::line_range(text, line);
+                let range = item.range.clone().filter(|range| {
+                    source.contains(&range.start) && text.get(range.clone()).is_some()
+                });
+                if let Some(range) = range.or_else(|| highlight_line.then_some(source)) {
+                    ed.update(cx, |s, cx| folding::reveal(s, range, cx));
+                }
             }
         }
         cx.notify();
@@ -260,354 +358,25 @@ impl Workspace {
             (None, true) => n - 1,
             _ => 0,
         };
-        self.select_problem(&items[i], w, cx);
+        self.select_problem(&items[i], false, w, cx);
         self.tools.problems.scroll.scroll_to_item(i);
     }
 
-    pub(in crate::workspace) fn show_missing_character(&mut self, cx: &mut Context<Self>) {
-        self.show_panel(Panel::Log, cx);
-        self.choose_filter("warning", cx);
-        if let Some((index, item)) = self
-            .listed_problems()
-            .into_iter()
-            .enumerate()
-            .find(|(_, item)| compiler::missing_character(&item.key.message))
-        {
-            self.tools.problems.selected = Some(item.key);
-            self.tools.problems.scroll.scroll_to_item(index);
-        }
-    }
-
-    fn choose_filter(&mut self, filter: &'static str, cx: &mut Context<Self>) {
+    fn choose_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.tools.problems.filter = filter;
         self.tools.problems.selected = None;
         self.tools.problems.scroll.set_offset(Point::default());
         cx.notify();
     }
-
-    pub(super) fn log_view(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let state = &self.tools.problems;
-        let items = self.listed_problems();
-        let mut filters = row().w_full().flex_wrap().gap(px(2.)).flex_shrink_0();
-        let tabs = [
-            ("", tr!("symbol.all")),
-            ("error", tr!("problems.errors")),
-            ("warning", tr!("problems.warnings")),
-            ("box", tr!("problems.box_type")),
-            ("info", tr!("problems.info")),
-        ];
-        for (i, (key, name)) in tabs.into_iter().enumerate() {
-            let selected = state.filter == key;
-            filters = filters.child(
-                center()
-                    .id(("filter", i))
-                    .px(px(7.))
-                    .h(px(26.))
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .text_color(p.secondary)
-                    .hover(|v| v.bg(p.hover))
-                    .when(selected, |v| {
-                        v.bg(p.active)
-                            .text_color(p.text)
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .child(label(name, 12., 16.))
-                    .on_click(cx.listener(move |s, _, _, cx| s.choose_filter(key, cx))),
-            );
-        }
-        let heading = row()
-            .flex_wrap()
-            .flex_shrink_0()
-            .gap(px(4.))
-            .child(
-                label(
-                    format!("{} ({})", tr!("tools.problems"), items.len()),
-                    13.,
-                    18.,
-                )
-                .font_weight(FontWeight::MEDIUM),
-            )
-            .child(
-                icon_btn("previous-problem", "chevron-up", p)
-                    .tooltip(format!("{} (Shift+F8)", tr!("problems.previous")))
-                    .disabled(items.is_empty())
-                    .on_click(cx.listener(|s, _, w, cx| s.step_problem(true, w, cx))),
-            )
-            .child(
-                icon_btn("next-problem", "chevron-down", p)
-                    .tooltip(format!("{} (F8)", tr!("problems.next")))
-                    .disabled(items.is_empty())
-                    .on_click(cx.listener(|s, _, w, cx| s.step_problem(false, w, cx))),
-            )
-            .child(spacer())
-            .child(
-                button("raw-log")
-                    .px(px(8.))
-                    .h(px(28.))
-                    .text_size(px(12.))
-                    .child(tr!("problems.raw"))
-                    .on_click(cx.listener(|s, _, w, cx| s.modal(Dialog::Debug, w, cx))),
-            )
-            .child(
-                button("fix-all")
-                    .bg(p.btn)
-                    .text_color(p.btn_text)
-                    .px(px(10.))
-                    .h(px(28.))
-                    .text_size(px(12.))
-                    .child(tr!("problems.fix_all"))
-                    .disabled(items.is_empty())
-                    .on_click(cx.listener(|s, _, w, cx| s.fix_build(w, cx))),
-            );
-        let mut list = col()
-            .id("problem-list")
-            .track_scroll(&state.scroll)
-            .flex_1()
-            .overflow_y_scroll()
-            .gap(px(2.));
-        if items.is_empty() {
-            let message = if self.build.job.is_some() {
-                tr!("pdf.compiling")
-            } else if self.tools.live.pending.is_some() {
-                tr!("problems.checking")
-            } else if state.filter.is_empty() {
-                tr!("problems.clear")
-            } else {
-                tr!("problems.no_results")
-            };
-            list = list.child(
-                center()
-                    .py(px(24.))
-                    .child(label(message, 13., 18.).text_color(p.muted)),
-            );
-        }
-        for (i, item) in items.iter().enumerate() {
-            let key = &item.key;
-            let selected = Some(key) == state.selected.as_ref();
-            let color = match key.severity {
-                "error" => 0xe24b40,
-                "warning" => 0xd97706,
-                "box" => 0x9771dc,
-                _ => 0x0284c7,
-            };
-            let first = i == 0 || items[i - 1].key.path != key.path;
-            let mut block = col().w_full().flex_shrink_0();
-            if first {
-                let file = if key.path.is_empty() {
-                    tr!("problems.project")
-                } else {
-                    &key.path
-                };
-                block = block.child(
-                    row()
-                        .gap(px(6.))
-                        .px(px(6.))
-                        .pt(px(12.))
-                        .pb(px(4.))
-                        .child(icon("file-text", 13.).text_color(p.muted))
-                        .child(
-                            label(file.to_owned(), 12., 17.)
-                                .font_weight(FontWeight::MEDIUM)
-                                .truncate(),
-                        ),
-                );
-            }
-            let loc = key
-                .line
-                .map(|n| format!(" · {}", tr!("common.line", line = n)))
-                .unwrap_or_default();
-            let column = item.column.map(|n| format!(":{n}")).unwrap_or_default();
-            let severity = match key.severity {
-                "error" => tr!("problems.error"),
-                "warning" => tr!("problems.warning"),
-                "box" => tr!("problems.box_type"),
-                _ => tr!("problems.info"),
-            };
-            let source = if item.source == "Editor" {
-                tr!("settings.editor")
-            } else {
-                tr!("problems.build")
-            };
-            let meta = format!("{source} · {severity}{loc}{column}");
-            let hint = format!("{meta}\n{}\n{}", item.title, item.context);
-            let id = key.clone();
-            let prompt = item.details();
-            let entry = col()
-                .id(("problem", i))
-                .px(px(9.))
-                .py(px(7.))
-                .gap(px(3.))
-                .rounded(px(9.))
-                .cursor_pointer()
-                .hover(|r| r.bg(p.hover))
-                .when(selected, |el| el.bg(p.active))
-                .child(
-                    row()
-                        .gap(px(6.))
-                        .child(icon("triangle-alert", 13.).text_color(rgb(color)))
-                        .child(label(meta, 11., 16.).text_color(p.secondary)),
-                )
-                .child(label(item.title.clone(), 13., 18.).when(!selected, |v| v.truncate()))
-                .when(selected, |el| {
-                    el.when_some(item.note.as_ref(), |el, note| {
-                        el.child(label(note.clone(), 12., 17.).text_color(p.secondary))
-                    })
-                    .when(!item.context.is_empty(), |el| {
-                        el.child(
-                            col()
-                                .id(("source-context", i))
-                                .max_h(px(118.))
-                                .overflow_y_scroll()
-                                .child(
-                                    label(item.context.clone(), 11., 16.)
-                                        .font_family(MONO)
-                                        .text_color(p.secondary),
-                                ),
-                        )
-                    })
-                    .child(
-                        row().child(
-                            button(("fix-problem", i))
-                                .h(px(26.))
-                                .px(px(8.))
-                                .text_size(px(12.))
-                                .bg(p.card)
-                                .child(tr!("problems.fix"))
-                                .on_click(cx.listener(move |s, _, w, cx| {
-                                    cx.stop_propagation();
-                                    s.prompt(
-                                        &format!("{prompt}\n\nReview and fix this LaTeX problem."),
-                                        w,
-                                        cx,
-                                    )
-                                })),
-                        ),
-                    )
-                })
-                .tooltip(tip(hint))
-                .on_click(cx.listener(move |s, _, w, cx| {
-                    if let Some(item) = s.listed_problems().iter().find(|f| f.key == id) {
-                        s.select_problem(item, w, cx)
-                    }
-                }));
-            list = list.child(block.child(entry));
-        }
-        col().size_full().p(px(12.)).child(
-            col()
-                .flex_1()
-                .p(px(10.))
-                .gap(px(7.))
-                .rounded(px(16.))
-                .bg(p.code)
-                .border_1()
-                .border_color(p.border)
-                .child(heading)
-                .child(filters)
-                .child(list),
-        )
-    }
 }
 
 #[cfg(feature = "visual-tests")]
-impl Workspace {
-    pub(in crate::workspace) async fn exercise_problems(
-        d: &mut crate::exercise::Driver<'_, Self>,
-    ) -> Result<()> {
-        let path = crate::exercise::sandbox()?.join("projects/sample/chapter-problem.tex");
-        let bad = "First line.\n\\prismUnknownCommand\n";
-        let source = r"\documentclass{article}
-\begin{document}
-\input{chapter-problem}
-\label{duplicate}\label{duplicate}
-\end{document}";
-        fs::write(&path, bad)?;
-        let (old, realtime) = d.change(|s, w, cx| {
-            let old = s.active_tab().unwrap().syntax.text.clone();
-            let realtime = std::mem::replace(&mut s.settings.realtime, false);
-            s.load_files(cx);
-            s.replace(0..old.len(), source.into(), Some(0..0), w, cx);
-            s.show_panel(Panel::Log, cx);
-            s.choose_filter("error", cx);
-            s.compile(false, w, cx);
-            (old, realtime)
-        })?;
-        d.until("failed build plus editor issues", |s, _| {
-            s.build.job.is_none() && s.build.error.is_some() && s.tools.live.pending.is_none()
-        })
-        .await?;
-        let items = d.read(|s, _| {
-            s.listed_problems()
-                .iter()
-                .map(Item::details)
-                .collect::<Vec<_>>()
-        })?;
-        ensure!(
-            items
-                .iter()
-                .any(|item| item.contains("chapter-problem.tex:2")),
-            "Closed chapter should be linked {items:?}"
-        );
-        d.key("f8").await?;
-        ensure!(
-            d.read(|s, cx| s.active_tab().unwrap().rel == "chapter-problem.tex"
-                && s.active_editor().unwrap().read(cx).cursor_position().line == 1)?,
-            "F8 across files"
-        );
-        d.shot("problems")?;
-        d.key("f8").await?;
-        ensure!(
-            d.read(|s, _| s.active_tab().unwrap().rel == "main.tex")?,
-            "F8 to live issue"
-        );
-        d.key("shift-f8").await?;
-        ensure!(
-            d.read(|s, _| s.active_tab().unwrap().rel == "chapter-problem.tex")?,
-            "Shift+F8 to closed chapter"
-        );
-        d.change(|s, w, cx| {
-            s.replace(0..bad.len(), "Fixed chapter.".into(), Some(0..0), w, cx);
-            s.compile(false, w, cx);
-        })?;
-        d.until("successful rebuild with live errors", |s, _| {
-            s.build.job.is_none() && s.tools.live.pending.is_none() && s.build.error.is_none()
-        })
-        .await?;
-        ensure!(
-            d.read(|s, _| {
-                let items = s.listed_problems();
-                items.len() == 2
-                    && items.iter().all(|item| {
-                        item.source == "Editor" && item.key.message.contains("Duplicate label")
-                    })
-            })?,
-            "Replace stale build errors and retain editor findings"
-        );
-        d.change(|s, w, cx| {
-            s.choose_filter("", cx);
-            s.close_tab(s.active.unwrap(), w, cx);
-            s.open_tab("main.tex".into(), w, cx);
-            s.replace(0..source.len(), old, Some(0..0), w, cx);
-            s.show_panel(Panel::Pdf, cx);
-        })?;
-        fs::remove_file(path)?;
-        d.change(|s, w, cx| {
-            s.load_files(cx);
-            s.settings.realtime = realtime;
-            s.compile(false, w, cx);
-        })?;
-        d.until("restore preview", |s, _| {
-            s.build.job.is_none() && s.build.error.is_none()
-        })
-        .await?;
-        eprintln!("✓ filtered Problems, F8 across files, successful rebuild with editor findings");
-        Ok(())
-    }
-}
+mod exercise;
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, compiler, group, latex};
+    use super::{Filter, Item, compiler, group, latex};
+
     fn issue(severity: &'static str, message: &str) -> Item {
         Item::build(
             compiler::Diagnostic {
@@ -629,11 +398,70 @@ mod tests {
         assert_eq!(item.key.message, raw);
         assert!(item.details().contains(raw));
         assert!(
-            item.note
-                .as_deref()
+            item.guidance()
                 .unwrap()
+                .0
                 .contains(r"\XeTeXinputnormalization=1")
         );
+    }
+
+    #[test]
+    fn filters_keep_log_order_and_include_boxes_in_info() {
+        let issues = group([
+            issue("box", r"Overfull \hbox"),
+            issue("warning", "First warning"),
+            issue("error", "Z"),
+            issue("info", "Note"),
+            issue("error", "A"),
+            issue("warning", "First warning"),
+        ]);
+        let messages = |filter: Filter| {
+            issues
+                .iter()
+                .filter(|i| filter.matches(i))
+                .map(|i| i.key.message.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            messages(Filter::All),
+            ["Z", "A", "First warning", r"Overfull \hbox", "Note"]
+        );
+        assert_eq!(messages(Filter::Errors), ["Z", "A"]);
+        assert_eq!(messages(Filter::Warnings), ["First warning"]);
+        assert_eq!(messages(Filter::Info), [r"Overfull \hbox", "Note"]);
+    }
+
+    #[test]
+    fn explanations_are_specific_to_known_diagnostics() {
+        for message in [
+            "Undefined control sequence.",
+            "! Missing $ inserted.",
+            "Extra alignment tab has been changed to \\cr.",
+        ] {
+            let item = issue("error", message);
+            let (text, link) = item.guidance().unwrap();
+            assert!(!text.is_empty() && link.starts_with("https://www.overleaf.com/learn/"));
+        }
+        assert!(issue("box", r"Underfull \vbox").guidance().is_some());
+        assert!(issue("warning", "Unknown warning").guidance().is_none());
+    }
+
+    #[test]
+    fn reference_guidance_preserves_the_original_location_and_message() {
+        let problem = latex::Problem {
+            line: 1,
+            range: 0..5,
+            message: latex::ProblemText::DuplicateLabel {
+                label: "eq. 1".into(),
+                location: "intro.tex:7".into(),
+            },
+        };
+        let item = Item::editor("main.tex", &problem, "error", None);
+        let (title, note) = (&item.title, item.note.as_deref().unwrap());
+        assert_eq!(title, "Duplicate label “eq. 1”.");
+        assert_eq!(note, "Also defined at intro.tex:7. Rename one definition.");
+        assert_eq!(item.guidance().unwrap().0, note);
+        assert!(item.details().contains(&format!("{title} {note}")));
     }
 
     #[test]
@@ -683,8 +511,9 @@ mod tests {
         }
         let result = group(items);
         assert_eq!(result.len(), 4);
-        assert_eq!(result[0].location(), "a.tex:4");
-        assert_eq!(result[0].context, "first\nmore");
+        assert_eq!(result[0].location(), "b.tex:4");
+        assert_eq!(result[1].location(), "a.tex:4");
+        assert_eq!(result[1].context, "first\nmore");
         assert_eq!(result[0].key.message, "Missing thing");
         assert_eq!(result[3].range, Some(50..53));
     }

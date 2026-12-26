@@ -44,6 +44,16 @@ for item in .work/tmp .work/staging .work/visual-temp .work/uv-cache .work/tex-w
     if [[ -L "$path" ]]; then echo "Refusing symlink: $path" >&2; exit 2; fi
     path=$(dirname "$path")
   done
+  if [[ "$item" == .work/visual-temp || "$item" == .work/tex-work ]]; then
+    # The GUI exercise uses both its own fixture and the debug TeX cache.
+    for marker in .work/visual-temp/gui-*/runner.pid; do
+      [[ -f "$marker" && ! -L "$marker" && ! -L "${marker%/*}" ]] || continue
+      if read -r runner <"$marker" && [[ "$runner" =~ ^[1-9][0-9]*$ ]] && kill -0 "$runner" 2>/dev/null; then
+        echo "Keeping $item while a GUI exercise is running."
+        continue 2
+      fi
+    done
+  fi
   if [[ "$item" == target* ]]; then
     if [[ ! -f target/CACHEDIR.TAG ]] || ! grep -q 'Signature: 8a477f597d28d172789f06886806bc55' target/CACHEDIR.TAG; then
       echo 'Refusing unmarked target directory.' >&2; exit 2

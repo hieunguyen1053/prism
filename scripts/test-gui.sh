@@ -4,9 +4,17 @@ cd -P "$(dirname "$0")/.."
 [[ ! -L .work && ! -L .work/visual-temp ]]
 mkdir -p .work/visual-temp
 dir=$(mktemp -d "$PWD/.work/visual-temp/gui-XXXXXXXX")
+echo $$ >"$dir/runner.pid"
 mkdir "$dir/home"
 touch "$dir/exercise"
-trap '[[ -z "${server:-}" ]] || { kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; }' EXIT
+finish_gui_test() {
+  if [[ -n "${server:-}" ]]; then
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+  fi
+  rm -f -- "$dir/runner.pid"
+}
+trap finish_gui_test EXIT
 py="$PWD/.work/python/cpython-3.13.18-macos-aarch64-none/bin/python3"
 "$py" -I -B -u tests/agent_server.py > "$dir/url" 2>"$dir/server.log" &
 server=$!
@@ -19,20 +27,20 @@ echo "GPUI test directory: $dir"
 export PRISM_HOME="$dir/home" PRISM_SCENE=exercise PRISM_SCREENSHOT="$dir/native.png"
 unset OPENAI_API_KEY
 app=("${1:-target/debug/prism}")
-if [[ "${2:-}" == menu-bar ]]; then
-  export PRISM_TEST_MENU_BAR=1
-  touch "$dir/menu-activity"
-elif [[ "${2:-}" == language ]]; then
-  mkdir -p "$dir/projects"
-  cp -R tests/fixtures/paper-vietnamese "$dir/projects/sample"
-  touch "$dir/language-activity"
-  app+=("$dir/projects/sample")
-elif [[ "${2:-}" == zotero || "${2:-}" == chat || "${2:-}" == git || "${2:-}" == menu || "${2:-}" == mcp || "${2:-}" == timeline ]]; then
-  mkdir -p "$dir/projects"
-  cp -R tests/fixtures/paper-standard "$dir/projects/sample"
-  touch "$dir/${2}-activity"
-  app+=("$dir/projects/sample")
-fi
+case "${2:-}" in
+  menu-bar)
+    export PRISM_TEST_MENU_BAR=1
+    touch "$dir/menu-activity"
+    ;;
+  chat|skills|git|menu|mcp|outline|problems|timeline|versions|integrations|zotero|language)
+    fixture=paper-standard
+    if [[ "$2" == language ]]; then fixture=paper-vietnamese; fi
+    mkdir -p "$dir/projects"
+    cp -R "tests/fixtures/$fixture" "$dir/projects/sample"
+    touch "$dir/$2-activity"
+    app+=("$dir/projects/sample")
+    ;;
+esac
 run_exercise() {
   "$py" -I -B - "${app[@]}" <<'PY'
 import subprocess, sys

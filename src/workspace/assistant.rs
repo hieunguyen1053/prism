@@ -110,6 +110,10 @@ impl Workspace {
             && !self.chat.pins.iter().any(|pin| pin.instruction.is_some())
         {
             let (key, arguments) = body.split_once(char::is_whitespace).unwrap_or((body, ""));
+            // A fully typed or pasted skill still prepares an editable draft.
+            if self.prepare_skill(key, arguments.trim_start(), w, cx) {
+                return;
+            }
             if key == "add-dir" {
                 paths(true, false, w, cx, |s, dirs, w, cx| {
                     for dir in dirs {
@@ -350,14 +354,27 @@ impl Workspace {
             Event::Change(edit, preview, reply) => {
                 let result = (|| {
                     self.links.writable(&self.root, &edit.path)?;
-                    ensure!(
-                        !self
-                            .tabs
-                            .iter()
-                            .any(|t| t.rel == edit.path && (t.dirty || t.merge.is_some())),
-                        "There are unsaved changes in {}. Wait until the author finishes.",
-                        edit.path
-                    );
+                    if let Some(tab) = self.tabs.iter().find(|t| t.rel == edit.path) {
+                        ensure!(
+                            !tab.dirty,
+                            "There are unsaved changes in {}. Wait until the author finishes.",
+                            edit.path
+                        );
+                        // A displayed diff can be the agent's own saved edit. Allow
+                        // a repair of that exact version. Review::apply rechecks disk
+                        // contents and keeps the original text for a single undo.
+                        if tab.merge.is_some() {
+                            ensure!(
+                                edit.tool == "Edit"
+                                    && edit.before.as_ref() == Some(&tab.saved)
+                                    && self.chat.review.for_file(&edit.path).is_some_and(|p| {
+                                        p.tool != "ZoteroImport" && p.after == tab.saved
+                                    }),
+                                "Review the previous change in {} first.",
+                                edit.path
+                            );
+                        }
+                    }
                     if edit.tool == "ZoteroImport" {
                         ensure!(
                             self.reference_options.scope(&self.settings, true).is_some(),

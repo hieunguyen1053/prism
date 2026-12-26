@@ -269,10 +269,10 @@ impl Workspace {
         } else {
             main = main.child(self.chat_list(p, cx));
         }
-        if self.has_outline() {
+        if files && self.has_outline() {
             main = main.child(self.outline_panel(p, w, cx));
         }
-        if files {
+        if files && self.timeline.open {
             main = main.child(self.timeline_panel(p, w, cx));
         }
         let settings = tr!("sidebar.settings");

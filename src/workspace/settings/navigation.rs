@@ -241,7 +241,7 @@ impl SettingsWindow {
                         })),
                 );
             #[cfg(feature = "visual-tests")]
-            let item = self.track_control(crate::i18n::text_in("en", page.key()), item);
+            let item = self.track_control(page.key(), item);
             tree = tree.child(item);
             if expanded {
                 for &group in page.groups() {
@@ -286,7 +286,7 @@ impl SettingsWindow {
                                 })),
                         );
                     #[cfg(feature = "visual-tests")]
-                    let item = self.track_control(crate::i18n::text_in("en", group.key()), item);
+                    let item = self.track_control(group.key(), item);
                     tree = tree.child(item);
                 }
             }
