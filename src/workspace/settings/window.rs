@@ -12,21 +12,15 @@ pub(super) struct ProjectTarget {
 #[derive(Default)]
 struct Request {
     project: Option<ProjectTarget>,
-    tab: Option<usize>,
+    destination: Option<Destination>,
     message: Option<String>,
-    section: Option<Section>,
-}
-
-enum Section {
-    GitHub,
-    LocalHistory,
 }
 
 #[derive(Default)]
 struct Registry {
     open: Option<(AnyWindowHandle, WeakEntity<SettingsWindow>)>,
     pending: Option<Request>,
-    tab: usize,
+    nav: Navigation,
 }
 impl Global for Registry {}
 
@@ -55,8 +49,7 @@ pub(crate) fn open_github(store: Store, w: &mut Window, cx: &mut App) {
     show(
         store,
         Request {
-            tab: Some(3),
-            section: Some(Section::GitHub),
+            destination: Some(Destination::Service(Service::GitHub)),
             ..Default::default()
         },
         w,
@@ -65,13 +58,20 @@ pub(crate) fn open_github(store: Store, w: &mut Window, cx: &mut App) {
 }
 
 impl Workspace {
-    pub(crate) fn open_settings(
+    pub(in crate::workspace) fn open_provider_settings(
         &mut self,
-        tab: Option<usize>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.show_preferences(tab, None, w, cx);
+        let destination = match self.settings.provider {
+            Provider::ChatGPT => Destination::Service(Service::ChatGpt),
+            // A fresh profile has no provider choice yet.
+            Provider::Compatible if self.settings.model.is_empty() => {
+                Destination::Group(Group::Providers)
+            }
+            Provider::Compatible => Destination::Service(Service::Api),
+        };
+        self.open_settings(Some(destination), w, cx);
     }
 
     pub(in crate::workspace) fn open_github_settings(
@@ -79,7 +79,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.show_preferences(Some(3), Some(Section::GitHub), w, cx);
+        self.open_settings(Some(Destination::Service(Service::GitHub)), w, cx);
     }
 
     pub(in crate::workspace) fn open_history_settings(
@@ -87,13 +87,12 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.show_preferences(Some(0), Some(Section::LocalHistory), w, cx);
+        self.open_settings(Some(Destination::Group(Group::History)), w, cx);
     }
 
-    fn show_preferences(
+    pub(crate) fn open_settings(
         &mut self,
-        tab: Option<usize>,
-        section: Option<Section>,
+        destination: Option<Destination>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -104,8 +103,7 @@ impl Workspace {
                 window: w.window_handle(),
                 view: cx.weak_entity(),
             }),
-            tab,
-            section,
+            destination,
             message: self.settings_error.take(),
         };
         show(self.store.clone(), request, w, cx);
@@ -118,7 +116,7 @@ fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
     if let Some((handle, view)) = current(cx)
         && handle
             .update(cx, |_, w, cx| {
-                let _ = view.update(cx, |s, cx| s.receive(&request, cx));
+                let _ = view.update(cx, |s, cx| s.receive(&request, w, cx));
                 if !testing {
                     w.activate_window();
                 }
@@ -133,8 +131,7 @@ fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
     let registry = cx.default_global::<Registry>();
     if let Some(pending) = &mut registry.pending {
         pending.project = request.project;
-        pending.tab = request.tab.or(pending.tab);
-        pending.section = request.section;
+        pending.destination = request.destination.or(pending.destination);
         if request.message.is_some() {
             pending.message = request.message;
         }
@@ -201,12 +198,13 @@ fn show(store: Store, request: Request, parent: &mut Window, cx: &mut App) {
 }
 
 #[cfg(feature = "visual-tests")]
-pub(crate) fn settings_scene() -> Option<usize> {
+pub(crate) fn settings_scene() -> Option<Destination> {
     match scene().as_str() {
-        "settings" => Some(0),
-        "pdf-settings" => Some(1),
-        "files-settings" => Some(2),
-        "integrations" | "agent-settings" => Some(3),
+        "settings" => Some(Destination::Page(Page::General)),
+        "editor-settings" => Some(Destination::Page(Page::Editor)),
+        "pdf-settings" => Some(Destination::Page(Page::Compilation)),
+        "files-settings" => Some(Destination::Page(Page::Files)),
+        "integrations" | "agent-settings" => Some(Destination::Page(Page::Integrations)),
         _ => None,
     }
 }
@@ -216,6 +214,12 @@ pub(crate) struct SettingsWindow {
     pub(super) store: Store,
     pub(in crate::workspace) prefs: Preferences,
     pub(super) project: Option<ProjectTarget>,
+    pub(super) nav: Navigation,
+    #[cfg(feature = "visual-tests")]
+    pub(super) targets: super::exercise::Targets,
+    pub(super) search: Entity<InputState>,
+    pub(super) results_scroll: ScrollHandle,
+    pub(super) detail_scroll: ScrollHandle,
     pub(super) menu: Option<(&'static str, Point<Pixels>)>,
     pub(super) focus: FocusHandle,
     _shortcuts: Subscription,
@@ -237,9 +241,23 @@ impl SettingsWindow {
                         .all(|(_, view)| view.upgrade().is_none())
                 });
         let mut prefs = Preferences::new(&settings, w, cx);
-        prefs.tab = cx.default_global::<Registry>().tab;
+        let nav = std::mem::take(&mut cx.default_global::<Registry>().nav);
+        cx.on_release(|view, cx| {
+            cx.default_global::<Registry>().nav = std::mem::take(&mut view.nav);
+        })
+        .detach();
+        let search = input("Search settings…", w, cx);
+        cx.subscribe(&search, |s, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                s.results_scroll.set_offset(Point::default());
+                s.menu = None;
+                cx.notify();
+            }
+        })
+        .detach();
         if standalone && let Err(e) = auth::upgrade_account(&store, &mut settings) {
-            prefs.status = format!("Could not restore ChatGPT. {e:#}");
+            prefs.begin_status(Service::ChatGpt);
+            prefs.fail(format!("Could not restore ChatGPT. {e:#}"));
         }
         prefs.confirm_login = settings.provider == Provider::ChatGPT
             && settings.chatgpt_account.is_some()
@@ -273,8 +291,10 @@ impl SettingsWindow {
                     if select.is_focused(w) && !s.prefs.theme_focus.is_focused(w) {
                         return;
                     }
-                    if s.menu.take().is_some() {
+                    if s.menu.take().is_some() || s.clear_search(w, cx) {
                         cx.notify();
+                    } else if s.nav.detail.is_some() {
+                        s.navigate(Destination::Page(Page::Integrations), w, cx);
                     } else {
                         w.remove_window();
                     }
@@ -289,17 +309,23 @@ impl SettingsWindow {
             store,
             prefs,
             project: None,
+            nav,
+            #[cfg(feature = "visual-tests")]
+            targets: Default::default(),
+            search,
+            results_scroll: ScrollHandle::new(),
+            detail_scroll: ScrollHandle::new(),
             menu: None,
             focus,
             _shortcuts: shortcuts,
         };
-        view.receive(&request, cx);
+        view.receive(&request, w, cx);
         view
     }
 
-    fn receive(&mut self, request: &Request, cx: &mut Context<Self>) {
+    fn receive(&mut self, request: &Request, w: &mut Window, cx: &mut Context<Self>) {
         if self.project.as_ref().map(|v| v.window) != request.project.as_ref().map(|v| v.window) {
-            // A completed sync must never write into a different project.
+            // Discard pending results before switching projects.
             if self.prefs.zotero_request && self.prefs.busy {
                 self.prefs.cancel.store(true, Ordering::Relaxed);
                 self.prefs.cancel = Default::default();
@@ -308,24 +334,15 @@ impl SettingsWindow {
             }
             self.project = request.project.clone();
         }
-        if let Some(message) = &request.message {
-            self.prefs.status.clone_from(message);
+        if let Some(message) = &request.message
+            && !self.prefs.busy
+        {
+            self.prefs.begin_status(Service::ChatGpt);
+            self.prefs.fail(message.clone());
         }
-        if let Some(tab) = request.tab {
-            self.select_tab(tab, cx);
+        if let Some(destination) = request.destination {
+            self.navigate(destination, w, cx);
         }
-        match request.section {
-            Some(Section::GitHub) => self.prefs.integrations_scroll.scroll_to_bottom(),
-            Some(Section::LocalHistory) => self.prefs.history.scroll.scroll_to_bottom(),
-            None => {}
-        }
-        cx.notify();
-    }
-
-    pub(super) fn select_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
-        self.prefs.tab = tab;
-        cx.default_global::<Registry>().tab = tab;
-        self.menu = None;
         cx.notify();
     }
 
@@ -348,7 +365,7 @@ impl SettingsWindow {
     ) -> Div {
         let menu = col()
             .occlude()
-            .rounded(px(13.))
+            .rounded(px(6.))
             .bg(p.card)
             .text_color(p.text)
             .border_1()
@@ -378,6 +395,7 @@ impl Render for SettingsWindow {
             .track_focus(&self.focus)
             .on_action(|_: &crate::CloseWindow, w, _| w.remove_window())
             .on_action(|_: &crate::ShowSettings, _, _| {})
+            .on_action(cx.listener(Self::find_settings))
             .map(|root| crate::menus::window(root, p, w, cx))
             .child(self.render_settings(p, w, cx));
         if let Some((key, at)) = self.menu {

@@ -18,6 +18,6 @@ Expand **Files → Timeline** or right-click a text file and choose **Open Timel
 
 ## Recording settings
 
-Under **Settings → Editor → Local History**, choose the size limit, entry count, merge window and excluded paths. By default, Prism tracks files up to 256 KB, keeps 50 entries per file including named copies and groups saves from the same source less than 10 seconds apart. Set the merge window to 0 to keep every changed save. Enter one glob per line, such as `drafts/**` or `*.private.tex`. Disabling recording keeps existing entries.
+Under **Settings → Files & History → Local History**, choose the size limit, entry count, merge window and excluded paths. By default, Prism tracks files up to 256 KB, keeps 50 entries per file including named copies and groups saves from the same source less than 10 seconds apart. Set the merge window to 0 to keep every changed save. Enter one glob per line, such as `drafts/**` or `*.private.tex`. Disabling recording keeps existing entries.
 
 Local copies are plain text in `~/.prism/History` (`$PRISM_HOME/History` for an isolated profile), grouped by the file's absolute path. Prism skips hidden files, linked paths, build outputs, binary files and recognizable credentials. **Delete All Local History…** applies to the open project. Prism leaves older project-local history folders untouched. Keep a separate backup for long-term recovery.

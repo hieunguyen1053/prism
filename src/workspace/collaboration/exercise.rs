@@ -7,13 +7,10 @@ use crate::{
 impl Workspace {
     async fn exercise_version_tab(d: &mut Driver<'_, Self>, root: &Path) -> Result<()> {
         ensure!(!root.join(".git").exists() && !root.join(".prism").exists());
-        let sidebar = d.read(|s, _| s.sidebar_width)?;
-        let git_y =
-            d.cx.update(|w, _| f32::from(w.viewport_size().height) - 33.)?;
-        d.click(sidebar - 44., git_y).await?;
+        Self::exercise_settings_tool(d, "Advanced Git").await?;
         ensure!(
             d.read(|s, _| s.panel == Panel::Version && s.collaboration.uninitialized)?,
-            "The Git button opens Tools → Version without initializing Git"
+            "Advanced Git in Settings opens Tools → Version without initializing Git"
         );
         d.shot("git-start")?;
         d.click(1150., 181.).await?;
@@ -123,10 +120,10 @@ impl Workspace {
             d.read(|s, _| s.panel == Panel::Version && s.collaboration.page == Page::History)?,
             "Tools → Version keeps the same Git view"
         );
-        d.click(sidebar - 44., git_y).await?;
+        d.change(|s, w, cx| s.open_collaboration(false, w, cx))?;
         ensure!(
             d.read(|s, _| s.panel == Panel::Version && s.collaboration.page == Page::History)?,
-            "Repeated Git click stays on the same Version page"
+            "Reopening Git keeps the same Version page"
         );
         let first = repo.head()?.peel_to_commit()?.id();
         d.until("Show first commit", |s, _| s.has_commit_history())
@@ -257,11 +254,8 @@ impl Workspace {
             s.refresh_project(w, cx);
             s.show_panel(Panel::Pdf, cx);
         })?;
-        let sidebar = d.read(|s, _| s.sidebar_width)?;
-        let git_y =
-            d.cx.update(|w, _| f32::from(w.viewport_size().height) - 33.)?;
-        d.click(sidebar - 44., git_y).await?;
-        d.until("Reopen Git from the sidebar", |s, _| {
+        d.change(|s, w, cx| s.open_collaboration(false, w, cx))?;
+        d.until("Reopen the Version panel", |s, _| {
             s.panel == Panel::Version
                 && !s.collaboration.busy
                 && s.collaboration.discussions.board.is_some()
@@ -274,22 +268,6 @@ impl Workspace {
         );
         d.frame().await?;
         d.shot("git-discussion")?;
-        for width in [200., 432., sidebar] {
-            let from = d.read(|s, _| s.sidebar_width)?;
-            d.drag((from, 375.), (width, 375.)).await?;
-            // Measure the active Git background from the footer's right inset.
-            let (scale, frame) =
-                d.cx.update(|w, _| (w.scale_factor(), w.render_to_image()))?;
-            let frame = frame?;
-            let device = |v: f32| (v * scale).round() as u32;
-            let at = |x| frame.get_pixel(x, device(git_y));
-            let right = device(width - 12.);
-            let git_width = (0..right).rev().take_while(|&x| at(x) != at(0)).count();
-            ensure!(
-                at(right) == at(0) && git_width == device(64.) as usize,
-                "Git button changed size or position at sidebar width {width}"
-            );
-        }
         let changed = "Updated interpretation.\n";
         fs::write(&file, changed)?;
         d.change(|s, w, cx| {
@@ -484,8 +462,8 @@ impl Workspace {
         d.change(|s, w, cx| {
             s.refresh_project(w, cx);
             s.open_tab("chapter.tex".into(), w, cx);
-            s.switch_git(Page::Sync, w, cx);
         })?;
+        Self::exercise_settings_tool(d, "Git Sync").await?;
         counts(d, 0, 0).await?;
         control(d, 0).await?;
         counts(d, 1, 0).await?;
@@ -617,14 +595,25 @@ impl Workspace {
         index.write()?;
         let staged = fs::read(repo.path().join("index"))?;
         d.change(|s, w, cx| {
+            // Load the staged bibliography before focusing the editor for the draft.
+            s.refresh_project(w, cx);
             s.switch_git(Page::Sync, w, cx);
+        })?;
+        counts(d, 0, 0).await?;
+        d.change(|s, w, cx| {
             s.active_editor().unwrap().update(cx, |e, cx| {
                 e.set_selected_range(0..0, cx);
                 e.focus(w, cx);
             });
         })?;
-        counts(d, 0, 0).await?;
+        d.frame().await?;
         d.type_text("keep ").await?;
+        ensure!(
+            d.read(|s, _| s
+                .active_tab()
+                .is_some_and(|t| t.dirty && t.syntax.text == format!("keep {reply}")))?,
+            "Create the unsaved chapter edit before fetching"
+        );
         // Keep the test buffer dirty even on a slow development machine.
         d.change(|s, _, _| s.save_seq += 1)?;
         control(d, 0).await?;

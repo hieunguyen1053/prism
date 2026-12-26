@@ -2,11 +2,10 @@ use super::*;
 use local_history::Options;
 
 pub(super) struct Fields {
-    size: Entity<InputState>,
-    entries: Entity<InputState>,
-    window: Entity<InputState>,
-    exclude: Entity<TextareaState>,
-    pub(super) scroll: ScrollHandle,
+    pub(super) size: Entity<InputState>,
+    pub(super) entries: Entity<InputState>,
+    pub(super) window: Entity<InputState>,
+    pub(super) exclude: Entity<TextareaState>,
 }
 
 impl Fields {
@@ -57,7 +56,6 @@ impl Fields {
             entries,
             window,
             exclude,
-            scroll: ScrollHandle::new(),
         }
     }
 
@@ -72,44 +70,5 @@ impl Fields {
         set_input(&self.window, options.merge_window.to_string(), w, cx);
         self.exclude
             .update(cx, |f, cx| f.set_value(options.exclude.clone(), w, cx));
-    }
-}
-
-impl SettingsWindow {
-    pub(super) fn local_history_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let fields = &self.prefs.history;
-        let number = |name: &'static str, desc: &'static str, field: &Entity<InputState>| {
-            option_row(name, desc, p).child(
-                row()
-                    .w(px(96.))
-                    .h(px(36.))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(p.hover)
-                    .px(px(13.))
-                    .child(
-                        Input::new(field)
-                            .appearance(false)
-                            .bordered(false)
-                            .text_size(px(14.))
-                            .p_0(),
-                    ),
-            )
-        };
-        col().w_full().flex_shrink_0().gap(px(14.))
-            .child(section_label("Local History",p))
-            .child(self.toggle("local-history","Enable Local History",
-                "Keep saved versions of text files on this device. Find them in Files → Timeline.",
-                |s|&mut s.local_history.enabled,p,cx))
-            .child(number("Max file size (KB)","Skip files larger than this limit.",&fields.size))
-            .child(number("Max entries per file","Keep the newest versions, including named entries.",&fields.entries))
-            .child(number("Merge window (seconds)","Group nearby saves from the same source. Use 0 to keep each save.",&fields.window))
-            .child(col().w_full().gap(px(5.)).child(title("Exclude"))
-                .child(label("One glob per line, such as drafts/** or *.private.tex.",14.,20.).text_color(p.muted))
-                .child(col().w_full().h(px(88.)).border_1().border_color(p.border).bg(p.hover).rounded(px(12.))
-                    .child(Textarea::new(&fields.exclude).appearance(false).bordered(false).font_family(MONO)
-                        .text_size(px(14.)).line_height(px(20.)).h(px(88.))))
-                .when(self.settings.local_history.exclusions().is_err(),|s|s.child(
-                    label("Invalid pattern. History recording is paused until you correct it.",13.,18.).text_color(rgb(0xdc2626)))))
     }
 }
