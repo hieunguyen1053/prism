@@ -1,6 +1,6 @@
 export const repo = 'https://github.com/hieunguyen1053/prism';
 export const sponsor = 'https://github.com/sponsors/hieunguyen1053';
-export const releaseVersion = '1.0.0';
+export const releaseVersion = '1.0.1';
 export const release = repo + '/releases/tag/v' + releaseVersion;
 const download = repo + '/releases/download/v' + releaseVersion + '/';
 export const installer = (platform: string) => download + 'Prism-' + releaseVersion + '-' + platform;

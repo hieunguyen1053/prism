@@ -9,7 +9,7 @@ Prism opens ordinary folders of LaTeX files on macOS, Windows and Linux. You can
 
 ## Start here
 
-1. [Install Prism 1.0.0](/docs/getting-started/installation) for your platform.
+1. [Install Prism 1.0.1](/docs/getting-started/installation) for your platform.
 2. [Build your first PDF](/docs/getting-started/first-project) with a short, complete example.
 3. [Explore the workspace](/docs/getting-started/workspace) and open an existing manuscript.
 
@@ -32,4 +32,4 @@ Prism opens ordinary folders of LaTeX files on macOS, Windows and Linux. You can
 
 ## Which version do I have?
 
-Open **Home** and check the version at the bottom of the sidebar. These guides cover [Prism 1.0.0](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.0). Features added later on the [main branch](https://github.com/hieunguyen1053/prism/tree/main) carry an **Unreleased** notice.
+Open **Home** and check the version at the bottom of the sidebar. These guides cover [Prism 1.0.1](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.1). Features added later on the [main branch](https://github.com/hieunguyen1053/prism/tree/main) carry an **Unreleased** notice.

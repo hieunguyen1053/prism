@@ -13,7 +13,7 @@ Prism refreshes a compact project map for each chat turn. It helps the assistant
 
 ## Share a folder for reading
 
-**Unreleased · Prism 1.0.1**
+
 
 1. Type `/add-dir` in Chat, press **Enter** and choose a folder. Pick the smallest folder that contains the sources you need.
 2. Check the folder name above the message box. Hover over it to verify the full path. The assistant’s search and read tools can now return content from this folder to your provider.

@@ -26,7 +26,7 @@ Prism is written in Rust with GPUI. Project files stay on your machine. When you
 
 ## Get started
 
-[Download Prism 1.0.0](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.0) for macOS on Apple Silicon, Windows 11 x64 or Ubuntu 24.04 amd64. Check the [installation guide](https://prism.logitropic.com/docs/getting-started/installation) for signing details, SHA-256 verification and upgrades.
+[Download Prism 1.0.1](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.1) for macOS on Apple Silicon, Windows 11 x64 or Ubuntu 24.04 amd64. Check the [installation guide](https://prism.logitropic.com/docs/getting-started/installation) for signing details, SHA-256 verification and upgrades.
 
 1. Create a project or open the folder containing your main TeX file.
 2. Edit the source and choose **Recompile** to preview the PDF.

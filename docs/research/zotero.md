@@ -24,7 +24,7 @@ Type `\cite{` inside a TeX document. Use **↑** and **↓** to highlight a matc
 ## Connect your account
 
 1. From the project, open **Settings → Integrations**. Select **Zotero** under **References**.
-2. In Prism 1.0.0, paste a [Zotero API key](https://www.zotero.org/settings/keys) and choose **Validate**. Grant read access to the libraries you want to use. Prism does not need write access. **Connect with OAuth** requires separately configured Zotero consumer credentials.
+2. In Prism 1.0.1, paste a [Zotero API key](https://www.zotero.org/settings/keys) and choose **Validate**. Grant read access to the libraries you want to use. Prism does not need write access. **Connect with OAuth** requires separately configured Zotero consumer credentials.
 3. Check the account name and the project path. Credentials are kept in the [system credential store](/docs/reference/privacy#local-work) when available.
 
 ## Cite individual items

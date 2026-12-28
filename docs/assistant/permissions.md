@@ -17,7 +17,7 @@ On macOS and Linux, **Ask for approval** runs approved Bash commands in a read-o
 
 ## Check access when returning to a chat
 
-**Unreleased · Prism 1.0.1**
+
 
 Hover over the shield in the composer to check the current mode. **Full access** requires confirmation and shows a warning while active. Press **Esc** at the prompt to keep your previous mode.
 

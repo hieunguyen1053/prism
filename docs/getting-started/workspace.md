@@ -22,7 +22,7 @@ Use the clock above the PDF for [Project History](/docs/collaboration/project-hi
 
 ## Recognize the active document
 
-**Unreleased · Prism 1.0.1**
+
 
 The highlighted row in **Files** follows the active tab. If two tabs share a name, their labels include the project paths. Switching files scrolls the selected tab into view. A blue dot beside a filename in the tree and tab marks an unsaved edit. Hover over the name to check the path. Save the file and the dot disappears.
 

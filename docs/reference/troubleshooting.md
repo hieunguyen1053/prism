@@ -29,7 +29,7 @@ Try the same steps in [a minimal project](/docs/getting-started/first-project). 
 
 ## Review the debug log
 
-**Unreleased · Prism 1.0.1**
+
 
 Choose **Help → Debug Information…** and review the preview. Prism replaces matching project and home directory paths with `<project>` and `~`. **Copy Log** copies the preview. Paste it into a local editor and remove any remaining sensitive text, filenames, credentials or other paths before sharing.
 
