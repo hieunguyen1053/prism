@@ -20,4 +20,6 @@ Expand an activity summary to inspect individual calls, open project files or co
 
 For longer tasks, `update_plan` updates one checklist per turn. Select **Step** to see completed, current and pending work.
 
+**Unreleased · Prism 1.0.2** — A reply can continue beyond 32 rounds of tool calls. Select **Stop** to interrupt it. Each round may use more of your provider’s allowance. Approval prompts, context limits and safeguards against repeated compilation failures still apply.
+
 With `request_user_input`, the assistant can ask up to three questions together. Choose an option or type an answer, then use **Next**, **Submit** or **Skip**. A suggested answer takes effect only after you submit it. Collapse chat and select **Answer questions** to return to a draft.

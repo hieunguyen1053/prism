@@ -11,7 +11,9 @@ Open Prism without a file or folder to see **Home**. Choose **Blank Document** f
 
 From an open project, choose **File → New Project…** to open the full gallery in another window. Your current project stays open.
 
-**Tools ready** at the bottom of Home means Prism checked its bundled tools. If the check fails, select **Retry**. To check for a newer release, compare the version shown here with the [latest release](https://github.com/hieunguyen1053/prism/releases/latest).
+**Tools ready** at the bottom of Home means Prism checked its bundled tools. If the check fails, select **Retry**. On Prism 1.0.1 and earlier, compare the version shown here with the [latest release](https://github.com/hieunguyen1053/prism/releases/latest).
+
+**Unreleased · Prism 1.0.2** — Choose **Help → Check for Updates…** to look for a new version. If one is available, select [Update and restart](/docs/getting-started/installation#update-from-prism) to replace the installed app.
 
 ## Use a template
 

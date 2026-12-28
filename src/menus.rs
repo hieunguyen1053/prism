@@ -21,6 +21,7 @@ actions!(
         ZoomWindow,
         FullScreen,
         About,
+        CheckForUpdates,
     ]
 );
 
@@ -268,7 +269,10 @@ fn menus(mac: bool) -> Vec<Menu> {
             MenuItem::action(tr!("menu.zoom_window"), ZoomWindow),
         ]),
     ]);
-    let mut help = vec![C::DebugInfo.item()];
+    let mut help = vec![
+        MenuItem::action(tr!("updates.check"), CheckForUpdates),
+        C::DebugInfo.item(),
+    ];
     if !mac {
         help.extend([
             MenuItem::Separator,
@@ -404,6 +408,7 @@ pub fn window(root: Div, p: Palette, w: &mut Window, cx: &mut App) -> Div {
         .on_action(|_: &Minimize, w, _| w.minimize_window())
         .on_action(|_: &ZoomWindow, w, _| w.zoom_window())
         .on_action(|_: &FullScreen, w, _| w.toggle_fullscreen())
+        .on_action(|_: &CheckForUpdates, _, cx| crate::updates::check(cx))
         .on_action(|_: &About, w, cx| {
             let _response = w.prompt(
                 PromptLevel::Info,

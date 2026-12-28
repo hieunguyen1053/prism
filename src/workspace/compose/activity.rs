@@ -138,6 +138,7 @@ fn symbol(name: &str) -> &'static str {
     match name {
         "Read" => "file-text",
         "Grep" => "search",
+        "web_search" => "globe",
         "Glob" => "folder-search",
         "Write" | "Edit" => "file-pen-line",
         "LaTeX check" => "file-check",
@@ -159,6 +160,11 @@ fn description(title: &str, running: bool, result: Outcome) -> String {
             tr!("activity.searching"),
             tr!("activity.searched"),
             tr!("activity.search"),
+        ),
+        "web_search" => (
+            tr!("activity.searching_web"),
+            tr!("activity.searched_web"),
+            tr!("settings.web_search"),
         ),
         "Glob" => (
             tr!("activity.listing"),
@@ -210,7 +216,7 @@ fn description(title: &str, running: bool, result: Outcome) -> String {
     let target = target.lines().next().unwrap_or_default();
     if target.is_empty() {
         action
-    } else if result != Outcome::Done || name == "Glob" || name == "LaTeX check" {
+    } else if result != Outcome::Done || matches!(name, "Glob" | "LaTeX check" | "web_search") {
         format!("{action} · {target}")
     } else {
         format!("{action} {target}")
@@ -241,7 +247,7 @@ pub(super) fn answers_end(messages: &[Message], first: usize) -> usize {
 fn summary(messages: &[Message]) -> String {
     let mut read = HashSet::new();
     let mut edited = HashSet::new();
-    let (mut searches, mut commands, mut builds) = (0, 0, 0);
+    let (mut searches, mut web, mut commands, mut builds) = (0, 0, 0, 0);
     let mut other = Vec::new();
     for m in messages {
         let (name, target) = parts(&m.text);
@@ -253,6 +259,7 @@ fn summary(messages: &[Message]) -> String {
                 edited.insert(target);
             }
             "Glob" | "Grep" => searches += 1,
+            "web_search" => web += 1,
             "Bash" => commands += 1,
             "LaTeX check" => builds += 1,
             _ => other.push(description(&m.text, false, Outcome::Done)),
@@ -269,6 +276,11 @@ fn summary(messages: &[Message]) -> String {
             searches,
             tr!("activity.searched_files"),
             tr!("activity.searched_files"),
+        ),
+        (
+            web,
+            tr!("activity.searched_web"),
+            tr!("activity.searched_web"),
         ),
         (
             edited.len(),
@@ -617,6 +629,7 @@ impl Workspace {
                 label(
                     match name {
                         "Grep" => tr!("activity.search"),
+                        "web_search" => tr!("settings.web_search"),
                         "Glob" => tr!("command.files"),
                         "Read" => tr!("activity.read"),
                         "Write" => tr!("activity.write"),

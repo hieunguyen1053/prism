@@ -23,6 +23,16 @@ Use [permissions](/docs/assistant/permissions) to control actions and inspect at
 
 Reloading a saved chat clears [extra folder access](/docs/assistant/attachments#share-a-folder-for-reading) and resets **Full access** to **Ask for approval**. Previously shared excerpts may still appear in the conversation and in your provider’s records.
 
+**Unreleased · Prism 1.0.2** — [Web search](/docs/assistant/providers#search-the-web) is enabled by default. The model can form search terms from your conversation, and the provider may share those terms with search services. Queries and source links may appear in saved chat activity. Turn off **Settings → Integrations → Web search** before discussing sensitive material. This leaves normal requests to your selected provider enabled.
+
+## Application updates
+
+**Unreleased · Prism 1.0.2**
+
+Prism checks GitHub’s public release API for updates by default. GitHub receives a network request that includes your IP address and Prism version. The check requires no sign-in and sends no project files or GitHub Sync credentials. Prism remembers the last check and dismissed release on this device.
+
+Disable **Settings → General → Updates → Check for updates automatically** to check only on demand. Selecting [Update and restart](/docs/getting-started/installation#update-from-prism) downloads the checksum list and the installer from GitHub’s release servers.
+
 ## Collaboration and integrations
 
 - [GitHub Sync](/docs/collaboration/github-sync) sends earlier commits on the branch along with the selected changes. Deselecting an edit leaves older committed copies in that history.

@@ -82,6 +82,25 @@ sudo apt install ./Prism-1.0.1-Ubuntu-24.04-amd64.deb
 
 Once installation finishes, open **Prism** from your applications menu or run `prism-latex`. Use a Wayland or X11 session with a compatible graphics driver.
 
+## Update from Prism
+
+**Unreleased · Prism 1.0.2**
+
+In-app updates start with Prism 1.0.2. Earlier versions need a one-time upgrade using the installer for your platform.
+
+1. Wait for the new version notification or choose **Help → Check for Updates…**. You can also check from **Settings → General → Updates** next to the installed version. Select **Release notes** to review the changes. Closing the notification skips automatic reminders for that version. You can still check manually.
+2. Finish active builds, assistant replies and sync operations in all windows. Save or clear pending chat, commit and comment drafts. Finish entering credentials in Settings, close dialogs and resolve any save conflicts.
+3. Choose **Update and restart**. Prism saves open documents and confirms that the version, installer size and SHA-256 still match the offer you accepted. It downloads the installer and checks its size and SHA-256 against GitHub’s release metadata and the published checksum list. Select **×** during the download to cancel.
+4. Approve any system permission prompt if you trust the release. Prism tests the new app, replaces the current installation and reopens your projects. If new work arrived during the download, finish it and confirm the restart again.
+
+Use a writable copy of **Prism.app** on Apple Silicon, the per-user Setup installation on Windows x64, or the installed `prism-latex` package on Ubuntu 24.04 amd64. Ubuntu uses [`pkexec`](https://packages.ubuntu.com/noble/pkexec) to request permission to run APT. If you skipped recommended packages during installation, install `pkexec` with APT and restart Prism to enable updates. Source builds and portable Windows or Linux archives can display release notes but cannot update themselves.
+
+If Prism cannot verify an update, it keeps the current version. Select **Retry** to check for a fresh offer and review the version before accepting. If verification keeps failing, stay on your current version and report the problem. A checksum confirms that the bytes match the release. It cannot establish the publisher’s identity.
+
+For other installation failures, check your network, available disk space and installation permissions, then choose **Retry**. Keep operating system protections enabled.
+
+Prism checks for stable releases daily. Turn off **Check for updates automatically** under **Settings → General → Updates** to check manually. Installation always requires your approval.
+
 ## Next steps
 
 [Create your first PDF](/docs/getting-started/first-project) or [choose an offline template](/docs/getting-started/project-picker). You can write and compile locally without an account. For GitHub Sync, [set up a GitHub OAuth client ID](/docs/collaboration/github#builds-without-a-client-id) before connecting.

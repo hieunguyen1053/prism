@@ -528,6 +528,30 @@ impl Workspace {
     fn error(&mut self, e: impl std::fmt::Display, cx: &mut Context<Self>) {
         self.msg(format!("{e:#}"), true, cx);
     }
+    pub(crate) fn prepare_update(&mut self, cx: &mut Context<Self>) -> Result<PathBuf> {
+        ensure!(
+            !self.chat.busy()
+                && self.chat.pending_pins == 0
+                && self.chat.pins.is_empty()
+                && self.chat.draft(cx).trim().is_empty()
+                && self.build.job.is_none()
+                && self.build.scheduled.is_none()
+                && self.collaboration.can_restart(cx)
+                && !self.hub.as_ref().is_some_and(|h| h.busy.is_some())
+                && !self.versions.as_ref().is_some_and(|v| v.restoring)
+                && self.dialog.is_none()
+                && self.tabs.iter().all(|tab| tab.merge.is_none()),
+            "Project has unfinished work"
+        );
+        self.save_all(cx)?;
+        // Opening a nested source by path would change the project root.
+        Ok(self
+            .active_tab()
+            .map(|tab| self.root.join(&tab.rel))
+            .filter(|path| path.parent() == Some(&self.root) && path.is_file())
+            .unwrap_or_else(|| self.root.clone()))
+    }
+
     fn close(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.versions.as_ref().is_some_and(|v| v.restoring)
             || self.hub.as_ref().is_some_and(|h| h.busy.is_some())
@@ -974,7 +998,8 @@ impl Render for Workspace {
                     s.attach_chat(paths.0.to_vec(), w, cx)
                 }
             }))
-            .child(panes);
+            .child(panes)
+            .children(crate::updates::notice(p, cx));
         if self.versions.is_none()
             && self.hub.is_none()
             && self.dialog.is_none()

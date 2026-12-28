@@ -56,7 +56,20 @@ fn text_and_images_are_bounded() -> Result<()> {
     let text = Document::parse(Path::new("viet.tex"), "một\nhai\nba".as_bytes().into())?;
     let out = text.read(Some(2), Some(1), None, || Ok(()))?.summary();
     assert!(out.contains("2  hai") && out.contains("offset=3") && !out.contains("một"));
-    assert!(text.read(Some(0), None, None, || Ok(())).is_err());
+    let first = text.read(Some(0), Some(1), None, || Ok(()))?;
+    assert_eq!(
+        first.summary(),
+        "    1  một\n[truncated, resume at offset=2]"
+    );
+    assert!(!first.partial);
+    assert_eq!(
+        text.read(Some(0), Some(0), None, || Ok(()))?.parts,
+        text.read(None, None, None, || Ok(()))?.parts
+    );
+    assert_eq!(
+        text.read(Some(0), Some(1), Some("0"), || Ok(()))?.parts,
+        first.parts
+    );
     assert!(text.read(None, None, Some("1"), || Ok(())).is_err());
     for format in [
         ImageFormat::Bmp,
@@ -170,16 +183,34 @@ fn classification_and_page_images() -> Result<()> {
 }
 
 #[test]
-fn ranges_are_one_based_and_match_the_image_pixels() -> Result<()> {
+fn zero_selects_the_first_page_without_shifting_other_pages_or_images() -> Result<()> {
     let doc = Document::parse(Path::new("long.pdf"), sample_pdf(&"t".repeat(12)))?;
     assert_eq!(doc.read(None, None, None, || Ok(()))?.parts.len(), 1);
-    for pages in ["", "0", "0-3", "3-2", "2,4", "a", "13", "2-13", "1-2-3"] {
+    for pages in ["", "-1", "1-0", "3-2", "2,4", "a", "13", "2-13", "1-2-3"] {
         assert!(
             doc.read(None, None, Some(pages), || Ok(())).is_err(),
             "{pages}"
         );
     }
     assert!(page_range("1-21", 50).is_err());
+    assert!(page_range("0-21", 50).is_err());
+    assert!(page_range("0", 0).is_err());
+    assert_eq!(page_range("0-20", 50)?, 0..20);
+    assert_eq!(page_range(" 0 - 3 ", 50)?, 0..3);
+    assert_eq!(page_range("0-0", 50)?, 0..1);
+    let first = doc.read(None, None, Some("0"), || Ok(()))?;
+    for pages in [None, Some("0")] {
+        assert_eq!(
+            doc.read(Some(0), Some(0), pages, || Ok(()))?.parts,
+            first.parts
+        );
+    }
+    assert_eq!(
+        first.parts,
+        doc.read(None, None, Some("1"), || Ok(()))?.parts
+    );
+    assert!(first.summary().contains("Page 1 of 12"));
+    assert!(first.summary().contains("Prism reference 1"));
     assert_eq!(page_range("31-50", 50)?, 30..50);
     assert_eq!(page_range("3", 50)?, 2..3);
     let out = doc.read(None, None, Some("3-5"), || Ok(()))?;
@@ -239,6 +270,13 @@ fn source_ranges_partial_views_and_cancellation_are_explicit() -> Result<()> {
     assert!(single.summary().contains(r"\foo{a}"));
     let large = Document::Text("đ".repeat(MAX_RESULT));
     assert!(large.read(None, None, None, || Ok(()))?.partial);
+    let converted = Document::Markdown("chapter\n".repeat(4001));
+    for (limit, resume, partial) in [(0, 2001, true), (2000, 2001, false), (5000, 4001, true)] {
+        let out = converted.read(Some(0), Some(limit), None, || Ok(()))?;
+        assert_eq!(out.partial, partial);
+        assert!(out.summary().contains("    1  chapter\n"));
+        assert!(out.summary().contains(&format!("offset={resume}]")));
+    }
     let doc = Document::parse(Path::new("two.pdf"), sample_pdf("st"))?;
     assert!(doc.read(Some(1), None, Some("1"), || Ok(())).is_err());
     let n = std::cell::Cell::new(0);

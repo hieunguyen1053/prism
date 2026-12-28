@@ -70,6 +70,9 @@ pub(super) struct Sample {
 pub(super) struct Stream {
     pub done: bool,
     images: bool,
+    web_index: Option<usize>,
+    web_done: HashSet<u64>,
+    annotations: BTreeMap<(u64, u64), Vec<Value>>,
     text: String,
     items: BTreeMap<u64, Value>,
     chat: BTreeMap<u64, Call>,
@@ -81,9 +84,10 @@ fn string(value: &Value) -> &str {
 }
 
 impl Stream {
-    pub fn new(images: bool) -> Self {
+    pub fn new(images: bool, web_index: Option<usize>) -> Self {
         Self {
             images,
+            web_index,
             ..Self::default()
         }
     }
@@ -106,6 +110,10 @@ impl Stream {
         if matches!(kind, "response.failed" | "response.incomplete" | "error")
             || !value["error"].is_null()
         {
+            let error = value["response"]
+                .get("error")
+                .or_else(|| value.get("error"))
+                .unwrap_or(&value);
             let code = [
                 &value["response"]["error"]["code"],
                 &value["error"]["code"],
@@ -113,6 +121,11 @@ impl Stream {
             ]
             .into_iter()
             .find_map(Value::as_str);
+            if !(plan && super::model::plan_limit(code))
+                && self.web_index.is_some_and(|i| web::rejected(error, i))
+            {
+                bail!(web::FAILED);
+            }
             bail!(
                 "{}",
                 super::model::public_error(
@@ -131,7 +144,43 @@ impl Stream {
                 "response.output_text.delta" | "response.refusal.delta" => {
                     self.delta(string(&value["delta"]), &mut events)
                 }
+                "response.output_text.annotation.added"
+                    if value["annotation"]["type"] == "url_citation" =>
+                {
+                    let part = value["content_index"].as_u64().unwrap_or(0);
+                    self.annotations
+                        .entry((index, part))
+                        .or_default()
+                        .push(value["annotation"].clone());
+                }
+                "response.web_search_call.in_progress" | "response.web_search_call.searching" => {
+                    ensure!(self.web_index.is_some(), "Unexpected web_search call");
+                    if !self.web_done.contains(&index) {
+                        events.push(Event::Activity(vec!["web_search".into()]));
+                    }
+                }
+                "response.web_search_call.failed" => bail!(web::FAILED),
+                "response.web_search_call.completed" => {
+                    ensure!(self.web_index.is_some(), "Unexpected web_search call");
+                    // Some gateways omit output_item.done. Wait for the final
+                    // item to obtain its action before emitting the activity.
+                    if let Some(item) = self.items.get_mut(&index)
+                        && item["type"] == "web_search_call"
+                        && matches!(item["status"].as_str(), Some("in_progress" | "searching"))
+                    {
+                        item["status"] = json!("completed");
+                    }
+                }
                 "response.output_item.added" | "response.output_item.done" => {
+                    let item = &value["item"];
+                    if item["type"] == "web_search_call" {
+                        ensure!(self.web_index.is_some(), "Unexpected web_search call");
+                        if kind == "response.output_item.done" {
+                            self.complete_search(index, item, &mut events)?;
+                        } else {
+                            events.push(Event::Activity(vec!["web_search".into()]));
+                        }
+                    }
                     self.items.insert(index, value["item"].clone());
                 }
                 "response.function_call_arguments.delta" => {
@@ -170,21 +219,7 @@ impl Stream {
                             .map(|(i, item)| (i as u64, item.clone()))
                             .collect();
                     }
-                    // Some compatible gateways only send the final output.
-                    if self.text.is_empty() {
-                        let mut text = String::new();
-                        for item in self.items.values().filter(|item| item["type"] == "message") {
-                            for part in item["content"].as_array().into_iter().flatten() {
-                                if part["type"] == "output_text" {
-                                    text.push_str(string(&part["text"]));
-                                }
-                                if part["type"] == "refusal" {
-                                    text.push_str(string(&part["refusal"]));
-                                }
-                            }
-                        }
-                        self.delta(&text, &mut events);
-                    }
+                    self.complete_output(&mut events)?;
                     usage = &response["usage"];
                     self.done = true;
                 }
@@ -225,6 +260,71 @@ impl Stream {
         }
     }
 
+    fn complete_search(&mut self, index: u64, item: &Value, events: &mut Vec<Event>) -> Result<()> {
+        ensure!(self.web_index.is_some(), "Unexpected web_search call");
+        ensure!(
+            item["status"].as_str().is_none_or(|s| s == "completed"),
+            web::FAILED
+        );
+        if self.web_done.insert(index) {
+            events.push(web::activity(item));
+        }
+        Ok(())
+    }
+
+    // Compatible gateways may only send the final output. Keep the raw wire
+    // items for replay, adding missing citation links only to visible text.
+    fn complete_output(&mut self, events: &mut Vec<Event>) -> Result<()> {
+        let mut original = String::new();
+        let mut text = String::new();
+        let items = std::mem::take(&mut self.items);
+        for (&index, item) in &items {
+            if item["type"] == "web_search_call" {
+                self.complete_search(index, item, events)?;
+            }
+            if item["type"] != "message" {
+                continue;
+            }
+            for (part_index, part) in item["content"].as_array().into_iter().flatten().enumerate() {
+                if part["type"] == "refusal" {
+                    original.push_str(string(&part["refusal"]));
+                    text.push_str(string(&part["refusal"]));
+                } else if part["type"] == "output_text" {
+                    let raw = string(&part["text"]);
+                    original.push_str(raw);
+                    let annotations = part["annotations"]
+                        .as_array()
+                        .filter(|a| !a.is_empty())
+                        .or_else(|| self.annotations.get(&(index, part_index as u64)));
+                    if let Some(linked) = annotations.and_then(|a| web::linked_text(raw, a)) {
+                        text.push_str(&linked);
+                    } else {
+                        text.push_str(raw);
+                    }
+                }
+            }
+        }
+        self.items = items;
+        if self.text.is_empty() {
+            self.delta(&text, events);
+        } else if !original.is_empty() && self.text.ends_with(&original) && text != original {
+            events.push(Event::Citations {
+                original,
+                linked: text,
+            });
+        } else if original.is_empty()
+            && self.annotations.len() == 1
+            && let Some(linked) =
+                web::linked_text(&self.text, self.annotations.values().next().unwrap())
+        {
+            events.push(Event::Citations {
+                original: self.text.clone(),
+                linked,
+            });
+        }
+        Ok(())
+    }
+
     pub fn finish(self, responses: bool) -> Result<Sample> {
         ensure!(self.done, "{INCOMPLETE}");
         let mut sample = Sample::default();
@@ -245,6 +345,12 @@ impl Stream {
                             name: string(&item["name"]).into(),
                             args: string(&item["arguments"]).into(),
                         });
+                    }
+                    "web_search_call" => {
+                        // The provider executed this item. Preserve the full
+                        // action for the next request without a function reply.
+                        sample.items.push(item);
+                        continue;
                     }
                     "reasoning" | "message" => {}
                     _ => continue,
@@ -287,6 +393,112 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_stream_accepts_final_only_items_and_separate_annotation_events() -> Result<()> {
+        let url = json!({"type":"url_citation", "url":"https://source.example/a", "end_index":1});
+        let search = json!({"type":"web_search_call", "status":"completed", "id":"ws_42",
+            "action":{"type":"search","query":"example"}});
+        let msg = json!({"type":"message", "role":"assistant", "content":[
+            {"type":"output_text", "text":"A", "annotations":[url]},
+            {"type":"output_text", "text":" B"}
+        ]});
+        let mut stream = Stream::new(false, Some(1));
+        let events = stream.accept(
+            "response.completed",
+            &serde_json::to_vec(&json!({
+                "response":{"output":[search, msg]}
+            }))?,
+            true,
+            true,
+        )?;
+        assert!(
+            matches!(&events[..], [Event::Action(_, _), Event::Text(text)] if text == "A [source.example](<https://source.example/a>) B")
+        );
+        let sample = stream.finish(true)?;
+        assert!(sample.calls.is_empty());
+        assert_eq!(sample.items, [search, msg]);
+
+        let mut stream = Stream::new(false, Some(1));
+        stream.accept(
+            "response.output_item.added",
+            br#"{"item":{"type":"web_search_call","id":"ws","status":"in_progress"}}"#,
+            true,
+            true,
+        )?;
+        stream.accept("response.web_search_call.completed", b"{}", true, true)?;
+        stream.accept(
+            "response.output_text.delta",
+            br#"{"output_index":1,"delta":"A B"}"#,
+            true,
+            true,
+        )?;
+        stream.accept(
+            "response.output_text.annotation.added",
+            &serde_json::to_vec(&json!({"output_index":1,"annotation":url}))?,
+            true,
+            true,
+        )?;
+        let events = stream.accept(
+            "response.completed",
+            br#"{"response":{"status":"completed"}}"#,
+            true,
+            true,
+        )?;
+        assert!(
+            matches!(&events[..], [Event::Action(_, _), Event::Citations{original,linked}]
+            if original == "A B" && linked == "A [source.example](<https://source.example/a>) B")
+        );
+        assert!(stream.finish(true)?.calls.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_or_unexpected_search_cannot_invoke_local_tools() {
+        for (index, event, body, expected) in [
+            (
+                None,
+                "response.output_item.added",
+                json!({"item":{"type":"web_search_call"}}),
+                "Unexpected web_search call",
+            ),
+            (
+                Some(1),
+                "response.web_search_call.failed",
+                json!({}),
+                web::FAILED,
+            ),
+            (
+                Some(1),
+                "response.failed",
+                json!({"response":{"error":{"param":"tools[1].type","message":"secret"}}}),
+                web::FAILED,
+            ),
+            (
+                Some(1),
+                "response.failed",
+                json!({"response":{"error":{"message":"web_search", "code":"subscription_sharing_usage_limit_exceeded"}}}),
+                super::super::model::LIMIT,
+            ),
+            (
+                Some(1),
+                "response.completed",
+                json!({"response":{"output":[
+                    {"type":"function_call","name":"Edit","call_id":"call_x","arguments":"{}"},
+                    {"type":"web_search_call","id":"ws","status":"failed"}
+                ]}}),
+                web::FAILED,
+            ),
+        ] {
+            let mut stream = Stream::new(false, index);
+            let failure = stream
+                .accept(event, body.to_string().as_bytes(), true, true)
+                .err()
+                .unwrap();
+            assert_eq!(failure.to_string(), expected);
+            assert!(stream.finish(true).is_err());
+        }
+    }
 
     #[test]
     fn event_boundaries_can_split_utf8_crlf_and_json() -> Result<()> {
@@ -386,7 +598,7 @@ mod tests {
             (false, false, "unknown", "did not complete"),
         ] {
             let event = json!({"type":"response.failed","response":{"error":{"message":"local-secret","code":code}}});
-            let mut s = Stream::new(images);
+            let mut s = Stream::new(images, None);
             let error = s
                 .accept("", event.to_string().as_bytes(), true, plan)
                 .err()

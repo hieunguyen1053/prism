@@ -43,6 +43,19 @@ try {
         New-Item -ItemType Directory $env:PRISM_HOME | Out-Null
         $Sentinel = Join-Path $env:PRISM_HOME 'existing.txt'
         Set-Content $Sentinel 'preserve'
+        # The updater stages a complete copy before changing the running app.
+        # NSIS requires an unquoted /D= at the end, even when it contains spaces.
+        $Pending = Join-Path $Stage 'Pending Update'
+        $Process = Start-Process $Setup -ArgumentList "/S /PRISMSTAGE /D=$Pending" -Wait -PassThru
+        $Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.logitropic.prism'
+        if ($Process.ExitCode -ne 0 -or (Test-Path $Link) -or (Test-Path $Installed) -or (Test-Path $Key)) {
+            throw 'Staging must leave the current installation and registration untouched.'
+        }
+        foreach ($Entry in 'Prism.exe','Prism.ico','resources','Uninstall.exe') {
+            if (!(Test-Path (Join-Path $Pending $Entry))) { throw "Missing staged $Entry" }
+        }
+        $Check = Start-Process "$Pending\Prism.exe" -ArgumentList '--self-check' -Wait -PassThru
+        if ($Check.ExitCode -ne 0) { throw 'Staged app failed its self-check.' }
         foreach ($Pass in 1,2) {
             $Process = Start-Process $Setup -ArgumentList '/S' -Wait -PassThru
             if ($Process.ExitCode -ne 0 -or !(Test-Path $Link)) { throw "Setup failed on pass $Pass" }

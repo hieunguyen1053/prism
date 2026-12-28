@@ -33,6 +33,19 @@ pub(crate) struct SettingsUpdate {
 }
 impl Global for SettingsUpdate {}
 
+pub(crate) fn can_restart(cx: &App) -> bool {
+    current(cx)
+        .and_then(|(_, view)| view.upgrade())
+        .is_none_or(|window| {
+            let prefs = &window.read(cx).prefs;
+            !prefs.busy
+                && !prefs.github.busy
+                && prefs.save_error.is_none()
+                && prefs.api_key.read(cx).value().is_empty()
+                && prefs.zotero_key.read(cx).value().is_empty()
+        })
+}
+
 // Translated titles are never written into the theme preference.
 #[derive(Clone)]
 pub(super) struct ThemeChoice(String);

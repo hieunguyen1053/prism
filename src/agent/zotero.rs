@@ -139,7 +139,7 @@ mod tests {
     fn zotero_restricted_dispatch_and_tool_publication() -> Result<()> {
         use PermissionMode::*;
         let names = |mode, allowed: &[String], grant| {
-            tools::list(allowed, true, false, mode, grant)
+            tools::list(allowed, true, false, mode, grant, true)
                 .into_iter()
                 .filter_map(|v| {
                     v["name"]

@@ -331,6 +331,21 @@ impl Workspace {
                         .push(Message::new(Role::Assistant, text));
                 }
             }
+            Event::Citations { original, linked } => {
+                if let Some(m) = self
+                    .chat
+                    .current
+                    .messages
+                    .iter_mut()
+                    .rev()
+                    .take_while(|message| message.role != Role::User)
+                    .find(|message| message.role == Role::Assistant)
+                    && let Some(prefix) = m.text.strip_suffix(&original)
+                {
+                    m.text.truncate(prefix.len());
+                    m.text.push_str(&linked);
+                }
+            }
             Event::Usage(tokens, limit) => {
                 self.chat.current.tokens = tokens;
                 self.chat.current.limit = limit;

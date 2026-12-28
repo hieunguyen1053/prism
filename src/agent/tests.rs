@@ -205,6 +205,7 @@ fn native_agent_multistep_and_resume() -> Result<()> {
         loop {
             match rx.recv_blocking()? {
                 Event::Text(delta) => text.push_str(&delta),
+                Event::Citations { .. } => bail!("Unexpected citations"),
                 Event::Activity(_) => (),
                 Event::Action(_, detail) => ensure!(!detail.starts_with("Error:"), "{detail}"),
                 Event::Usage(tokens, _) => usage = tokens,
@@ -320,6 +321,121 @@ fn chat_can_find_and_edit_an_unopened_chapter_from_the_project_map() -> Result<(
         assert!(project::read(root, &chapter)?.contains("Shannon entropy of X"));
         assert_eq!(project::read(root, "intro.tex")?, intro);
         assert_eq!(project::read(root, "main.tex")?, main);
+    }
+    Ok(())
+}
+
+#[test]
+fn hosted_search_replays_native_calls_and_surfaces_provider_failures() -> Result<()> {
+    let (_server, base) = fixture()?;
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("main.tex"), "Private manuscript\n")?;
+    for (responses, model) in [
+        (true, "web-success"),
+        (false, "web-success"),
+        (true, "web-unsupported"),
+        (false, "web-unsupported"),
+        (false, "web-ignored"),
+        (true, "web-off"),
+        (false, "web-off"),
+    ] {
+        let mut turn = new_turn(dir.path(), &base, model, responses);
+        turn.permission_mode = PermissionMode::ReadOnly;
+        turn.settings.web_search = model != "web-off";
+        let (_job, rx) = start(turn, None);
+        let mut searches = vec![];
+        let mut reply = String::new();
+        let mut reads = 0;
+        loop {
+            match rx.recv_blocking()? {
+                Event::Action(name, detail) if name.starts_with("web_search") => {
+                    assert_eq!(name, "web_search  Prism open literature");
+                    assert!(!detail.contains("opaque") && !detail.contains("local-test-secret"));
+                    searches.push(detail);
+                }
+                Event::Action(name, _) if name.starts_with("Read ") => reads += 1,
+                Event::Text(text) => reply.push_str(&text),
+                Event::Citations { original, linked } => {
+                    assert_eq!(original, reply);
+                    reply = linked;
+                }
+                Event::Activity(_) | Event::Usage(..) => {}
+                Event::End(result) => {
+                    if responses && model == "web-unsupported" {
+                        let error = result.unwrap_err().to_string();
+                        assert!(error.contains("web_search") && error.contains("422"));
+                        assert!(!error.contains("local-test-secret"));
+                        assert!(searches.is_empty());
+                    } else {
+                        result?;
+                    }
+                    break;
+                }
+                _ => bail!("Unexpected event during hosted search"),
+            }
+        }
+        match model {
+            "web-success" => {
+                assert_eq!(searches.len(), 1);
+                assert!(reply.contains("https://example.org/study"));
+                if responses {
+                    assert_eq!(reads, 1);
+                    assert_eq!(searches[0], "Prism open literature\nsecond query");
+                    assert_eq!(
+                        reply,
+                        "Kết quả. [example.org](<https://example.org/study>) Tiếp tục."
+                    );
+                } else {
+                    assert!(searches[0].contains("https://example.org/study"));
+                }
+            }
+            "web-off" => {
+                assert!(searches.is_empty());
+                assert_eq!(reply, "Local only.");
+            }
+            _ if !responses => {
+                assert_eq!(searches.len(), 1);
+                assert!(searches[0].starts_with("Error: web_search failed"));
+                assert_eq!(reply, "Search unavailable.");
+            }
+            _ => assert!(reply.is_empty()),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn one_turn_can_finish_after_more_than_32_tool_rounds() -> Result<()> {
+    let (_server, base) = fixture()?;
+    let dir = tempfile::tempdir()?;
+    fs::write(
+        dir.path().join("main.tex"),
+        (1..=40).map(|n| format!("line-{n}\n")).collect::<String>(),
+    )?;
+    for responses in [true, false] {
+        let mut turn = new_turn(dir.path(), &base, "long-turn", responses);
+        turn.permission_mode = PermissionMode::ReadOnly;
+        let (_job, rx) = start(turn, None);
+        let mut reads = 0;
+        let mut reply = String::new();
+        loop {
+            match rx.recv_blocking()? {
+                Event::Action(name, detail) => {
+                    reads += 1;
+                    assert_eq!(name, format!("Read  main.tex · lines {reads}–{reads}"));
+                    assert!(detail.contains(&format!("  line-{reads}\n")));
+                }
+                Event::Text(text) => reply.push_str(&text),
+                Event::Activity(_) | Event::Usage(..) => {}
+                Event::End(result) => {
+                    result?;
+                    break;
+                }
+                _ => bail!("Unexpected action during a long read-only turn"),
+            }
+        }
+        assert_eq!(reads, 40);
+        assert!(reply.contains("Tiếng Việt"));
     }
     Ok(())
 }
@@ -789,6 +905,7 @@ fn latex_hook_reports_a_failed_edit_then_its_repair() -> Result<()> {
                 }
                 Event::Text(_) | Event::Usage(..) | Event::Activity(_) => (),
                 Event::Input(_) => bail!("Unexpected question during repair"),
+                Event::Citations { .. } => bail!("Unexpected web citations during repair"),
                 Event::Approval(q) => {
                     assert!(
                         matches!(q.action, ApprovalAction::Edit(diff) if diff.path == "main.tex")
@@ -884,10 +1001,14 @@ fn edit_requires_a_current_source_read_and_review_preserves_undo() -> Result<()>
     let write = Tool::parse("Write", r#"{"file_path":"main.tex","content":"oops"}"#, &[])?;
     let read = Tool::parse(
         "Read",
-        r#"{"file_path":"main.tex","offset":1,"limit":1}"#,
+        r#"{"file_path":"main.tex","offset":0,"limit":1}"#,
         &[],
     )?;
-    let truncated = Tool::parse("Read", r#"{"file_path":"main.tex"}"#, &[])?;
+    let truncated = Tool::parse(
+        "Read",
+        r#"{"file_path":"main.tex","offset":0,"limit":0}"#,
+        &[],
+    )?;
     let invalid = Tool::parse("Read", r#"{"file_path":"main.tex","pages":"1"}"#, &[])?;
     let task = std::thread::spawn(move || {
         let mut review = Review::default();
@@ -1162,7 +1283,7 @@ fn ordered_parallel_reads_observe_the_edit_before_one_latex_check() -> Result<()
             ("Write",json!({"file_path":"chapter.tex","content":"Chapter two\n"})),
             ("Write",json!({"file_path":"notes.md","content":"Note\n"})),
         ].into_iter().enumerate().map(|(i,(name,args))|stream::Call{id:i.to_string(),name:name.into(),args:args.to_string()}).collect::<Vec<_>>();
-        worker.execute(&calls, &mut latex::Hook::default())
+        worker.execute(&calls, &mut latex::Hook::default(), |_| unreachable!())
     });
     let mut review = Review::default();
     let mut builds = 0;

@@ -82,6 +82,7 @@ impl Worker {
         self.check()?;
         let result = match tool {
             Tool::Read(r) => return self.read_file(r),
+            Tool::WebSearch(_) => bail!("web_search requires the active model connection."),
             Tool::ZoteroSearch(a) => self.zotero_search(a)?,
             Tool::ZoteroGetItem(a) => self.zotero_item(a)?,
             Tool::ZoteroImport(a) => self.zotero_import(a)?,
@@ -135,9 +136,8 @@ impl Worker {
             );
         }
         let read = |doc: Document| {
-            doc.read(args.offset, args.limit, args.pages.as_deref(), || {
-                self.check()
-            })
+            let pages = args.pages.as_ref().map(tools::Pages::selection);
+            doc.read(args.offset, args.limit, pages.as_deref(), || self.check())
         };
         if attachment_path(rel) {
             let doc = self

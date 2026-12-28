@@ -1,6 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
 !define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.logitropic.prism"
 
 Name "Prism"
@@ -38,6 +39,13 @@ Section "Prism"
   File /r "${APP}\resources\*"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ; Prism verifies the staged app before swapping it into the installed folder.
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/PRISMSTAGE" $1
+  ${IfNot} ${Errors}
+    Return
+  ${EndIf}
   CreateShortcut "$SMPROGRAMS\Prism.lnk" "$INSTDIR\Prism.exe" "" "$INSTDIR\Prism.ico"
   WriteRegStr HKCU "${UninstallKey}" "DisplayName" "Prism"
   WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "${VERSION}"

@@ -7,11 +7,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
-from model_fixtures import responses, chat_completions
+from model_fixtures import responses, chat_completions, sse
 
 FLOW = [
     ("Glob", {"pattern": "**/*.tex"}),
-    ("Read", {"file_path": "main.tex", "offset": 1, "limit": 40}),
+    ("Read", {"file_path": "main.tex", "offset": 0, "limit": 40}),
     ("Grep", {"pattern": "Title", "glob": "**/*.tex", "ignore_case": False}),
     ("request_user_input", {"questions": [
         {"header": "Title", "id": "title", "question": "Update the title of the paper?",
@@ -29,7 +29,7 @@ FLOW = [
 ]
 DOCUMENTS = [
     ("Read", {"file_path": "reference.docx"}),
-    ("Read", {"file_path": "main.pdf", "pages": "1"}),
+    ("Read", {"file_path": "main.pdf", "pages": 0}),
 ]
 REPAIR = [
     ("Read", {"file_path": "main.tex"}),
@@ -138,6 +138,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         is_responses = self.path == "/v1/responses"
         assert is_responses or self.path == "/v1/chat/completions"
+        if model.startswith("web-"):
+            self.web_search(data, is_responses)
+            return
         assert data.get("stream") is True
         if is_responses:
             assert data.get("store") is False and "previous_response_id" not in data
@@ -287,7 +290,22 @@ class Handler(BaseHTTPRequestHandler):
         if model == "plan":
             assert is_responses and data["tools"][0]["type"] == "namespace"
             assert data["tools"][0]["name"] == "prism"
-            call = ("Read", {"file_path": "main.tex"}) if count == 0 else None
+            assert data["tools"][1] == {"type": "web_search", "external_web_access": True}
+            search = dict(type="web_search_call", id="ws_plan", status="completed",
+                          action=dict(type="search", query="public query"))
+            if not count:
+                read = dict(type="function_call", namespace="prism", name="Read",
+                            call_id="plan_read", arguments=json.dumps({"file_path": "main.tex"}))
+                self.respond(sse([dict(type="response.completed", response=dict(
+                    status="completed", output=[search, read]))]), "text/event-stream")
+                return
+            assert [item for item in items if item.get("type") == "web_search_call"] == [search]
+            assert count == 1 and "test" in results[0]
+            call = None
+        elif model == "long-turn":
+            if count:
+                assert f"  line-{count}\n" in results[-1]
+            call = ("Read", {"file_path": "main.tex", "offset": count + 1, "limit": 1}) if count < 40 else None
         elif model == "interaction":
             if count in (1, 3):
                 assert results[-1] == "Plan updated"
@@ -386,6 +404,92 @@ class Handler(BaseHTTPRequestHandler):
             body = body.replace(key, key + str(count).encode())
         self.respond(body, "text/event-stream")
 
+    def web_search(self, data, is_responses):
+        query = "Prism open literature"
+        source = "https://example.org/study"
+        model = data["model"]
+        if model == "web-off":
+            assert all(t["type"] != "web_search" and t.get("function", {}).get("name") != "web_search"
+                       for t in data["tools"])
+            assert "web_search_options" not in data
+            assert "web_search" not in str(data)
+            self.respond((responses if is_responses else chat_completions)(text="Local only."), "text/event-stream")
+            return
+        if "web_search_options" in data:
+            # A search request carries no project context, credentials from
+            # other accounts, other tools, or prior messages.
+            assert not is_responses and data["web_search_options"] == {}
+            assert data["messages"] == [{"role": "user", "content": query}]
+            assert "tools" not in data and data["stream"] is False
+            if model == "web-unsupported":
+                self.send_response(400)
+                self.end_headers()
+                self.wfile.write(b'{"error":{"message":"local-test-secret web_search_options"}}')
+                return
+            message = dict(role="assistant", content="A cited result.")
+            if model != "web-ignored":
+                message["annotations"] = [dict(type="url_citation", url_citation=dict(
+                    title="Sample", url=source, start_index=0, end_index=15))]
+            self.respond(json.dumps({"choices": [{"message": message, "finish_reason": "stop"}]}).encode())
+            return
+        assert data["stream"] is True
+        if not is_responses:
+            tool, = [t for t in data["tools"] if t["function"]["name"] == "web_search"]
+            assert tool["type"] == "function" and tool["function"]["strict"]
+            assert tool["function"]["parameters"]["required"] == ["query"]
+            replies = [m for m in data["messages"] if m["role"] == "tool"]
+            if not replies:
+                body = chat_completions(call=("web_search", {"query": query}))
+            else:
+                result, = replies
+                assert result["tool_call_id"] == "call_1"
+                if model in ("web-unsupported", "web-ignored"):
+                    assert result["content"].startswith("Error: web_search")
+                    assert "local-test-secret" not in str(data)
+                    body = chat_completions(text="Search unavailable.")
+                else:
+                    assert source in result["content"] and "A cited result." in result["content"]
+                    body = chat_completions(text=f"Found it. [Sample]({source})")
+            self.respond(body, "text/event-stream")
+            return
+        assert data["store"] is False
+        assert [t for t in data["tools"] if t["type"] == "web_search"] == [{"type": "web_search"}]
+        assert not any(t.get("name") == "web_search" for t in data["tools"])
+        if model == "web-unsupported":
+            self.send_response(422)
+            self.end_headers()
+            index = len(data["tools"]) - 1
+            self.wfile.write(json.dumps({"error": {"param": f"tools[{index}].type",
+                                                   "message": "unsupported local-test-secret"}}).encode())
+            return
+        web = dict(type="web_search_call", id="ws_1", status="completed",
+                   action=dict(type="search", queries=[query, "second query"]), encrypted_content="opaque")
+        results = [i for i in data["input"] if i.get("type") == "function_call_output"]
+        if not results:
+            read = dict(type="function_call", status="completed", name="Read", call_id="read_1",
+                        arguments=json.dumps({"file_path": "main.tex", "offset": 0, "limit": 1}))
+            start = dict(type="web_search_call", id="ws_1", status="in_progress")
+            events = [
+                dict(type="response.output_item.added", output_index=0, item=start),
+                dict(type="response.web_search_call.searching", output_index=0, item_id="ws_1"),
+                dict(type="response.web_search_call.completed", output_index=0, item_id="ws_1"),
+                dict(type="response.output_item.done", output_index=0, item=web),
+                dict(type="response.completed", response=dict(status="completed", output=[web, read])),
+            ]
+        else:
+            assert [i for i in data["input"] if i.get("type") == "web_search_call"] == [web]
+            reply, = results
+            assert reply["call_id"] == "read_1"
+            assert "1  " in reply["output"] and (model == "web-ui" or "Private manuscript" in reply["output"])
+            text = "Kết quả. Tiếp tục."
+            part = dict(type="output_text", text=text, annotations=[
+                dict(type="url_citation", url=source, title="Sample", start_index=0, end_index=8)])
+            message = dict(type="message", role="assistant", content=[part])
+            events = [
+                dict(type="response.output_text.delta", delta=text),
+                dict(type="response.completed", response=dict(status="completed", output=[message])),
+            ]
+        self.respond(sse(events), "text/event-stream")
 
     @staticmethod
     def check_images(items, result, responses_mode, pages):
