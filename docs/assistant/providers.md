@@ -22,8 +22,6 @@ The API provider bills API usage separately. Use **Forget key** to remove the sa
 
 ## Search the web
 
-**Unreleased · Prism 1.0.2**
-
 **Settings → Integrations → Web search** is on by default. In a regular chat, ask “Search the web for the latest LaTeX release and link to the official announcement.” Expand the search activity to see the query and check the linked sources in the answer.
 
 - **ChatGPT** uses OpenAI’s native `web_search` tool. Availability depends on your account, workspace and selected model.

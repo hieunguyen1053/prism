@@ -13,15 +13,11 @@ Prism refreshes a compact project map for each chat turn. It helps the assistant
 
 ## Read from the beginning
 
-**Unreleased · Prism 1.0.2**
-
 The assistant’s `Read` tool accepts `offset: 0` for the first line and `pages: 0` or `pages: "0"` for the first PDF page. For example, `pages: "0-3"` returns pages 1 through 3. Existing positive numbers, editor line labels and page numbers stay the same. A zero line limit uses the default window of 2,000 lines.
 
 If a long read stops early, ask for the next range shown in the result. Request at most 20 PDF pages at once.
 
 ## Share a folder for reading
-
-
 
 1. Type `/add-dir` in Chat, press **Enter** and choose a folder. Pick the smallest folder that contains the sources you need.
 2. Check the folder name above the message box. Hover over it to verify the full path. The assistant’s search and read tools can now return content from this folder to your provider.

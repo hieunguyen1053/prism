@@ -7,7 +7,7 @@ status: published
 
 ## Sign in
 
-Prism 1.0.1 prompts for a public OAuth client ID. If you do not have one, [register your app](#builds-without-a-client-id) first. Install Git on your PATH for cloning and remote operations. Local editing, compilation and [Project History](/docs/collaboration/project-history) work without a GitHub account.
+Prism 1.0.2 prompts for a public OAuth client ID. If you do not have one, [register your app](#builds-without-a-client-id) first. Install Git on your PATH for cloning and remote operations. Local editing, compilation and [Project History](/docs/collaboration/project-history) work without a GitHub account.
 
 1. Open **Settings → Integrations → GitHub**. Paste the public **Client ID** into **GitHub OAuth client ID**. Never enter a client secret or access token in that field.
 2. Click **Connect GitHub**. Choose **Copy code** and enter the displayed code at [github.com/login/device](https://github.com/login/device).
