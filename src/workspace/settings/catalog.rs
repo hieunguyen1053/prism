@@ -23,6 +23,7 @@ pub(crate) enum Page {
 pub(crate) enum Group {
     Appearance,
     Language,
+    Updates,
     Font,
     Editing,
     Keys,
@@ -50,6 +51,8 @@ pub(crate) enum Service {
 pub(super) enum Field {
     Theme,
     Language,
+    CheckUpdates,
+    CheckNow,
     Font,
     NoWrap,
     Format,
@@ -67,6 +70,7 @@ pub(super) enum Field {
     MergeWindow,
     Exclude,
     Account(Service),
+    WebSearch,
     GitHubSync,
     Git,
 }
@@ -93,7 +97,7 @@ impl Page {
     pub fn groups(self) -> &'static [Group] {
         use Group::*;
         match self {
-            Self::General => &[Appearance, Language],
+            Self::General => &[Appearance, Language, Updates],
             Self::Editor => &[Font, Editing, Keys, Spelling],
             Self::Compilation => &[Compilation, Viewer, Navigation],
             Self::Files => &[Explorer, Patterns, History],
@@ -114,6 +118,7 @@ impl Group {
         match self {
             Self::Appearance => "settings.appearance",
             Self::Language => "settings.language",
+            Self::Updates => "updates.title",
             Self::Font => "settings.font_layout",
             Self::Editing => "settings.editing",
             Self::Keys => "settings.keys",
@@ -135,6 +140,7 @@ impl Group {
         match self {
             Self::Appearance => &[Theme],
             Self::Language => &[Language],
+            Self::Updates => &[CheckUpdates, CheckNow],
             Self::Font => &[Font, NoWrap],
             Self::Editing => &[Format, Equations],
             Self::Keys => &[Keys],
@@ -145,7 +151,7 @@ impl Group {
             Self::Explorer => &[Hide],
             Self::Patterns => &[Patterns],
             Self::History => &[Record, Size, Entries, MergeWindow, Exclude],
-            Self::Providers => &[Account(Service::ChatGpt), Account(Service::Api)],
+            Self::Providers => &[Account(Service::ChatGpt), Account(Service::Api), WebSearch],
             Self::References => &[Account(Service::Zotero)],
             Self::VersionControl => &[Account(Service::GitHub), GitHubSync, Git],
         }
@@ -181,6 +187,8 @@ impl Field {
         let (name, note) = match self {
             Theme => ("settings.theme", "settings.theme_note"),
             Language => ("settings.ui_language", "settings.language_note"),
+            CheckUpdates => ("updates.automatic", "updates.note"),
+            CheckNow => ("updates.check", "updates.title"),
             Font => ("settings.font", "settings.font_note"),
             NoWrap => ("settings.nowrap", "settings.nowrap_note"),
             Format => ("settings.format", "settings.format_note"),
@@ -197,6 +205,7 @@ impl Field {
             Entries => ("history.max_entries", "history.entries_note"),
             MergeWindow => ("history.window", "history.window_note"),
             Exclude => ("history.exclude", "history.exclude_note"),
+            WebSearch => ("settings.web_search", "settings.web_search_note"),
             Account(service) => {
                 let note = match service {
                     Service::ChatGpt => "settings.plan_note",
@@ -270,6 +279,8 @@ impl Field {
         let mut terms = match self {
             Self::Keys => "Vim Emacs",
             Self::Account(Service::Api) => "Responses Chat Completions",
+            Self::WebSearch => "web_search",
+            Self::CheckNow => concat!("Prism ", env!("CARGO_PKG_VERSION")),
             _ => "",
         }
         .to_owned();
@@ -338,6 +349,7 @@ mod tests {
         assert!(Field::Record.matches(Group::History, "files history", "vi"));
         assert!(Field::Keys.matches(Group::Keys, "vim", "ja"));
         assert!(Field::Account(Service::Api).matches(Group::Providers, "base url", "vi"));
+        assert!(Field::WebSearch.matches(Group::Providers, "web_search", "vi"));
         assert!(Field::Account(Service::Zotero).matches(Group::References, "zotero oauth", "vi"));
         assert!(Field::Account(Service::Api).matches(Group::Providers, "forget key", "en"));
         assert!(Field::Account(Service::ChatGpt).matches(Group::Providers, "sign out", "en"));

@@ -8,6 +8,7 @@ mod latex;
 mod model;
 mod stream;
 mod tools;
+mod web;
 mod zotero;
 
 use crate::{
@@ -51,6 +52,12 @@ pub struct Turn {
 }
 
 impl Turn {
+    fn web_search(&self) -> bool {
+        self.settings.web_search
+            && self.selected_material().is_none()
+            && tools::permits(&self.allowed, "web_search")
+    }
+
     fn journal(&self) -> Option<&str> {
         use crate::conversation::research::{Builtin, journal};
         let user = self
@@ -80,6 +87,11 @@ pub struct Approval {
 pub type LatexReply = mpsc::Sender<Result<compiler::Report>>;
 pub enum Event {
     Text(String),
+    /// Add provider-supplied links to already streamed text in the same reply.
+    Citations {
+        original: String,
+        linked: String,
+    },
     Usage(u64, u64),
     /// Live tool calls. Only completed results go into the conversation.
     Activity(Vec<String>),
@@ -117,7 +129,6 @@ struct Worker {
     sender: Sender<Event>,
     turn: Turn,
 }
-const MAX_TURNS: usize = 32;
 
 impl Worker {
     fn check(&self) -> Result<()> {
@@ -192,11 +203,11 @@ impl Worker {
         self.check()?;
         let mut seen = HashSet::new();
         let mut hook = latex::Hook::default();
-        for step in 0..MAX_TURNS {
+        loop {
             self.check()?;
             // Refresh long-running ChatGPT turns on the worker, outside the
             // asynchronous runtime (OAuth uses reqwest's blocking client).
-            if step > 0 && model.plan {
+            if model.plan && !seen.is_empty() {
                 key = zeroize::Zeroizing::new(auth::connection(&self.turn.settings)?.1);
             }
             let sample = rt.block_on(model.sample(&key, self, hook.stopped))?;
@@ -207,23 +218,25 @@ impl Worker {
                 !hook.stopped,
                 "Stopped after repeated compilation errors. See the build log."
             );
-            ensure!(
-                step + 1 < MAX_TURNS,
-                "Reached the 32-step agent limit. Continue in another message."
-            );
             for call in &sample.calls {
                 ensure!(
                     seen.insert(call.id.clone()),
                     "Repeated tool call ID. No call in the repeated batch was executed."
                 );
             }
-            let results = self.execute(&sample.calls, &mut hook)?;
+            let results = self.execute(&sample.calls, &mut hook, |query| {
+                rt.block_on(model.chat_search(&key, self, query))
+            })?;
             model.append(sample, results)?;
         }
-        bail!("Reached the agent step limit")
     }
 
-    fn execute(&self, calls: &[stream::Call], hook: &mut latex::Hook) -> Result<Vec<Output>> {
+    fn execute(
+        &self,
+        calls: &[stream::Call],
+        hook: &mut latex::Hook,
+        search: impl Fn(&str) -> Result<Output>,
+    ) -> Result<Vec<Output>> {
         let permission_mode = self.turn.permission_mode;
         let tools = calls
             .iter()
@@ -233,6 +246,14 @@ impl Worker {
                     tool.allowed_in(permission_mode),
                     "This action is unavailable in Read only mode."
                 );
+                if matches!(tool, Tool::WebSearch(_)) {
+                    ensure!(
+                        self.turn.web_search()
+                            && self.turn.settings.provider == Provider::Compatible
+                            && !self.turn.settings.use_responses,
+                        "web_search is unavailable as a local function for this request."
+                    );
+                }
                 Ok(tool)
             })
             .collect::<Vec<_>>();
@@ -277,6 +298,7 @@ impl Worker {
             } else {
                 vec![match &tools[i] {
                     Err(e) => Err(anyhow::anyhow!("{e:#}")),
+                    Ok(Tool::WebSearch(args)) => search(&args.query),
                     Ok(tool) => self.invoke(tool),
                 }]
             };
@@ -331,12 +353,22 @@ pub fn start(
 }
 
 pub fn check_runtime() -> Result<()> {
-    let registry = tools::list(&[], true, false, PermissionMode::AskForApproval, false);
+    let registry = tools::list(
+        &[],
+        true,
+        false,
+        PermissionMode::AskForApproval,
+        false,
+        true,
+    );
     // Windows intentionally omits the Bash tool from the public registry.
     let expected_tools = if cfg!(target_os = "windows") { 7 } else { 8 };
     ensure!(
-        registry.len() == expected_tools
-            && registry.iter().all(|t| t["parameters"]["type"] == "object"),
+        registry.len() == expected_tools + 1
+            && registry[expected_tools]["type"] == "web_search"
+            && registry[..expected_tools]
+                .iter()
+                .all(|t| t["parameters"]["type"] == "object"),
         "Invalid tool registry"
     );
     let mut frames = stream::Frames::default();

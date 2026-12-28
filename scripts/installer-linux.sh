@@ -40,7 +40,7 @@ Architecture: amd64
 Maintainer: Hieu Nguyen <41591244+hieunguyen1053@users.noreply.github.com>
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: $deps
-Recommends: bubblewrap, libsecret-1-0
+Recommends: bubblewrap, libsecret-1-0, pkexec
 Homepage: https://prism.logitropic.com
 Description: Native LaTeX editor with live PDF preview
  Write, compile and review manuscripts in Prism. Includes Tectonic,

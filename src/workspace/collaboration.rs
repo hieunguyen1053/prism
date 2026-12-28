@@ -49,6 +49,12 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn can_restart(&self, cx: &App) -> bool {
+        !self.busy
+            && self.staging.message.read(cx).value().trim().is_empty()
+            && self.discussions.field.read(cx).value().trim().is_empty()
+    }
+
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         Self {
             page: Page::Changes,

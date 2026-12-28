@@ -5832,7 +5832,7 @@ dependencies = [
 
 [[package]]
 name = "prism"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anydoc",
  "anyhow",
@@ -5874,6 +5874,7 @@ dependencies = [
  "same-file",
  "schemars",
  "security-framework",
+ "semver",
  "serde",
  "serde_json",
  "sha1",

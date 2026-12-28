@@ -70,6 +70,10 @@ pub struct Picker {
 }
 
 impl Picker {
+    pub(crate) fn can_restart(&self) -> bool {
+        !self.github.cloning && self.setup.is_none()
+    }
+
     pub fn new(
         store: Store,
         settings: Settings,
@@ -77,6 +81,7 @@ impl Picker {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        crate::updates::track_picker(cx.weak_entity(), cx);
         let focus = cx.focus_handle();
         focus.focus(w, cx);
         let folder = store
@@ -434,6 +439,7 @@ impl Render for Picker {
                     .w_full()
                     .h(px(36.)),
             )
+            .children(crate::updates::notice(p, cx))
             .when_some(self.setup.as_ref(), |d, setup| {
                 d.child(self.creation_dialog(setup, p, w, cx))
             })

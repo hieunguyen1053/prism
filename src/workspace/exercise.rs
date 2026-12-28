@@ -17,7 +17,9 @@ impl Workspace {
         self.save_settings(cx);
         cx.spawn_in(w, async move |this, cx| {
             let mut d = Driver::new(this, cx);
-            let result = if dir.join("design-activity").is_file() {
+            let result = if dir.join("updates-activity").is_file() {
+                Self::exercise_updates(&mut d).await
+            } else if dir.join("design-activity").is_file() {
                 Self::exercise_design(&mut d).await
             } else if dir.join("language-activity").is_file() {
                 Self::exercise_language(&mut d).await
@@ -63,6 +65,48 @@ impl Workspace {
         })
         .detach();
     }
+    async fn exercise_updates(d: &mut Driver<'_, Self>) -> Result<()> {
+        use crate::conversation::Role;
+        d.until("initial preview", |s, _| s.build.job.is_none())
+            .await?;
+        crate::updates::exercise::notification(d).await?;
+        d.change(|s, w, cx| {
+            s.settings.theme = "Dark".into();
+            s.p(w).apply(w, cx);
+            s.restyle(w, cx);
+            s.chat
+                .set("Search the web for a public source.".into(), w, cx);
+        })?;
+        crate::updates::exercise::busy_and_cancel(d).await?;
+        d.change(|s, w, cx| {
+            s.settings.model = "web-ui".into();
+            s.settings.use_responses = true;
+            s.submit_chat(w, cx);
+        })?;
+        d.until("hosted search with links", |s, _| {
+            !s.chat.busy() && !s.chat.animating()
+        })
+        .await?;
+        ensure!(
+            d.read(|s, _| {
+                let messages = &s.chat.current.messages;
+                s.chat.error.is_empty()
+                    && messages.iter().any(|message| {
+                        message.role == Role::Tool
+                            && message.text.starts_with("web_search")
+                            && message.detail.contains("Prism open literature")
+                    })
+                    && messages.last().is_some_and(|message| {
+                        message.role == Role::Assistant
+                            && message.text.contains("https://example.org/study")
+                    })
+            })?,
+            "Chat must show the web activity and cited reply"
+        );
+        d.shot("web-search")?;
+        Ok(())
+    }
+
     async fn exercise(d: &mut Driver<'_, Self>) -> Result<()> {
         let root = sandbox()?.join("projects/sample");
         let main = root.join("main.tex");
@@ -405,6 +449,24 @@ impl Workspace {
         let mut prefs = Driver::new(view, &mut settings_cx);
         prefs.frame().await?;
         prefs.shot("settings-window")?;
+        ensure!(prefs.read(|s, _| s.has_control("Check for Updates…"))?);
+        for enabled in [false, true] {
+            prefs.setting("Check for updates automatically").await?;
+            d.until("live update preference", |s, _| {
+                s.settings.automatic_update_checks == enabled
+            })
+            .await?;
+        }
+        prefs.setting("settings.integrations").await?;
+        prefs.shot("settings-integrations")?;
+        for enabled in [false, true] {
+            prefs.setting("Web search").await?;
+            d.until("live search preference", |s, _| {
+                s.settings.web_search == enabled
+            })
+            .await?;
+        }
+        prefs.setting("settings.general").await?;
         d.shot("settings-parent")?;
         let sample = d.cx.update(|w, _| w.render_to_image())??;
         let paper = sample.get_pixel(sample.width() * 84 / 100, sample.height() * 14 / 100);

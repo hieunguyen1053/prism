@@ -160,6 +160,15 @@ impl SettingsWindow {
             Field::Zoom => toggle!("pdf-zoom", pdf_zoom_shortcuts),
             Field::Hide => toggle!("filter", hide_files),
             Field::Record => toggle!("local-history", local_history.enabled),
+            Field::WebSearch => toggle!("web-search", web_search),
+            Field::CheckUpdates => toggle!("check-updates", automatic_update_checks),
+            Field::CheckNow => line(p)
+                .justify_between()
+                .child(title(concat!("Prism ", env!("CARGO_PKG_VERSION"))).text_color(p.text))
+                .child(
+                    action("check-for-updates", name, p)
+                        .on_click(|_, _, cx| crate::updates::check(cx)),
+                ),
             Field::Size => number(&self.prefs.history.size),
             Field::Entries => number(&self.prefs.history.entries),
             Field::MergeWindow => number(&self.prefs.history.window),

@@ -34,6 +34,7 @@ mod storage;
 mod synctex;
 mod table;
 mod ui;
+mod updates;
 mod vcs;
 mod workspace;
 mod zotero;
@@ -100,6 +101,7 @@ fn main() {
         store.get::<Settings>("preferences").language.init(cx);
         gpui_component::init(cx);
         menus::init(store.clone(), cx);
+        updates::init(store.clone(), cx);
         let mut paths = std::env::args_os()
             .skip(1)
             .map(PathBuf::from)

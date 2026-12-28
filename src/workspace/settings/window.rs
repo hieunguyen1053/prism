@@ -406,7 +406,8 @@ impl Render for SettingsWindow {
             .on_action(|_: &crate::ShowSettings, _, _| {})
             .on_action(cx.listener(Self::find_settings))
             .map(|root| crate::menus::window(root, p, w, cx))
-            .child(self.render_settings(p, w, cx));
+            .child(self.render_settings(p, w, cx))
+            .children(crate::updates::notice(p, cx));
         if let Some((key, at)) = self.menu {
             root = root.child(self.dropdown(key, at, p, w, cx));
         }

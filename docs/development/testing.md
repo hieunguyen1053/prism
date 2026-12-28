@@ -43,6 +43,18 @@ On macOS, run `scripts/test-gui.sh target/debug/prism zotero` after the visual t
 
 For an optional live check, run `scripts/prism test --locked --features visual-tests -- live_public_zotero --ignored`. This contacts a public Zotero library and needs no account or API key.
 
+## Test assistant tools and updates
+
+**Unreleased · Prism 1.0.2**
+
+The worker tests use a loopback provider. They cover zero-based starts, a 40-round turn, native Responses search with stateless replay, Chat Completions search, citations and provider errors. They need no model credentials.
+
+When changing the ChatGPT request, compare the hosted tool with the [Codex web search specification](https://github.com/openai/codex/blob/c38deaad741577294d6fc4769532ec6c3d07dc79/codex-rs/core/src/tools/hosted_spec.rs) and the [OpenAI web search guide](https://developers.openai.com/api/docs/guides/tools-web-search/). Keep the hosted tool alongside the local function namespace. Only local function calls should produce a function result from Prism.
+
+Run `scripts/prism test --locked updates::` for release filtering, checksum validation and platform tests. The optional `scripts/prism test --locked public_package_integrity -- --ignored` downloads the current public installer to temporary storage and checks its bytes without running it.
+
+On Apple Silicon, run `scripts/prism package` and `scripts/installer-macos.sh` once, then `scripts/prism test --locked stage_and_swap_packaged_dmg -- --ignored`. The test mounts the local DMG read-only, verifies the staged bundle, runs its offline self-check with a temporary profile and swaps a disposable app in `.work/`.
+
 ## Disk maintenance
 
 Use `scripts/disk-maintenance.sh status` to check usage and `scripts/disk-maintenance.sh dry-run` to preview cleanup. Run `scripts/disk-maintenance.sh auto` after each stage. Defer cleanup during builds. Verify that a recorded process has exited before removing a stale lock. The runner marks active GUI sessions so maintenance can keep the temporary project and TeX cache until the exercise finishes. Preserve `dist/` and never clean other projects or global caches.
@@ -54,7 +66,7 @@ GitHub Actions checks all three desktop targets on pull requests and pushes to m
 | Platform | Installer step after packaging | Verification |
 | --- | --- | --- |
 | Apple Silicon | `scripts/installer-macos.sh` with macOS disk image tools | Mount the DMG, copy the app, verify its signature and run offline self-checks. |
-| Windows x64 | `.\scripts\installer-windows.ps1` with PowerShell 7, NSIS and Python 3 | A disposable CI runner installs twice, runs self-checks and tests removal with a temporary profile. |
+| Windows x64 | `.\scripts\installer-windows.ps1` with PowerShell 7, NSIS and Python 3 | A disposable CI runner stages an update, checks that staging leaves the installed app alone, installs twice, runs self-checks and tests removal with a temporary profile. |
 | Ubuntu 24.04 amd64 | `scripts/installer-linux.sh` with Python 3, dpkg-dev and desktop-file-utils | Verify the extracted DEB. CI also installs, reinstalls and removes the package. |
 
 ## Publish a stable release

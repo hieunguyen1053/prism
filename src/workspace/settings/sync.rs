@@ -69,7 +69,7 @@ impl Workspace {
                 Provider::ChatGPT => was.chatgpt_account != self.settings.chatgpt_account,
                 Provider::Compatible => was.base_url != self.settings.base_url,
             };
-        if switched {
+        if switched || (was.web_search && !self.settings.web_search) {
             if self.chat.busy() {
                 self.stop_agent(cx);
             }

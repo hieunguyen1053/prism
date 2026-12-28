@@ -195,7 +195,7 @@ pub fn format_tex(text: &str, root: &Path) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-// This local build has no public update channel. Check the installed helpers
+// This local diagnostic checks the installed helpers
 // against the versions pinned for this release, without contacting a server.
 pub fn check_versions() -> Result<()> {
     for (name, expected) in [
@@ -247,5 +247,6 @@ pub fn self_check() -> Result<()> {
     );
     println!("Tectonic, tex-fmt, MuPDF, SyncTeX, AnyDoc and PDF Inspector ready");
     crate::agent::check_runtime()?;
+    println!("Prism {}", env!("CARGO_PKG_VERSION"));
     Ok(())
 }

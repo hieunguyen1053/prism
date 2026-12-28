@@ -147,6 +147,29 @@ pub enum Document {
     Pdf(Vec<u8>, PdfClassification),
 }
 
+/// Keep displayed line numbers and resume offsets aligned with the editor.
+/// A zero count requests the default window, including its partial-read guard.
+pub(crate) fn line_window(offset: Option<usize>, limit: Option<usize>) -> (usize, usize) {
+    let start = offset.unwrap_or(1).max(1);
+    let count = limit.filter(|&n| n != 0).unwrap_or(2000).min(4000);
+    (start, count)
+}
+
+/// Some strict tool adapters fill unused numeric fields with zero instead of
+/// null. Keep explicit page ranges and treat an offset of zero on a PDF as the
+/// first page when no range was supplied.
+pub(crate) fn page_selection(
+    pdf: bool,
+    offset: Option<usize>,
+    pages: Option<&str>,
+) -> Option<&str> {
+    if pdf && offset == Some(0) {
+        pages.or(Some("0"))
+    } else {
+        pages.filter(|page| pdf || page.trim() != "0")
+    }
+}
+
 impl Document {
     pub fn parse(path: &Path, bytes: Vec<u8>) -> Result<Self> {
         // A valid LaTeX source can mention the %PDF- signature in a comment.
@@ -194,20 +217,19 @@ impl Document {
         check: impl Fn() -> Result<()>,
     ) -> Result<Output> {
         check()?;
+        let pages = page_selection(matches!(self, Self::Pdf(..)), offset, pages);
         ensure!(
             pages.is_none() || matches!(self, Self::Pdf(..)),
             "pages is for PDFs only"
         );
         ensure!(
-            offset.is_none() && limit.is_none()
+            offset.unwrap_or(0) == 0 && limit.unwrap_or(0) == 0
                 || matches!(self, Self::Text(_) | Self::Markdown(_)),
             "offset and limit are for text. Use pages to select PDF pages."
         );
         match self {
             Self::Text(text) | Self::Markdown(text) => {
-                let start = offset.unwrap_or(1);
-                let count = limit.unwrap_or(2000);
-                ensure!(start > 0 && count > 0, "offset and limit must be positive");
+                let (start, count) = line_window(offset, limit);
                 let mut out = String::new();
                 let mut partial = false;
                 let mut lines = text.lines().enumerate().skip(start - 1).peekable();
@@ -223,8 +245,8 @@ impl Document {
                 for (i, line) in lines {
                     let n = i + 1;
                     let capped = out.len() + line.len() + 20 > MAX_RESULT;
-                    if n - start >= count.min(4000) || capped {
-                        partial = n - start < count.min(4000) || limit.is_none() || count > 4000;
+                    if n - start >= count || capped {
+                        partial = n - start < count || limit != Some(count);
                         if n == start {
                             let end = line.floor_char_boundary(MAX_RESULT - 256);
                             out.push_str(&format!(
@@ -264,7 +286,7 @@ pub fn pdf_summary(info: &PdfClassification) -> String {
     )
 }
 
-fn page_range(pages: &str, total: u32) -> Result<std::ops::Range<u32>> {
+pub(crate) fn page_range(pages: &str, total: u32) -> Result<std::ops::Range<u32>> {
     let parse = |s: &str| -> Result<u32> {
         let s = s.trim();
         ensure!(
@@ -276,9 +298,11 @@ fn page_range(pages: &str, total: u32) -> Result<std::ops::Range<u32>> {
     let (first, last) = pages.split_once('-').unwrap_or((pages, pages));
     let (first, last) = (parse(first)?, parse(last)?);
     ensure!(
-        first >= 1 && first <= last && last <= total,
-        "Choose pages within 1-{total}"
+        first <= last && last.max(1) <= total,
+        "Choose pages within 1-{total} (0 also selects the first page)"
     );
+    // Accept 0, 0-0 and 0-N without shifting existing one-based endpoints.
+    let (first, last) = (first.max(1), last.max(1));
     ensure!(
         last - first < PAGE_LIMIT,
         "Read at most {PAGE_LIMIT} pages per call"

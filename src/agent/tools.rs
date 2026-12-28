@@ -76,9 +76,25 @@ macro_rules! registry {
     };
 }
 
+#[derive(Deserialize, Serialize, JsonSchema, Debug)]
+#[serde(untagged)]
+pub(crate) enum Pages {
+    Number(u32),
+    Range(String),
+}
+
+impl Pages {
+    pub fn selection(&self) -> std::borrow::Cow<'_, str> {
+        match self {
+            Self::Number(n) => n.to_string().into(),
+            Self::Range(s) => s.as_str().into(),
+        }
+    }
+}
+
 registry! {
-    Read { file_path: String, offset: Option<usize>, limit: Option<usize>, pages: Option<String> }
-        => "Read project files, external_N/ files or exact attachment references. Text and converted Markdown use 1-based offset and limit (default 2000, maximum 4000). Office, OpenDocument, RTF, EPUB and CSV convert locally. For raw editable CSV, set offset=1 and a limit. Images return visual content. PDF pages always include images. Use pages like '3' or '3-5' (1-based, max 20 pages). Required above 10 pages. Never use a script to extract documents.";
+    Read { file_path: String, offset: Option<usize>, limit: Option<usize>, pages: Option<Pages> }
+        => "Read project files, external_N/ files or exact attachment references. Text and converted Markdown use 1-based line numbers. offset=0 or 1 starts at the first line. limit is a line count (0 or omitted: 2000, maximum 4000). Office, OpenDocument, RTF, EPUB and CSV convert locally. For raw editable CSV, set offset and limit. Images return visual content. For PDFs use pages like 3 or '3-5' (1-based, 0 also means page 1, max 20 pages). Required above 10 pages. Each page includes its image. Never use a script to extract documents.";
     Write { file_path: String, content: String }
         => "Create or replace a complete editable text file inside this project. A current Read is required before overwriting a file. Prefer Edit for partial changes.";
     Edit { file_path: String, old_string: String, new_string: String, replace_all: Option<bool> }
@@ -87,6 +103,8 @@ registry! {
         => "List relative project and additional read-only folder paths matching a glob, such as **/*.tex.";
     Grep { pattern: String, glob: Option<String>, ignore_case: Option<bool> }
         => "Search text sources with a regular expression, optionally constrained by a glob and case-insensitive matching.";
+    WebSearch as "web_search" { query: String }
+        => "Search the public web through the selected provider. Use a concise public query without private source text. Cite the returned source links. If the provider cannot search, report the error.";
     UpdatePlan as "update_plan" { explanation: Option<String>, plan: Vec<PlanStep> }
         => "Track a multi-step task in the author's chat. Send the full ordered list each time, with at most one in_progress step. Mark finished steps completed. The optional explanation describes a change in approach.";
     RequestUserInput as "request_user_input" { questions: Vec<InputQuestion> }
@@ -111,9 +129,11 @@ pub(super) fn list(
     plan: bool,
     permission_mode: PermissionMode,
     zotero: bool,
+    web_search: bool,
 ) -> Vec<Value> {
     let items = definitions().into_iter().filter(|(name, _, _)| {
         permits(allowed, name)
+            && (*name != "web_search" || (web_search && !responses))
             && (zotero || !name.starts_with("Zotero"))
             && (SHELL_SUPPORTED || *name != "Bash")
             && (permission_mode != PermissionMode::ReadOnly || !matches!(*name, "Edit" | "Write" | "Bash" | "ZoteroImport"))
@@ -126,13 +146,23 @@ pub(super) fn list(
             json!({"type":"function","function":function})
         }
     }).collect::<Vec<_>>();
-    if plan && !items.is_empty() {
+    let mut tools = if plan && !items.is_empty() {
         vec![
             json!({"type":"namespace","name":"prism","description":"Read and edit the author's local LaTeX project in Prism.","tools":items}),
         ]
     } else {
         items
+    };
+    // Like Codex's hosted tools, web search is a sibling of the function
+    // namespace. The provider executes it inside the Responses request.
+    if responses && web_search && permits(allowed, "web_search") {
+        tools.push(if plan {
+            json!({"type":"web_search","external_web_access":true})
+        } else {
+            json!({"type":"web_search"})
+        });
     }
+    tools
 }
 
 impl Tool {
@@ -172,17 +202,32 @@ impl Tool {
     pub fn label(&self) -> String {
         match self {
             Self::Read(r) => {
-                if let Some(range) = &r.pages {
+                let pdf = r
+                    .file_path
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"));
+                let range = r.pages.as_ref().map(Pages::selection);
+                let selection = crate::reader::page_selection(pdf, r.offset, range.as_deref());
+                if let Some(range) = selection {
+                    let range = match crate::reader::page_range(range, u32::MAX) {
+                        Ok(pages) if pages.len() == 1 => pages.end.to_string(),
+                        Ok(pages) => format!("{}-{}", pages.start + 1, pages.end),
+                        Err(_) => range.to_owned(),
+                    };
                     format!("{} · pages {range}", r.file_path)
-                } else if r.offset.is_some() || r.limit.is_some() {
-                    let start = r.offset.unwrap_or(1);
-                    let end = start.saturating_add(r.limit.unwrap_or(2000).saturating_sub(1));
+                } else if !pdf && (r.offset.is_some() || r.limit.is_some()) {
+                    let (start, count) = crate::reader::line_window(r.offset, r.limit);
+                    let end = start.saturating_add(count - 1);
                     format!("{} · lines {start}–{end}", r.file_path)
                 } else {
                     r.file_path.clone()
                 }
             }
             Self::ZoteroSearch(a) => a.query.clone(),
+            Self::WebSearch(a) => {
+                let query = a.query.trim().lines().next().unwrap_or_default();
+                query[..query.floor_char_boundary(240)].to_owned()
+            }
             Self::ZoteroGetItem(a) => format!("{} · {}", a.library_id, a.item_key),
             Self::ZoteroImport(a) => format!("{} · {}", a.library_id, a.item_key),
             Self::Edit(e) => e.file_path.clone(),
@@ -202,8 +247,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn read_accepts_zero_in_the_wire_schema_and_labels_the_first_result() -> Result<()> {
+        for (file, pages, expected) in [
+            ("a.tex", json!(0), "a.tex · lines 1–2000"),
+            ("a.PDF", json!(0), "a.PDF · pages 1"),
+            ("a.pdf", json!("0-2"), "a.pdf · pages 1-2"),
+            ("a.pdf", Value::Null, "a.pdf · pages 1"),
+        ] {
+            let args = json!({"file_path":file, "offset":0, "limit":0, "pages":pages});
+            assert_eq!(
+                Tool::parse("Read", &args.to_string(), &[])?.label(),
+                expected
+            );
+        }
+        for field in ["offset", "limit", "pages"] {
+            let mut args = json!({"file_path":"a.tex"});
+            args[field] = json!(-1);
+            assert!(Tool::parse("Read", &args.to_string(), &[]).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn schemas_match_dispatch_and_tool_restrictions() -> Result<()> {
-        let schemas = list(&[], true, false, PermissionMode::AskForApproval, false);
+        let schemas = list(
+            &[],
+            true,
+            false,
+            PermissionMode::AskForApproval,
+            false,
+            false,
+        );
         let names = schemas
             .iter()
             .map(|s| s["name"].as_str().unwrap())
@@ -282,6 +356,7 @@ mod tests {
             false,
             PermissionMode::ReadOnly,
             false,
+            true,
         );
         assert_eq!(scoped.len(), 2);
         assert_eq!(scoped[1]["function"]["name"], "Grep");
@@ -291,7 +366,8 @@ mod tests {
                 true,
                 true,
                 PermissionMode::FullAccess,
-                false
+                false,
+                true
             )
             .is_empty()
         );
