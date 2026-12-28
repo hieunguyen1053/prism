@@ -2,7 +2,7 @@
 title: "Design system"
 description: "Choose colors, controls and interaction states for Prism in light and dark themes."
 order: 7
-status: unreleased
+status: published
 ---
 
 ## Choose a color by purpose

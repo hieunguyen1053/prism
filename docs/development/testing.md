@@ -60,6 +60,6 @@ GitHub Actions checks all three desktop targets on pull requests and pushes to m
 ## Publish a stable release
 
 1. Check the package version in `Cargo.toml` and the macOS build number in `packaging/Info.plist`. Add English notes under `packaging/releases/<version>.md` and confirm the signing details in `scripts/release-assets.sh`.
-2. Wait for the desktop checks on the release changes. Push the matching tag, such as `v1.0.0`, at the reviewed commit. The release workflow builds all three installers and compares their hashes with the values from each runner.
+2. Wait for the desktop checks on the release changes. Push the matching tag, such as `v1.0.1`, at the reviewed commit. The release workflow builds all three installers and compares their hashes with the values from each runner.
 3. GitHub Actions creates a draft, downloads its assets and verifies `SHA256SUMS.txt` before publishing. If verification fails, inspect the draft and workflow logs before retrying. The workflow will not overwrite a published release.
-4. Verify the public installers and checksums before merging the website changes. Update the download links, screenshots and [guide availability](/docs/development/writing-documentation#mark-availability) together.
+4. Verify the public installers and checksums before publishing website changes. Update the download links, screenshots and [guide availability](/docs/development/writing-documentation#mark-availability) together.
