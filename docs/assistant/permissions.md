@@ -15,11 +15,9 @@ status: published
 
 On macOS and Linux, **Ask for approval** runs approved Bash commands in a read-only project sandbox. Linux requires `bubblewrap` for this tool. Windows does not expose Bash.
 
-**Unreleased · Prism 1.0.2** — [Web search](/docs/assistant/providers#search-the-web) is available in regular chats, including **Read only**, without a separate approval prompt. To turn it off, open **Settings → Integrations** and disable **Web search**. This stops an active assistant reply. Tasks restricted to selected research material omit this tool.
+[Web search](/docs/assistant/providers#search-the-web) is available in regular chats, including **Read only**, without a separate approval prompt. To turn it off, open **Settings → Integrations** and disable **Web search**. This stops an active assistant reply. Tasks restricted to selected research material omit this tool.
 
 ## Check access when returning to a chat
-
-
 
 Hover over the shield in the composer to check the current mode. **Full access** requires confirmation and shows a warning while active. Press **Esc** at the prompt to keep your previous mode.
 

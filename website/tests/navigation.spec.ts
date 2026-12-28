@@ -21,6 +21,7 @@ test('download help links to verification and the relevant first-run prompts', a
   const help = page.locator('#download');
   for (const [link, section, instruction] of [
     ['Verify your download', 'verify-the-download', 'SHA256SUMS.txt'],
+    ['in-app updates', 'update-from-prism', 'Update and restart'],
     ['macOS Gatekeeper', 'macos', 'Open Anyway'],
     ['Windows SmartScreen', 'windows', 'Run anyway'],
   ]) {

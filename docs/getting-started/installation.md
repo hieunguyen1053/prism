@@ -1,17 +1,17 @@
 ---
 title: "Install Prism"
-description: "Verify the Prism 1.0.1 installer and open Prism for the first time on macOS, Windows or Ubuntu."
+description: "Verify the Prism 1.0.2 installer and open Prism for the first time on macOS, Windows or Ubuntu."
 order: 1
 status: published
 ---
 
-The [Prism 1.0.1 installers](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.1) are unsigned. Your computer may ask you to approve Prism the first time you open it. Only continue if you trust the source. **Stop if your system reports malware or a damaged file.**
+The [Prism 1.0.2 installers](https://github.com/hieunguyen1053/prism/releases/tag/v1.0.2) are unsigned. Your computer may ask you to approve Prism the first time you open it. Only continue if you trust the source. **Stop if your system reports malware or a damaged file.**
 
-**Upgrading from Alpha 1?** Save your work, quit Prism and back up important projects. After installing, open the folder containing your main TeX file. There is no need to import your manuscripts.
+**Upgrading from 1.0.1 or earlier?** Save your work, quit Prism and back up important projects. Use the installer below once, then reopen the folder containing your main TeX file. You can [update from Prism](#update-from-prism) for future releases.
 
 ## Verify the download
 
-1. Download [SHA256SUMS.txt](https://github.com/hieunguyen1053/prism/releases/download/v1.0.1/SHA256SUMS.txt) and the installer for [macOS](#macos), [Windows](#windows) or [Ubuntu](#ubuntu).
+1. Download [SHA256SUMS.txt](https://github.com/hieunguyen1053/prism/releases/download/v1.0.2/SHA256SUMS.txt) and the installer for [macOS](#macos), [Windows](#windows) or [Ubuntu](#ubuntu).
 2. Run the checksum command in your platform’s section below, in the folder where you saved the installer.
 3. Compare the 64 characters of the SHA-256 hash with the line for that filename in `SHA256SUMS.txt`. Uppercase and lowercase letters are equivalent.
 
@@ -19,12 +19,12 @@ The [Prism 1.0.1 installers](https://github.com/hieunguyen1053/prism/releases/ta
 
 ## macOS
 
-[Download for Apple Silicon (DMG)](https://github.com/hieunguyen1053/prism/releases/download/v1.0.1/Prism-1.0.1-macOS-arm64.dmg)
+[Download for Apple Silicon (DMG)](https://github.com/hieunguyen1053/prism/releases/download/v1.0.2/Prism-1.0.2-macOS-arm64.dmg)
 
 In Terminal, [verify the download](#verify-the-download) before opening the disk image.
 
 ```sh
-shasum -a 256 Prism-1.0.1-macOS-arm64.dmg
+shasum -a 256 Prism-1.0.2-macOS-arm64.dmg
 ```
 
 Open the DMG and drag **Prism** to **Applications**. Replace the previous copy if you are upgrading. Eject the disk image, then open **Prism** from **Applications**.
@@ -42,21 +42,21 @@ The option appears for [about an hour after the first attempt](https://support.a
 
 ## Windows
 
-[Download for Windows 11 x64 (Setup EXE)](https://github.com/hieunguyen1053/prism/releases/download/v1.0.1/Prism-1.0.1-Windows-x64-Setup.exe)
+[Download for Windows 11 x64 (Setup EXE)](https://github.com/hieunguyen1053/prism/releases/download/v1.0.2/Prism-1.0.2-Windows-x64-Setup.exe)
 
 In PowerShell, [verify the download](#verify-the-download).
 
 ```powershell
-(Get-FileHash .\Prism-1.0.1-Windows-x64-Setup.exe -Algorithm SHA256).Hash
+(Get-FileHash .\Prism-1.0.2-Windows-x64-Setup.exe -Algorithm SHA256).Hash
 ```
 
-Double-click the installer and finish Setup for your account. Open **Prism** from **Start**. If you still have a **Prism Alpha** shortcut, use the new **Prism** shortcut for 1.0.1.
+Double-click the installer and finish Setup for your account. Open **Prism** from **Start**. If you still have a **Prism Alpha** shortcut, use the new **Prism** shortcut for 1.0.2.
 
 ### If SmartScreen shows “Windows protected your PC”
 
 Both Setup and Prism are unsigned. Windows may list **Unknown publisher**. Use these steps only for a SmartScreen warning about an unrecognized app. **Stop if Windows detects a threat.**
 
-1. Select **More info** and check that the filename is `Prism-1.0.1-Windows-x64-Setup.exe`.
+1. Select **More info** and check that the filename is `Prism-1.0.2-Windows-x64-Setup.exe`.
 2. If you trust the download and its checksum matches, select **Run anyway**.
 3. Finish Setup and open **Prism** from **Start**.
 
@@ -66,27 +66,27 @@ If Windows reports a missing `VCRUNTIME` or `MSVCP` DLL, install the [Microsoft 
 
 ## Ubuntu
 
-[Download for Ubuntu 24.04 LTS amd64 (DEB)](https://github.com/hieunguyen1053/prism/releases/download/v1.0.1/Prism-1.0.1-Ubuntu-24.04-amd64.deb)
+[Download for Ubuntu 24.04 LTS amd64 (DEB)](https://github.com/hieunguyen1053/prism/releases/download/v1.0.2/Prism-1.0.2-Ubuntu-24.04-amd64.deb)
 
 Open a terminal in your download directory and [verify the download](#verify-the-download).
 
 ```sh
-sha256sum Prism-1.0.1-Ubuntu-24.04-amd64.deb
+sha256sum Prism-1.0.2-Ubuntu-24.04-amd64.deb
 ```
 
 If the checksum matches and you trust the source, use APT to install the unsigned local package or upgrade an existing `prism-latex` installation.
 
 ```sh
-sudo apt install ./Prism-1.0.1-Ubuntu-24.04-amd64.deb
+sudo apt install ./Prism-1.0.2-Ubuntu-24.04-amd64.deb
 ```
 
 Once installation finishes, open **Prism** from your applications menu or run `prism-latex`. Use a Wayland or X11 session with a compatible graphics driver.
 
 ## Update from Prism
 
-**Unreleased · Prism 1.0.2**
+Starting with Prism 1.0.2, you can check for a new version, install it and reopen your projects from inside the app.
 
-In-app updates start with Prism 1.0.2. Earlier versions need a one-time upgrade using the installer for your platform.
+![General settings showing automatic update checks, the installed version and the Check for Updates button](/update-settings.png)
 
 1. Wait for the new version notification or choose **Help → Check for Updates…**. You can also check from **Settings → General → Updates** next to the installed version. Select **Release notes** to review the changes. Closing the notification skips automatic reminders for that version. You can still check manually.
 2. Finish active builds, assistant replies and sync operations in all windows. Save or clear pending chat, commit and comment drafts. Finish entering credentials in Settings, close dialogs and resolve any save conflicts.
