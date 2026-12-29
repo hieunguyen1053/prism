@@ -29,6 +29,8 @@ These shortcuts use the default keybindings.
 | Next / previous problem | F8 / ⇧F8 | F8 / Shift+F8 |
 | Settings | ⌘, | Ctrl+, |
 
+**Unreleased.** In a [separate PDF window](/docs/compilation/pdf-preview#move-the-preview-to-a-separate-window), the same Recompile shortcut works. Press **⌘W** or **Ctrl+W** there to dock the preview. Use the command palette to find **Open PDF in Separate Window**, **Dock PDF**, **Project Info** or **LaTeX Error Reference**.
+
 ## Chat and Settings
 
 Type `/` at the start of a chat message to find [commands and skills](/docs/assistant/research-tools#choose-a-command-or-skill). Type `@` to search project files. Use the arrow keys to select an item and **Enter** or **Tab** to choose it.

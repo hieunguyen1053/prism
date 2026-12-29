@@ -10,6 +10,7 @@ mod editor;
 #[cfg(feature = "visual-tests")]
 mod exercise;
 mod folding;
+mod guide;
 mod merge;
 mod outline;
 mod pictures;
@@ -115,6 +116,7 @@ enum Dialog {
     ProjectSearch,
     Search,
     Debug,
+    ErrorReference,
     GitTag(String),
     HistoryCreate(String),
     HistoryRename(timeline::Version),
@@ -169,6 +171,8 @@ pub struct Workspace {
     active: Option<usize>,
     build: BuildState,
     preview: Preview,
+    pdf_window: Option<preview::PdfWindow>,
+    pdf_opening: bool,
     panel: Panel,
     rename: dialog::rename::Rename,
     tools: Tools,
@@ -190,10 +194,12 @@ pub struct Workspace {
     dialog: Option<Dialog>,
     entry: Entity<InputState>,
     search: Entity<InputState>,
+    guide: guide::Guide,
     file_search: dialog::files::FileSearch,
     stops: Option<snippets::Stops>,
     find: Find,
     selection_input: Entity<InputState>,
+    preview_prompt: Entity<InputState>,
     chat: Chat,
     symbols: symbols::Symbols,
     settings_error: Option<String>,
@@ -288,14 +294,7 @@ impl Workspace {
             cx.notify()
         })
         .detach();
-        let selection_input = input("input.prompt", w, cx);
-        cx.subscribe_in(&selection_input, w, |s, _, e: &InputEvent, w, cx| {
-            if matches!(e, InputEvent::PressEnter { shift: false, .. }) {
-                s.send_selection(false, w, cx);
-            }
-            cx.notify();
-        })
-        .detach();
+        let selection_input = Self::new_selection_input(w, cx);
         crate::zotero::expire_session(&mut settings);
         let settings_error = crate::auth::upgrade_account(&store, &mut settings)
             .err()
@@ -342,6 +341,8 @@ impl Workspace {
             links: crate::zotero::Links::load(&store, &root),
             chat: Chat::new(&root, &store, prompt, w, cx),
             preview: Preview::new(w, cx),
+            pdf_window: None,
+            pdf_opening: false,
             root,
             store,
             settings,
@@ -374,10 +375,12 @@ impl Workspace {
             dialog: None,
             entry,
             search,
+            guide: guide::Guide::new(w, cx),
             file_search: Default::default(),
             stops: None,
             find: Find::new(w, cx),
             selection_input,
+            preview_prompt: Self::new_selection_input(w, cx),
             symbols: symbols::Symbols::new(w, cx),
             settings_error,
             notice: None,
@@ -456,6 +459,7 @@ impl Workspace {
             }
             "sessions" => this.side = Side::Chats,
             "tools" | "dark-tools" => this.show_panel(Panel::Info, cx),
+            "error-reference" | "dark-error-reference" => this.open_guide(None, w, cx),
             "citation-health" | "dark-citation-health" => {
                 this.show_panel(Panel::CitationHealth, cx)
             }
@@ -570,11 +574,15 @@ impl Workspace {
         if let Err(error) = local_history::worker::flush() {
             self.error(error, cx);
         }
+        let pdf = self.pdf_window.as_ref().map(|view| view.handle);
+        if let Some(handle) = pdf {
+            let _ = handle.update(cx, |_, child, _| child.remove_window());
+        }
         let settings = settings::current(cx).map(|(handle, _)| handle);
         if cx
             .windows()
             .iter()
-            .filter(|w| Some(**w) != settings)
+            .filter(|w| Some(**w) != settings && Some(**w) != pdf)
             .count()
             <= 1
         {
@@ -622,8 +630,10 @@ impl Workspace {
         self.citations.close_inline();
         self.menu = None;
         self.project_search.stop();
-        if matches!(d, Dialog::Commands | Dialog::Search | Dialog::ProjectSearch)
-            && self.dialog.is_none()
+        if matches!(
+            d,
+            Dialog::Commands | Dialog::Search | Dialog::ProjectSearch | Dialog::ErrorReference
+        ) && self.dialog.is_none()
         {
             self.commands.previous = w.focused(cx);
         }
@@ -647,6 +657,7 @@ impl Workspace {
                 focus_input(&self.search, w, cx);
             }
             Dialog::HistorySearch => self.start_history_search(w, cx),
+            Dialog::ErrorReference => self.start_guide(w, cx),
             Dialog::Symbols => {
                 if !self.start_symbols(w, cx) {
                     return;
@@ -695,13 +706,15 @@ impl Workspace {
         let m = e.keystroke.modifiers;
         let cmd = m.platform ^ m.control;
         if matches!(self.menu, Some((Popup::Compile, _)))
+            && self.pdf_window.is_none()
             && !m.modified()
             && matches!(key, "enter" | "space")
         {
             self.run_command(crate::menus::Command::Draft, w, cx);
+        } else if self.dialog.is_none() && self.count_key(key, w, cx) {
         } else if self.snippet_key(e, w, cx) {
         } else if key == "escape" {
-            if self.menu.take().is_some() {
+            if !self.pdf_window_menu() && self.menu.take().is_some() {
             } else if self.dialog == Some(Dialog::Symbols) {
                 self.cancel_symbols(w, cx)
             } else if self.dialog.is_some() {
@@ -709,7 +722,7 @@ impl Workspace {
             } else if self.active_tab().is_some_and(|t| t.crop.is_some()) {
                 self.toggle_crop(cx)
             } else if self.close_reference(cx) {
-            } else if self.preview.capture {
+            } else if self.preview.capture && self.pdf_window.is_none() {
                 self.toggle_capture(w, cx)
             } else if self.find.visible {
                 self.hide_search(w, cx)
@@ -736,6 +749,7 @@ impl Workspace {
                 self.dismiss(w, cx)
             } else {
                 let handled = match self.dialog {
+                    Some(Dialog::ErrorReference) => self.guide_key(key, cx),
                     Some(Dialog::Doi) => self.doi_key(key, w, cx),
                     Some(Dialog::Citations) => self.citation_key(key, w, cx),
                     _ => false,
@@ -911,7 +925,13 @@ impl Render for Workspace {
         } else {
             0.595
         };
-        let editor_width = split_width(inner, editor_ratio);
+        let expanded =
+            self.pdf_window.is_some() && self.panel == Panel::Pdf && self.versions.is_none();
+        let editor_width = if expanded {
+            width - self.sidebar_width - FRAME_GAP
+        } else {
+            split_width(inner, editor_ratio)
+        };
         if self.editor_width != editor_width
             && let Some(i) = self.active
         {
@@ -923,7 +943,7 @@ impl Render for Workspace {
         } else {
             let sidebar = self.sidebar(p, w, cx);
             let editor = self.render_editor(p, w, cx);
-            let right = self.render_right(p, w, cx);
+            let right = (!expanded).then(|| self.render_right(p, w, cx));
             row()
                 .relative()
                 .w_full()
@@ -944,21 +964,29 @@ impl Render for Workspace {
                         .rounded(px(WORKSPACE_RADIUS))
                         .overflow_hidden()
                         .child(editor)
-                        .child(
-                            col()
-                                .relative()
-                                .my(px(FRAME_GAP))
-                                .ml(px(FRAME_GAP))
-                                .mr(px(FRAME_GAP))
-                                .flex_1()
-                                .overflow_hidden()
-                                .child(right)
-                                .child(frame_edge(PANEL_RADIUS, p.code, p.border_heavy)),
-                        )
+                        .when_some(right, |r, right| {
+                            r.child(
+                                col()
+                                    .relative()
+                                    .my(px(FRAME_GAP))
+                                    .ml(px(FRAME_GAP))
+                                    .mr(px(FRAME_GAP))
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .child(right)
+                                    .child(frame_edge(PANEL_RADIUS, p.code, p.border_heavy)),
+                            )
+                        })
                         .child(frame_edge(WORKSPACE_RADIUS, p.side, p.border_heavy)),
                 )
                 .child(self.divider(Resize::Side, self.sidebar_width, cx))
-                .child(self.divider(Resize::Editor, self.sidebar_width + self.editor_width, cx))
+                .when(!expanded, |r| {
+                    r.child(self.divider(
+                        Resize::Editor,
+                        self.sidebar_width + self.editor_width,
+                        cx,
+                    ))
+                })
         };
         let mut workspace = col()
             .relative()
@@ -1027,7 +1055,7 @@ impl Render for Workspace {
         if self.dialog.is_some() {
             workspace = workspace.child(self.render_dialog(p, cx))
         }
-        if self.menu.is_some() {
+        if self.menu.is_some() && !self.pdf_window_menu() {
             workspace = workspace.child(self.render_menu(p, w, cx));
         }
         if let Some(m) = &self.notice {

@@ -87,6 +87,8 @@ impl Workspace {
         })
         .await?;
         d.shot("project-info-light")?;
+        d.change(|s, _, cx| s.show_mcp_access(cx))?;
+        d.frame().await?;
         scroll_to_access(d).await?;
         click(d, "access").await?;
         ensure!(d.read(|s, _| matches!(s.menu, Some((Popup::McpAccess, _))))?);

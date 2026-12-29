@@ -1,3 +1,4 @@
+pub mod errors;
 mod folds;
 mod problem;
 pub use problem::ProblemText;

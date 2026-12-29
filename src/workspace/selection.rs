@@ -17,8 +17,35 @@ struct Selection {
 }
 
 impl Workspace {
-    fn selection(&self, cx: &App) -> Option<Selection> {
-        if self.chat.mode != ChatMode::Maximum
+    pub(super) fn new_selection_input(
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let field = input("input.prompt", w, cx);
+        let workspace = cx.weak_entity();
+        w.subscribe(&field, cx, move |_, e: &InputEvent, w, cx| {
+            let _ = workspace.update(cx, |s, cx| {
+                if matches!(e, InputEvent::PressEnter { shift: false, .. }) {
+                    s.send_selection(false, w, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        field
+    }
+
+    fn selection_field(&self, target: &Target) -> &Entity<InputState> {
+        match target {
+            Target::Pdf(false) => &self.preview_prompt,
+            _ => &self.selection_input,
+        }
+    }
+
+    fn selection(&self, w: &Window, cx: &App) -> Option<Selection> {
+        let separate = self.is_pdf_window(w);
+        if !separate
+            && self.chat.mode != ChatMode::Maximum
             && self.tools.compare.is_none()
             && let Some((pos, range)) = &self.find.selection
             && let Some(tab) = self.active_tab().filter(|t| t.merge.is_none())
@@ -36,8 +63,9 @@ impl Workspace {
             });
         }
         for inline in [false, true] {
-            if inline && (self.chat.mode == ChatMode::Maximum || self.tools.compare.is_some())
-                || !inline && self.panel != Panel::Pdf
+            if inline
+                && (separate || self.chat.mode == ChatMode::Maximum || self.tools.compare.is_some())
+                || !inline && !separate && (self.panel != Panel::Pdf || self.pdf_window.is_some())
             {
                 continue;
             }
@@ -56,14 +84,22 @@ impl Workspace {
     }
 
     pub(super) fn dismiss_selection(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let editor = self.find.selection.take().is_some();
-        let preview = self.preview.clear_selection();
-        let inline = self.pdf_mut(true).is_some_and(Preview::clear_selection);
+        let separate = self.is_pdf_window(w);
+        let editor = !separate && self.find.selection.take().is_some();
+        let preview = (separate || self.pdf_window.is_none()) && self.preview.clear_selection();
+        let inline = !separate && self.pdf_mut(true).is_some_and(Preview::clear_selection);
         if !editor && !preview && !inline {
             return false;
         }
-        set_input(&self.selection_input, "", w, cx);
-        if self.selection_input.focus_handle(cx).is_focused(w) {
+        if preview {
+            set_input(&self.preview_prompt, "", w, cx);
+        }
+        if editor || inline {
+            set_input(&self.selection_input, "", w, cx);
+        }
+        if (preview && self.preview_prompt.focus_handle(cx).is_focused(w))
+            || ((editor || inline) && self.selection_input.focus_handle(cx).is_focused(w))
+        {
             if editor && let Some(text) = self.active_editor() {
                 text.update(cx, |s, cx| s.focus(w, cx))
             } else if let Some(pdf) = self.pdf_ref(inline) {
@@ -108,13 +144,15 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(sel) = self.selection(cx) else {
+        let Some(sel) = self.selection(w, cx) else {
             return;
         };
         let text = if proofread {
             "Proofread and fix any errors in this text".into()
         } else {
-            value(&self.selection_input, cx).trim().to_owned()
+            value(self.selection_field(&sel.target), cx)
+                .trim()
+                .to_owned()
         };
         if text.is_empty() {
             return;
@@ -123,7 +161,7 @@ impl Workspace {
             self.msg(tr!("selection.wait"), false, cx);
             return;
         }
-        set_input(&self.selection_input, "", w, cx);
+        set_input(self.selection_field(&sel.target), "", w, cx);
         match sel.target {
             Target::Editor => self.selection_prompt(&text, w, cx),
             Target::Pdf(inline) => self.pdf_ask(inline, &text, w, cx),
@@ -136,7 +174,27 @@ impl Workspace {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let selected = self.selection(cx)?;
+        self.selection_bar(w, cx)
+            .map(|bar| bar.draw(p, w, &cx.entity(), cx))
+    }
+
+    pub(super) fn selection_bar(&self, w: &Window, cx: &App) -> Option<SelectionBar> {
+        let selected = self.selection(w, cx)?;
+        Some(SelectionBar {
+            input: self.selection_field(&selected.target).clone(),
+            selected,
+        })
+    }
+}
+
+pub(super) struct SelectionBar {
+    selected: Selection,
+    input: Entity<InputState>,
+}
+
+impl SelectionBar {
+    pub(super) fn draw(&self, p: Palette, w: &Window, owner: &Entity<Workspace>, cx: &App) -> Div {
+        let selected = &self.selected;
         let from_page = matches!(selected.target, Target::Pdf(_));
         let height = if from_page { 156. } else { 302. };
         let bounds = w.viewport_size();
@@ -146,7 +204,7 @@ impl Workspace {
         if y + height > f32::from(bounds.height) - 12. {
             y = (f32::from(selected.at.y) - height - 20.).max(8.);
         }
-        let empty = value(&self.selection_input, cx).trim().is_empty();
+        let empty = value(&self.input, cx).trim().is_empty();
         let item = |id: &'static str, sym: &'static str, name: &'static str| {
             row()
                 .id(id)
@@ -161,18 +219,19 @@ impl Workspace {
         };
         let mut actions = col().w_full().py(px(4.)).child(
             item("selection-proof", "spell-check", tr!("selection.proofread"))
-                .on_click(cx.listener(|s, _, w, cx| s.send_selection(true, w, cx))),
+                .on_click(w.listener_for(owner, |s, _, w, cx| s.send_selection(true, w, cx))),
         );
         if from_page {
-            let target = selected.source;
+            let target = selected.source.clone();
             actions = actions.child(
                 item("selection-source", "file-text", tr!("selection.source"))
                     .child(spacer())
                     .child(label("dbl-click", 12., 16.).text_color(p.muted))
-                    .on_click(cx.listener(move |s, _, w, cx| {
+                    .on_click(w.listener_for(owner, move |s, _, w, cx| {
                         s.dismiss_selection(w, cx);
                         if let Some((path, line)) = &target {
-                            s.jump(path, *line, w, cx)
+                            let (path, line) = (path.clone(), *line);
+                            s.in_project(w, cx, true, move |s, w, cx| s.jump(&path, line, w, cx))
                         } else {
                             s.msg(tr!("selection.recompile"), true, cx)
                         }
@@ -210,12 +269,14 @@ impl Workspace {
                 ),
             ] {
                 actions = actions.child(item(id, sym, label).on_click(
-                    cx.listener(move |s, _, w, cx| s.prepare_passage(text, intent, w, cx)),
+                    w.listener_for(owner, move |s, _, w, cx| {
+                        s.prepare_passage(text, intent, w, cx)
+                    }),
                 ));
             }
             actions = actions.child(
                 item("verify-claim", "search", tr!("selection.verification")).on_click(
-                    cx.listener(|s, _, w, cx| {
+                    w.listener_for(owner, |s, _, w, cx| {
                         s.prepare_research(
                             crate::conversation::research::Builtin::Verification,
                             w,
@@ -225,69 +286,67 @@ impl Workspace {
                 ),
             );
         }
-        Some(
-            col()
-                .absolute()
-                .left(px(x))
-                .top(px(y))
-                .w(px(width))
-                .occlude()
-                .rounded(px(16.))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.code)
-                .text_color(p.text)
-                .overflow_hidden()
-                .shadow_lg()
-                .on_mouse_down_out(cx.listener(|s, _, w, cx| {
-                    s.dismiss_selection(w, cx);
-                }))
-                .child(
-                    row()
-                        .w_full()
-                        .h(px(45.))
-                        .px(px(12.))
-                        .gap(px(4.))
-                        .border_b_1()
-                        .border_color(p.border)
-                        .child(
-                            spacer().child(
-                                Input::new(&self.selection_input)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .text_size(px(14.))
-                                    .p_0(),
-                            ),
-                        )
-                        .child(
-                            button("send-selection")
-                                .size(px(28.))
-                                .bg(p.btn)
-                                .text_color(p.btn_text)
-                                .tooltip(tr!("chat.send"))
-                                .child(icon(
-                                    if from_page { "arrow-up" } else { "arrow-right" },
-                                    14.,
-                                ))
-                                .when(empty, |s| s.opacity(0.3))
-                                .on_click(
-                                    cx.listener(|s, _, w, cx| s.send_selection(false, w, cx)),
-                                ),
+        col()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(width))
+            .occlude()
+            .rounded(px(16.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.code)
+            .text_color(p.text)
+            .overflow_hidden()
+            .shadow_lg()
+            .on_mouse_down_out(w.listener_for(owner, |s, _, w, cx| {
+                s.dismiss_selection(w, cx);
+            }))
+            .child(
+                row()
+                    .w_full()
+                    .h(px(45.))
+                    .px(px(12.))
+                    .gap(px(4.))
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(
+                        spacer().child(
+                            Input::new(&self.input)
+                                .appearance(false)
+                                .bordered(false)
+                                .text_size(px(14.))
+                                .p_0(),
                         ),
-                )
-                .child(actions)
-                .child(
-                    label(selected.label, 12., 16.)
-                        .w_full()
-                        .font_family(MONO)
-                        .text_color(p.muted)
-                        .border_t_1()
-                        .border_color(p.border)
-                        .px(px(12.))
-                        .py(px(6.))
-                        .truncate(),
-                ),
-        )
+                    )
+                    .child(
+                        button("send-selection")
+                            .size(px(28.))
+                            .bg(p.btn)
+                            .text_color(p.btn_text)
+                            .tooltip(tr!("chat.send"))
+                            .child(icon(
+                                if from_page { "arrow-up" } else { "arrow-right" },
+                                14.,
+                            ))
+                            .when(empty, |s| s.opacity(0.3))
+                            .on_click(
+                                w.listener_for(owner, |s, _, w, cx| s.send_selection(false, w, cx)),
+                            ),
+                    ),
+            )
+            .child(actions)
+            .child(
+                label(selected.label.clone(), 12., 16.)
+                    .w_full()
+                    .font_family(MONO)
+                    .text_color(p.muted)
+                    .border_t_1()
+                    .border_color(p.border)
+                    .px(px(12.))
+                    .py(px(6.))
+                    .truncate(),
+            )
     }
 }
 

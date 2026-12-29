@@ -15,6 +15,7 @@ pub(super) struct Access {
     session: Option<Session>,
     generation: u64,
     starting: bool,
+    details_open: bool,
     expanded: bool,
     tools_open: bool,
     client: Option<Client>,
@@ -110,6 +111,7 @@ impl Workspace {
                         if let Some(offer) = session.offer()
                             && access.preview.is_none()
                         {
+                            access.details_open = true;
                             s.tools.metrics_scroll.scroll_to_bottom();
                             access.preview = Some(ListState::new(
                                 offer.preview.lines.len(),

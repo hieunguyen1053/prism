@@ -55,28 +55,35 @@ impl Item {
         }
     }
 
-    fn explanation(&self, i: usize, p: Palette) -> Div {
+    fn explanation(&self, i: usize, p: Palette, cx: &mut Context<Workspace>) -> Div {
         let mut body = col().gap(px(8.)).px(px(16.)).pb(px(12.)).flex_shrink_0();
         let guidance = self.guidance();
-        if let Some((text, url)) = guidance {
-            body = body
-                .child(label(text.to_owned(), 13., 19.).whitespace_normal())
-                .child(
-                    label(tr!("problems.learn"), 13., 18.)
-                        .id(("problem-help", i))
-                        .role(Role::Link)
-                        .aria_label(tr!("problems.overleaf"))
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(|s| s.underline())
-                        .self_start()
-                        .cursor_pointer()
-                        .text_color(p.accent)
-                        .hover(|s| s.underline())
-                        .tooltip(tip(url))
-                        .on_click(move |_, _, cx| cx.open_url(url)),
-                );
+        if let Some(text) = guidance {
+            body = body.child(label(text.to_owned(), 13., 19.).whitespace_normal());
         }
+        let topic = self.topic;
+        if let Some(article) = topic.map(Topic::article) {
+            body = body
+                .child(guide::example(true, article.before, p))
+                .child(guide::example(false, article.after, p));
+        }
+        body = body.child(
+            button(("problem-help", i))
+                .self_start()
+                .h(px(28.))
+                .text_color(p.accent)
+                .icon(icon("book-open", 14.))
+                .accessibility_label(tr!("guide.title"))
+                .child(if topic.is_some() {
+                    tr!("problems.learn")
+                } else {
+                    tr!("guide.title")
+                })
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    cx.stop_propagation();
+                    s.open_guide(topic, w, cx)
+                })),
+        );
         if !self.context.is_empty() {
             body = body.child(
                 label(self.context.clone(), 12., 17.)
@@ -301,7 +308,7 @@ impl Workspace {
                             cx,
                         );
                     }));
-                s.child(item.explanation(i, p).child(row().child(fix)))
+                s.child(item.explanation(i, p, cx).child(row().child(fix)))
             })
     }
 

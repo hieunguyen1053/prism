@@ -1,4 +1,5 @@
 use super::*;
+use crate::latex::errors::Topic;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod view;
@@ -42,6 +43,7 @@ struct Item {
     key: Key,
     title: String,
     note: Option<String>,
+    topic: Option<Topic>,
     source: &'static str,
     column: Option<usize>,
     context: String,
@@ -90,6 +92,7 @@ impl Item {
         Self {
             title,
             note: None,
+            topic: Topic::compiler(message),
             key: Key {
                 path,
                 line: d.line,
@@ -123,6 +126,7 @@ impl Item {
         Self {
             title,
             note,
+            topic: Topic::editor(&p.message),
             key: Key {
                 path: path.into(),
                 line: Some(p.line),
@@ -146,41 +150,10 @@ impl Item {
         }
     }
 
-    fn guidance(&self) -> Option<(&str, &'static str)> {
-        let message = self.key.message.trim_start_matches("! ");
-        if compiler::missing_character(message) {
-            Some((
-                tr!("problems.glyph"),
-                "https://docs.overleaf.com/troubleshooting-and-support/typesetting-non-latin-languages",
-            ))
-        } else if message.starts_with("Undefined control sequence") {
-            Some((
-                tr!("problems.command"),
-                "https://www.overleaf.com/learn/latex/Errors/Undefined_control_sequence",
-            ))
-        } else if message.starts_with("Missing $ inserted") {
-            Some((
-                tr!("problems.math"),
-                "https://www.overleaf.com/learn/latex/Errors/Missing_%24_inserted",
-            ))
-        } else if message.starts_with("Extra alignment tab") {
-            Some((
-                tr!("problems.columns"),
-                "https://www.overleaf.com/learn/latex/Errors/Extra_alignment_tab_has_been_changed_to_%5Ccr",
-            ))
-        } else if let Some(note) = self.note.as_deref() {
-            Some((
-                note,
-                "https://www.overleaf.com/learn/latex/Referencing_Figures",
-            ))
-        } else if self.key.severity == "box" {
-            Some((
-                tr!("problems.box"),
-                "https://www.overleaf.com/learn/how-to/Understanding_underfull_and_overfull_box_warnings",
-            ))
-        } else {
-            None
-        }
+    fn guidance(&self) -> Option<&str> {
+        self.note
+            .as_deref()
+            .or_else(|| self.topic.map(|t| tr!(t.article().explanation)))
     }
 
     fn location(&self) -> String {
@@ -400,7 +373,6 @@ mod tests {
         assert!(
             item.guidance()
                 .unwrap()
-                .0
                 .contains(r"\XeTeXinputnormalization=1")
         );
     }
@@ -439,8 +411,8 @@ mod tests {
             "Extra alignment tab has been changed to \\cr.",
         ] {
             let item = issue("error", message);
-            let (text, link) = item.guidance().unwrap();
-            assert!(!text.is_empty() && link.starts_with("https://www.overleaf.com/learn/"));
+            assert!(!item.guidance().unwrap().is_empty());
+            assert!(!item.topic.unwrap().article().after.is_empty());
         }
         assert!(issue("box", r"Underfull \vbox").guidance().is_some());
         assert!(issue("warning", "Unknown warning").guidance().is_none());
@@ -460,7 +432,7 @@ mod tests {
         let (title, note) = (&item.title, item.note.as_deref().unwrap());
         assert_eq!(title, "Duplicate label “eq. 1”.");
         assert_eq!(note, "Also defined at intro.tex:7. Rename one definition.");
-        assert_eq!(item.guidance().unwrap().0, note);
+        assert_eq!(item.guidance().unwrap(), note);
         assert!(item.details().contains(&format!("{title} {note}")));
     }
 
