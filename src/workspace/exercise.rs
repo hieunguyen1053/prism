@@ -39,6 +39,8 @@ impl Workspace {
                 Self::exercise_versions(&mut d).await
             } else if dir.join("timeline-activity").is_file() {
                 Self::exercise_timeline(&mut d).await
+            } else if dir.join("manuscript-activity").is_file() {
+                Self::exercise_manuscript(&mut d).await
             } else if dir.join("problems-activity").is_file() {
                 Self::exercise_problems(&mut d).await
             } else if dir.join("skills-activity").is_file() {

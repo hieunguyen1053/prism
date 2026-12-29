@@ -9,6 +9,7 @@ impl Workspace {
             s.build.job.is_none() && s.active_tab().is_some()
         })
         .await?;
+        Self::exercise_guide(d).await?;
         let path = crate::exercise::sandbox()?.join("projects/sample/chapter-problem.tex");
         let bad = "First line.\n\\prismUnknownCommand\n";
         let source = r"\documentclass{article}
@@ -55,6 +56,15 @@ impl Workspace {
                 && s.active_tab().unwrap().rel == "main.tex")?,
             "Disclosure must not jump to the closed file"
         );
+        d.click(x + 74., 365.).await?;
+        ensure!(
+            d.read(|s, _| s.dialog == Some(Dialog::ErrorReference)
+                && s.tools.problems.expanded.len() == 1
+                && s.active_tab().unwrap().rel == "main.tex")?,
+            "Learn more opens the bundled guide without navigating away"
+        );
+        d.shot("problem-guide")?;
+        d.key("escape").await?;
         d.click(x + 23., y).await?;
         ensure!(
             d.read(|s, _| s.tools.problems.expanded.is_empty())?,

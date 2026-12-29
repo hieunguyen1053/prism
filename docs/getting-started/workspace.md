@@ -18,11 +18,9 @@ For multi-file documents, use **Open Folder** on the directory containing the ma
 
 Use the clock above the PDF for [Project History](/docs/collaboration/project-history). Open the **Review** tab in the Tools panel for comments and tracked changes, or choose **Tools → Advanced Git** in the menu bar to work with commits and branches.
 
-![Project Info alongside the active LaTeX source](/tools.webp)
+**Unreleased.** Move [the live PDF to a separate window](/docs/compilation/pdf-preview#move-the-preview-to-a-separate-window) to give the editor more room or keep Tools open while you read the PDF.
 
 ## Recognize the active document
-
-
 
 The highlighted row in **Files** follows the active tab. If two tabs share a name, their labels include the project paths. Switching files scrolls the selected tab into view. A blue dot beside a filename in the tree and tab marks an unsaved edit. Hover over the name to check the path. Save the file and the dot disappears.
 
@@ -38,4 +36,15 @@ Use **File → Open File…** (⌘O or Ctrl+O) or **File → Open Folder…** (�
 
 ## Check manuscript length
 
-Open **Tools → Project Info** to see the project summary. Its eight cards count words, words in text, words in headings, words outside text, headings, figures, inline math and displayed math. Prism includes eligible text files across the project, even if the main document does not include them. Open files use the current editor contents. The total includes LaTeX command names and excludes comments.
+Open **Tools → Project Info** to see the word count. The released summary covers eligible text files across the project, including unlinked drafts and LaTeX commands.
+
+**Unreleased.** The new **Manuscript** section estimates the words in your main document and its included chapters. It follows `\input`, `\include` and `\import` in document order. Open buffers count as you type, even before saving. If the wrong file appears above the total, open your main file or add a root comment such as `% !TeX root = ../main.tex` near the top of the active chapter.
+
+![Project Info with a 100-word limit, counts for three sections and statistics for the compiled manuscript](/tools.webp)
+
+1. Start with the body text, including the abstract. Use **Word count settings** (the gear) to include headings, captions or footnotes.
+2. Enter a manuscript limit, an abstract limit or both, then choose **Confirm**. Leave either field blank to remove that limit. Prism saves the choices locally for this project. The count changes color at 90% and shows how many words exceed the limit.
+3. In **Words by section**, expand a heading to see its subsections. Each parent includes its children. Select a row to jump to the heading, including in another file.
+4. Check **Document statistics** for figures, tables, inline math, equations and the separate word categories. Run a successful full build to refresh the page count.
+
+Prism reads the LaTeX source locally. It skips comments, math, commands, labels, citations, code blocks and bibliography entries. Reusing a chapter twice counts its text twice. Generated text and custom macros can make the estimate differ from a publisher's count. If you see **Partial count**, check the listed files for missing includes, cycles or incomplete LaTeX.

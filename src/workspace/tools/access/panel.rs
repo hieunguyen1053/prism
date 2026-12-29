@@ -10,6 +10,7 @@ const TOOLS: [(&str, &str); 4] = [
 
 impl Workspace {
     pub(in crate::workspace) fn show_mcp_access(&mut self, cx: &mut Context<Self>) {
+        self.tools.access.details_open = true;
         self.show_panel(Panel::Info, cx);
         self.tools.metrics_scroll.scroll_to_bottom();
     }
@@ -130,12 +131,52 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let access = &self.tools.access;
-        let panel = col()
-            .w_full()
-            .pt(px(8.))
-            .gap(px(9.))
-            .flex_shrink_0()
-            .child(heading(tr!("mcp.title")));
+        let panel = col().w_full().pt(px(8.)).gap(px(9.)).flex_shrink_0().child(
+            row()
+                .id("mcp-details")
+                .role(Role::Button)
+                .aria_label(tr!("mcp.title"))
+                .aria_expanded(access.details_open)
+                .focusable()
+                .tab_stop(true)
+                .focus_visible(|v| v.bg(p.selected))
+                .py(px(6.))
+                .gap(px(6.))
+                .cursor_pointer()
+                .hover(|v| v.bg(p.hover))
+                .child(icon(
+                    if access.details_open {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    14.,
+                ))
+                .child(heading(tr!("mcp.title")).flex_1().truncate())
+                .child(
+                    label(
+                        if access.session.is_some() {
+                            tr!("mcp.during")
+                        } else {
+                            tr!("mcp.off")
+                        },
+                        13.,
+                        18.,
+                    )
+                    .text_color(p.secondary),
+                )
+                .tooltip(tip(tr!("mcp.title")))
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.tools.access.details_open ^= true;
+                    if s.tools.access.details_open {
+                        s.tools.metrics_scroll.scroll_to_bottom();
+                    }
+                    cx.notify()
+                })),
+        );
+        if !access.details_open {
+            return panel;
+        }
         let mut settings = self.access_setting(width, p, cx);
         let Some(session) = &access.session else {
             let mut details = col().py(px(10.)).items_start();

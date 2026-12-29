@@ -12,6 +12,8 @@ status: published
 3. Select **Copy Configuration** and follow the instructions for your app. The preview masks the temporary key. The clipboard contains the real key, so paste only into a trusted local client's private settings. Keep it out of project files, version control, logs and shared clipboards.
 4. Save the configuration and reload the client. It starts Prism with `--mcp` over [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). **Waiting for connection** changes to **Connected** when the client connects. Choose **Configure Client…** to reopen the guides for the same session.
 
+**Unreleased.** Expand **Model Context Protocol** below **Document statistics** in **Project Info**. The **Manage MCP Access…** command opens this section directly. A pending request also opens it for review.
+
 ## Configure your client
 
 | Client | Personal configuration |

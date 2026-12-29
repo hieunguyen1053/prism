@@ -85,6 +85,9 @@ commands! {
     CitationHealth => "command.citation_health";
     History => "command.history";
     Pdf => "command.pdf";
+    DetachPdf => "pdf.detach";
+    DockPdf => "pdf.dock";
+    ErrorReference => "guide.title";
     DebugInfo => "command.debug_info", "secondary-shift-d";
     PaletteSearch => "command.palette_search", "secondary-shift-p";
     NewFile => "command.new_file";
@@ -209,6 +212,8 @@ fn menus(mac: bool) -> Vec<Menu> {
             C::FocusChat.item(),
             C::NotePreview.item(),
             C::Pdf.item(),
+            C::DetachPdf.item(),
+            C::DockPdf.item(),
             C::ShowInPdf.item(),
             MenuItem::Separator,
             C::Fold.item(),
@@ -270,6 +275,7 @@ fn menus(mac: bool) -> Vec<Menu> {
         ]),
     ]);
     let mut help = vec![
+        C::ErrorReference.item(),
         MenuItem::action(tr!("updates.check"), CheckForUpdates),
         C::DebugInfo.item(),
     ];

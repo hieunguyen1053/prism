@@ -28,7 +28,8 @@ Append the mode you need, for example `scripts/test-gui.sh target/debug/prism ve
 | `integrations` | Settings search and navigation, connection details and a GitHub Sync review with a fixture account |
 | `git` | Advanced Git, staging, branches, comments, tracked changes and a temporary local remote |
 | `timeline` | File saves, unsaved safety copies, recovery of deleted files and Git history |
-| `problems` | Filters, source navigation, expandable explanations and raw logs |
+| `problems` | Filters, source navigation, expandable explanations, offline error search and raw logs |
+| `manuscript` | Project word limits, section navigation, the separate PDF window, SyncTeX, draft builds and recovery after an error |
 | `skills` | File mentions, slash commands, custom skills and research workflows |
 | `chat` | Chat activity, approvals, stop controls and skills with a local model fixture |
 | `zotero` | Inline citations, library selection, linked references and assistant import approval |
@@ -37,6 +38,8 @@ Append the mode you need, for example `scripts/test-gui.sh target/debug/prism ve
 | `mcp` | Project access, client setup and permissions |
 | `menu` | Native macOS menus and shortcuts |
 | `menu-bar` | The in-window menu bar used on Windows and Linux |
+
+To exercise the separate PDF window with the in-window menu bar, run `PRISM_TEST_MENU_BAR=1 scripts/test-gui.sh target/debug/prism manuscript`.
 
 ## Inspect a run
 

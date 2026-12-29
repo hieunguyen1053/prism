@@ -18,7 +18,7 @@ impl Command {
 
     // Returning the focus path together with availability keeps menu clicks,
     // keyboard shortcuts and the command palette on the same preconditions.
-    fn target(self, s: &Workspace, cx: &App) -> Option<Target> {
+    pub(super) fn target(self, s: &Workspace, cx: &App) -> Option<Target> {
         if s.versions.is_some() || s.hub.is_some() {
             return None;
         }
@@ -76,6 +76,8 @@ impl Command {
             }
             Self::Find | Self::Replace => editor,
             Self::Save => s.tabs.iter().any(|t| t.editor.is_some()),
+            Self::DetachPdf => s.pdf_window.is_none() && !s.pdf_opening,
+            Self::DockPdf => s.pdf_window.is_some(),
             Self::Log
             | Self::CitationHealth
             | Self::Pdf
@@ -98,11 +100,18 @@ impl Command {
         if query.is_empty() {
             return true;
         }
-        let name = crate::i18n::search_key(self.label());
+        let mut name = crate::i18n::search_key(self.label());
+        if self == Self::Metrics {
+            name.push(' ');
+            name.push_str(&crate::i18n::search_key(tr!("words.settings")));
+        }
         let english = crate::i18n::text_in("en", self.label_key()).to_lowercase();
         // Keep searches for the longer command palette names working.
         let alias = match self {
-            Self::Metrics => "show word count and document information",
+            Self::ErrorReference => "latex error documentation troubleshooting help",
+            Self::Metrics => "show word count wordcount and document information",
+            Self::DetachPdf => "detach pop out preview",
+            Self::DockPdf => "dock reattach separate window preview",
             Self::Mcp => "for this project",
             Self::FindEntry | Self::Timeline => "local history",
             Self::Log | Self::History | Self::Pdf | Self::DebugInfo => "show",
@@ -196,6 +205,10 @@ impl Workspace {
     }
 
     pub(super) fn run_command(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_pdf_window(w) {
+            self.pdf_command(cmd, w, cx);
+            return;
+        }
         if cmd.target(self, cx).is_none() {
             return;
         }
@@ -236,9 +249,12 @@ impl Workspace {
             Command::Mcp => self.show_mcp_access(cx),
             Command::CitationHealth => self.show_panel(Panel::CitationHealth, cx),
             Command::History => self.open_history(w, cx),
-            Command::Pdf => self.show_panel(Panel::Pdf, cx),
+            Command::Pdf => self.show_pdf(cx),
+            Command::DetachPdf => self.detach_pdf(w, cx),
+            Command::DockPdf => self.dock_pdf(cx),
             Command::Git => self.open_advanced(w, cx),
             Command::Discussion => self.open_collaboration(true, w, cx),
+            Command::ErrorReference => self.open_guide(None, w, cx),
             Command::DebugInfo => self.modal(Dialog::Debug, w, cx),
             Command::Files => self.side = Side::Files,
             Command::Chats => self.side = Side::Chats,
