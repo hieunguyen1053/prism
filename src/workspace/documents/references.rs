@@ -8,6 +8,7 @@ impl Workspace {
     pub(in crate::workspace) fn reference_project(&self) -> Project {
         Project {
             root: self.root.clone(),
+            selected: self.compiler_options.main.clone(),
             active: self.active_tab().map(|t| t.rel.clone()).unwrap_or_default(),
             files: self.files.clone(),
             buffers: self

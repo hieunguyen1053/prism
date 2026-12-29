@@ -57,6 +57,7 @@ pub(super) fn new_turn(root: &std::path::Path, base: &str, model: &str, response
         allowed: vec![],
         zotero: None,
         main_bib: None,
+        compiler: Default::default(),
         links: Default::default(),
     }
 }
@@ -68,7 +69,7 @@ fn runtime_check_accepts_platform_tool_registry() -> Result<()> {
 
 fn check_latex(root: &std::path::Path, id: u64) -> compiler::Report {
     let (log, rx) = async_channel::unbounded();
-    let result = compiler::compile(root, "main.tex", &false.into(), &log, false);
+    let result = compiler::compile(root, "main.tex", &false.into(), &log, Default::default());
     let mut lines = vec![];
     let mut stamp = None;
     while let Ok(event) = rx.try_recv() {

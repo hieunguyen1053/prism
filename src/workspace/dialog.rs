@@ -841,7 +841,32 @@ impl Workspace {
                         .attach(Bounds::new(*at, Size::default()), Anchor::BottomLeft)
                         .offset(point(px(0.), px(4.)))
                         .snap_to_window_with_margin(px(6.))
-                        .child(menu.w(px(226.)).child(item)),
+                        .child(
+                            menu.w(px(252.))
+                                .child(item)
+                                .child(
+                                    menu_item(
+                                        "compiler-settings",
+                                        "settings",
+                                        self.compiler_options.engine.label(),
+                                        p,
+                                    )
+                                    .on_click(
+                                        cx.listener(|s, _, w, cx| s.open_compiler_settings(w, cx)),
+                                    ),
+                                )
+                                .child(
+                                    menu_item(
+                                        "tex-packages",
+                                        "download",
+                                        tr!("compiler.packages"),
+                                        p,
+                                    )
+                                    .on_click(
+                                        cx.listener(|s, _, w, cx| s.open_compiler_settings(w, cx)),
+                                    ),
+                                ),
+                        ),
                 );
             }
             Popup::Zoom(inline) => {

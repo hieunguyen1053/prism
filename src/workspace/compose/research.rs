@@ -64,8 +64,13 @@ impl Workspace {
             .active_tab()
             .map(|tab| tab.rel.as_str())
             .unwrap_or_default();
-        let file =
-            project::tex_root(&self.root, &self.files, active).context(tr!("research.open"))?;
+        let file = project::tex_root(
+            &self.root,
+            &self.files,
+            active,
+            self.compiler_options.main.as_deref(),
+        )
+        .context(tr!("research.open"))?;
         ensure!(
             !self
                 .tabs

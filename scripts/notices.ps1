@@ -1,15 +1,18 @@
 param(
     [Parameter(Mandatory = $true)][string]$MetadataPath,
+    [Parameter(Mandatory = $true)][string]$CompilerPath,
     [Parameter(Mandatory = $true)][string]$OutputPath
 )
 $ErrorActionPreference = 'Stop'
 $Metadata = Get-Content -LiteralPath $MetadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$Compiler = Get-Content -LiteralPath $CompilerPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$Packages = ($Metadata.packages + $Compiler.packages) | Sort-Object id -Unique
 $Groups = @{}
 
 function Add-LicenseFiles([string]$Label, [string]$Directory) {
     if (-not (Test-Path -LiteralPath $Directory -PathType Container)) { return }
     Get-ChildItem -LiteralPath $Directory -File | Where-Object {
-        $_.Name -match '^(copying|copyright|license|licence|notice)'
+        $_.Name -match '^(copying|copyright|license|licence|licensing|notice)'
     } | Sort-Object Name | ForEach-Object {
         $Text = (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8).Trim()
         if ($Text) {
@@ -25,8 +28,8 @@ try {
     $Writer.WriteLine()
     $Writer.WriteLine('Rust crates, including build dependencies')
     $Writer.WriteLine()
-    foreach ($Package in ($Metadata.packages | Sort-Object @{ Expression = { $_.name.ToLowerInvariant() } }, version)) {
-        if ($Package.name -eq 'prism') { continue }
+    foreach ($Package in ($Packages | Sort-Object @{ Expression = { $_.name.ToLowerInvariant() } }, version)) {
+        if ($Package.name -in @('prism', 'prism-compiler', 'prism-compiler-protocol')) { continue }
         $Label = "$($Package.name) $($Package.version)"
         $License = if ($Package.license) { $Package.license } else { 'See distribution' }
         $Repository = if ($Package.repository) { $Package.repository } else { '' }

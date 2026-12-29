@@ -8,7 +8,7 @@ foreach ($Path in @('dist', '.work', '.work/staging')) {
         if ($Item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw "Unexpected reparse point: $Path" }
     }
 }
-& (Join-Path $PSScriptRoot 'bootstrap-windows.ps1')
+& (Join-Path $PSScriptRoot 'bootstrap-windows.ps1') -Release
 if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw 'Windows dependency setup failed.' }
 & cargo build --release --locked
 if ($LASTEXITCODE -ne 0) { throw 'Cargo release build failed.' }
@@ -22,18 +22,23 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cargo metadata failed.' }
     [IO.File]::WriteAllText($MetadataPath, ($MetadataOutput -join [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
 
+    $CompilerPath = Join-Path $Stage 'compiler.json'
+    $CompilerOutput = & cargo metadata --manifest-path crates/prism-compiler/Cargo.toml --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc
+    if ($LASTEXITCODE -ne 0) { throw 'Compiler metadata failed.' }
+    [IO.File]::WriteAllText($CompilerPath, ($CompilerOutput -join [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
     $Version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
     $App = Join-Path $Stage 'Prism-Windows-x64'
     $Resources = Join-Path $App 'resources'
     $LicenseDir = Join-Path $Resources 'licenses'
     New-Item -ItemType Directory -Force $LicenseDir | Out-Null
     Copy-Item 'target/release/prism.exe' (Join-Path $App 'Prism.exe')
-    Copy-Item '.work/vendor/tectonic.exe' (Join-Path $Resources 'tectonic.exe')
+    Copy-Item '.work/vendor/prism-compiler.exe' (Join-Path $Resources 'prism-compiler.exe')
     Copy-Item '.work/vendor/tex-fmt.exe' (Join-Path $Resources 'tex-fmt.exe')
     Copy-Item 'LICENSE' $LicenseDir
     Get-ChildItem licenses -Filter '*.txt' -File | Copy-Item -Destination $LicenseDir
-    & (Join-Path $PSScriptRoot 'notices.ps1') $MetadataPath (Join-Path $LicenseDir 'Dependencies.txt')
+    & (Join-Path $PSScriptRoot 'notices.ps1') $MetadataPath $CompilerPath (Join-Path $LicenseDir 'Dependencies.txt')
     Copy-Item '.work/vendor/tex-cache' $Resources -Recurse
+    Get-ChildItem (Join-Path $Resources 'tex-cache') -Recurse -File -Force -Include '*.lock','*.prefetch' | Remove-Item -Force
     Copy-Item 'assets/logitropic.svg' (Join-Path $Resources 'prism.svg')
     @(
         'Prism for Windows 11 x64',

@@ -796,6 +796,12 @@ impl Workspace {
             self.right_width(w).max(110.)
         };
         let badge = !inline && (self.preview.draft || self.build.draft);
+        let recovery = match &self.build.recovery {
+            _ if inline => None,
+            compiler::Recovery::None => None,
+            compiler::Recovery::UnicodeEngine => Some(tr!("compiler.engine")),
+            compiler::Recovery::Packages { .. } => Some(tr!("compiler.packages")),
+        };
         let missing_glyphs = !inline
             && !self.preview.draft
             && self.build.report.as_ref().is_some_and(|report| {
@@ -899,6 +905,11 @@ impl Workspace {
                         .px(px(20.))
                         .child(icon("circle-alert", 42.).text_color(p.danger))
                         .child(title(tr!("pdf.error")))
+                        .when_some(recovery, |el, action| {
+                            el.child(button("compiler-recovery").label(action).on_click(
+                                cx.listener(|s, _, w, cx| s.open_compiler_settings(w, cx)),
+                            ))
+                        })
                         .child(label(e.clone(), 12., 18.).text_center().line_clamp(6))
                         .child(
                             row()
@@ -1128,17 +1139,32 @@ impl Workspace {
             );
         } else if !inline && self.build.error.is_some() {
             root = root.child(
-                center().absolute().bottom(px(12.)).w_full().child(
-                    button("show-log")
-                        .rounded(px(10.))
-                        .h(px(34.))
-                        .px(px(12.))
-                        .bg(p.danger_bg)
-                        .text_color(p.danger)
-                        .child(icon("circle-alert", 14.))
-                        .child(tr!("pdf.failed"))
-                        .on_click(cx.listener(|s, _, _, cx| s.show_panel(Panel::Log, cx))),
-                ),
+                center()
+                    .absolute()
+                    .bottom(px(12.))
+                    .w_full()
+                    .gap(px(6.))
+                    .when_some(recovery, |el, action| {
+                        el.child(
+                            button("compiler-recovery")
+                                .label(action)
+                                .bg(p.panel_control)
+                                .on_click(
+                                    cx.listener(|s, _, w, cx| s.open_compiler_settings(w, cx)),
+                                ),
+                        )
+                    })
+                    .child(
+                        button("show-log")
+                            .rounded(px(10.))
+                            .h(px(34.))
+                            .px(px(12.))
+                            .bg(p.danger_bg)
+                            .text_color(p.danger)
+                            .child(icon("circle-alert", 14.))
+                            .child(tr!("pdf.failed"))
+                            .on_click(cx.listener(|s, _, _, cx| s.show_panel(Panel::Log, cx))),
+                    ),
             );
         }
         root

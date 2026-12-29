@@ -20,7 +20,13 @@ fn project() -> Result<tempfile::TempDir> {
 }
 
 fn open(root: &Path) -> Result<(Session, String)> {
-    let (session, _) = Session::open(root, &project::scan(root)?, "main.tex", Default::default())?;
+    let (session, _) = Session::open(
+        root,
+        &project::scan(root)?,
+        "main.tex",
+        Default::default(),
+        &Default::default(),
+    )?;
     let config: Value = serde_json::from_str(&session.config(super::Client::Manual)?)?;
     let grant = config["mcpServers"]["prism"]["env"][ENV]
         .as_str()
@@ -334,7 +340,7 @@ fn linked_zotero_sources_can_be_read_but_not_proposed_for_edit() -> Result<()> {
     let root = dir.path();
     let bib = "@book{example,title={Example}}";
     fs::write(root.join("refs.bib"), bib)?;
-    let mut scope = Scope::capture(root, &project::scan(root)?, "main.tex")?;
+    let mut scope = Scope::capture(root, &project::scan(root)?, "main.tex", &Default::default())?;
     let version = scope::revision(bib);
     scope.proposal("refs.bib", &version, "Example", "Updated")?;
     scope.links.0.insert(
@@ -349,5 +355,33 @@ fn linked_zotero_sources_can_be_read_but_not_proposed_for_edit() -> Result<()> {
             .to_string()
             .contains("Zotero")
     );
+    Ok(())
+}
+
+#[test]
+fn offline_diagnostics_use_the_snapshot_engine_and_filtered_main() -> Result<()> {
+    use crate::compiler::{CompilerEngine, Options};
+    let dir = project()?;
+    let root = dir.path();
+    let mut options = Options {
+        engine: CompilerEngine::LuaLatex,
+        main: Some("second.tex".into()),
+        ..Default::default()
+    };
+    fs::write(
+        root.join("second.tex"),
+        PAPER.replace("Original text.", r"\directlua{tex.sprint('Prism')}"),
+    )?;
+    fs::create_dir(root.join("attachments"))?;
+    fs::write(root.join("attachments/private.tex"), PAPER)?;
+    let inventory = project::scan(root)?;
+    let session = Scope::capture(root, &inventory, "main.tex", &options)?;
+    options.engine = CompilerEngine::Tectonic;
+    options.main = Some("attachments/private.tex".into());
+    assert!(Scope::capture(root, &inventory, "main.tex", &options).is_err());
+    let result = session.diagnostics(&false.into())?;
+    assert_eq!(result["main"], "second.tex");
+    assert_eq!(result["success"], true, "{result}");
+    assert!(!root.join("second.pdf").exists());
     Ok(())
 }

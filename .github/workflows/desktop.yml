@@ -43,15 +43,19 @@ jobs:
           sudo apt-get install -y build-essential cmake pkg-config libfontconfig-dev \
             libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev \
             libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan1 libdbus-1-dev \
+            libicu-dev libgraphite2-dev libfreetype-dev libpng-dev libssl-dev \
             bubblewrap desktop-file-utils dpkg-dev
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
       - if: runner.os == 'Windows'
         run: |
           choco install llvm nsis --yes --no-progress
+          vcpkg install --triplet x64-windows-static-md fontconfig freetype "harfbuzz[graphite2]" icu
+          if ($LASTEXITCODE -ne 0) { throw "Compiler dependencies failed" }
           "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
       - if: runner.os == 'macOS'
         run: |
+          brew install pkgconf freetype graphite2 libpng icu4c zlib bzip2
           if ! command -v uv >/dev/null 2>&1; then
             brew install uv
           fi

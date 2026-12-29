@@ -215,7 +215,12 @@ impl Workspace {
             })
             .collect::<Vec<_>>();
         if targets.is_empty()
-            && let Some(rel) = project::tex_root(&self.root, &self.files, "")
+            && let Some(rel) = project::tex_root(
+                &self.root,
+                &self.files,
+                "",
+                self.compiler_options.main.as_deref(),
+            )
             && let Ok(text) = project::read(&self.root, &rel)
         {
             let text = text.replace("\r\n", "\n");

@@ -31,6 +31,18 @@ Keep each UI label in the 19 JSON files under `locales/`. Use a stable key and k
 
 Run `scripts/prism test --locked i18n::tests` to check catalog coverage, parameters, plural rules and command names. Use `scripts/test-gui.sh target/debug/prism language` to switch languages in an open project, test Vietnamese input and PDF output, then restart with the saved language.
 
+## Check the compiler worker (unreleased)
+
+Run `scripts/prism bootstrap` first. The bootstrap builds the worker and prepares the Tectonic seed from repository fixtures. ReTeX embeds its own TeX Live data. The first bootstrap needs network access.
+
+```sh
+scripts/prism test --locked --manifest-path crates/prism-compiler/Cargo.toml
+scripts/prism test --locked compiler::
+scripts/tex-cache.sh --offline
+```
+
+The worker tests run with an isolated cache and an empty tool search path. The desktop tests also check main-file selection, per-project preferences, diagnostics, SyncTeX and preservation of the last successful PDF. The packaged app's `--self-check` compiles a document with all three modes.
+
 ## Check the project picker and templates
 
 The full macOS exercise covers Home, recent projects, template search, preview and project creation. Each entry in `src/project/templates.rs` pairs the editable files in `assets/templates/<id>/` with a preview in `assets/templates/<id>.pdf`. Record the source, credits and adaptations in both `main.tex` and `licenses/Templates.txt`. Keep test documents in `tests/fixtures/`.

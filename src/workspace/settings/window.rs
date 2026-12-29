@@ -82,6 +82,14 @@ impl Workspace {
         self.open_settings(Some(Destination::Service(Service::GitHub)), w, cx);
     }
 
+    pub(in crate::workspace) fn open_compiler_settings(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_settings(Some(Destination::Group(Group::Compilation)), w, cx);
+    }
+
     pub(in crate::workspace) fn open_history_settings(
         &mut self,
         w: &mut Window,

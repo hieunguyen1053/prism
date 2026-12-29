@@ -142,6 +142,8 @@ struct BuildState {
     agent_reply: Option<crate::agent::LatexReply>,
     seq: u64,
     logs: Vec<String>,
+    recovery: compiler::Recovery,
+    fetching: bool,
     error: Option<String>,
     root: String,
     elapsed: Option<Duration>,
@@ -198,6 +200,7 @@ pub struct Workspace {
     symbols: symbols::Symbols,
     settings_error: Option<String>,
     notice: Option<Notice>,
+    compiler_options: compiler::Options,
     reference_options: crate::zotero::Options,
     links: crate::zotero::Links,
     linking: dialog::linked::Linking,
@@ -337,6 +340,7 @@ impl Workspace {
             image_focus: cx.focus_handle(),
             insert: None,
             note_preview: None,
+            compiler_options: compiler::Options::load(&store, &root),
             reference_options: crate::zotero::Options::load(&store, &root),
             linking: Default::default(),
             links: crate::zotero::Links::load(&store, &root),
@@ -408,7 +412,15 @@ impl Workspace {
         this._watcher = this.watch_project(w, cx).ok();
         this.load_files(cx);
         this.capture_project("You", cx);
-        let first = requested.or_else(|| project::initial(&this.files));
+        let first = requested
+            .or_else(|| {
+                this.compiler_options.main.clone().filter(|path| {
+                    this.files
+                        .iter()
+                        .any(|f| f.kind == Kind::Tex && f.rel == *path)
+                })
+            })
+            .or_else(|| project::initial(&this.files));
         if let Some(file) = first {
             this.open_tab(file, w, cx);
         }

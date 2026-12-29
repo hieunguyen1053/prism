@@ -1,0 +1,40 @@
+[package]
+name = "prism-compiler"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+prism-compiler-protocol = { path = "../compiler-protocol" }
+anyhow = "1"
+flate2 = "1"
+retex = { version = "=2.14.4", default-features = false, features = ["bundled", "download"] }
+serde_json = "1"
+tectonic = "=0.17.0"
+tectonic_bundles = "=0.4.2"
+tectonic_io_base = "=0.6.0"
+# Tectonic 0.17 uses the layout API introduced in 0.3, despite its broader dependency range.
+tectonic_xetex_layout = "=0.3.4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# GPUI and Tectonic link fontconfig through incompatible -sys crates.
+# The two executables have independent dependency graphs and lockfiles.
+[workspace]
+resolver = "3"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = "debuginfo"
+incremental = false

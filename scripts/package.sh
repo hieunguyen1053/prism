@@ -6,13 +6,19 @@ mkdir -p .work/staging dist
 stage=$(mktemp -d "$PWD/.work/staging/package-XXXXXXXX")
 trap 'rm -r -- "$stage"' EXIT
 export COPYFILE_DISABLE=1
+# Exercise the shipped worker even when the GPUI harness needs a debug app.
+export PRISM_COMPILER_PROFILE=release
 scripts/bootstrap.sh
 case "${1:-release}" in
   release) scripts/cargo.sh build --release --locked; profile=release ;;
-  --test) scripts/cargo.sh build --features visual-tests --locked; profile=debug ;;
+  --test)
+    scripts/cargo.sh test --release --locked --manifest-path crates/prism-compiler/Cargo.toml
+    scripts/cargo.sh build --features visual-tests --locked
+    profile=debug ;;
   *) echo "Usage: scripts/prism package [--test]" >&2; exit 2 ;;
 esac
 scripts/cargo.sh metadata --locked --offline --format-version 1 --filter-platform aarch64-apple-darwin >"$stage/dependencies.json"
+scripts/cargo.sh metadata --manifest-path crates/prism-compiler/Cargo.toml --locked --offline --format-version 1 --filter-platform aarch64-apple-darwin >"$stage/compiler.json"
 app="$stage/Prism.app"
 res="$app/Contents/Resources"
 py="$PWD/.work/python/cpython-3.13.18-macos-aarch64-none"
@@ -23,8 +29,9 @@ cp packaging/Info.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 cp assets/Prism.icns "$res/"
 cp LICENSE licenses/*.txt "$res/licenses/"
-"$py/bin/python3" -I -B scripts/notices.py "$stage/dependencies.json" "$res/licenses/Dependencies.txt"
-install -m 755 .work/vendor/tectonic .work/vendor/tex-fmt "$res/"
+"$py/bin/python3" -I -B scripts/notices.py "$stage/dependencies.json" "$stage/compiler.json" "$res/licenses/Dependencies.txt"
+install -m 755 .work/vendor/prism-compiler .work/vendor/tex-fmt "$res/"
+"$py/bin/python3" -I -B scripts/compiler-libraries.py "$app"
 rsync -r --exclude='*.lock' --exclude='*.prefetch' .work/vendor/tex-cache/ "$res/tex-cache/"
 # Other accounts must be able to read the bundled formats in /Applications.
 chmod -R u=rwX,go=rX "$res/tex-cache"
@@ -37,8 +44,8 @@ if [[ "$profile" == release && -n "${PRISM_CODESIGN_IDENTITY:-}" ]]; then
 fi
 while IFS= read -r -d '' file; do
   codesign --force --timestamp=none --sign "$identity" "$file"
-done < <(find "$res" -type f \( -name '*.so' -o -name '*.dylib' \) -print0)
-for exe in "$res/tectonic" "$res/tex-fmt"; do
+done < <(find "$app/Contents/Frameworks" "$res" -type f \( -name '*.so' -o -name '*.dylib' \) -print0)
+for exe in "$res/prism-compiler" "$res/tex-fmt"; do
   codesign --force --timestamp=none --sign "$identity" "$exe"
 done
 codesign --force --timestamp=none --sign "$identity" "$app"

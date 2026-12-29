@@ -40,16 +40,12 @@ install_archive() {
   "$dest" --version
 }
 
-install_archive tectonic \
-  tectonic-0.17.0-x86_64-unknown-linux-gnu.tar.gz \
-  1a715688baf591e650c8aeb160ae934e181685eecbb38b317de30b269ac5d606 \
-  'https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-gnu.tar.gz' \
-  tar
 install_archive tex-fmt \
   tex-fmt-x86_64-linux.tar.gz \
   3176d9f05ab7b2cabf718c72a840be450ace045f88cd2b00899f22686f3d8907 \
   'https://github.com/WGUNDERWOOD/tex-fmt/releases/download/v0.6.0/tex-fmt-x86_64-linux.tar.gz' \
   tar
 
+scripts/build-compiler.sh "${PRISM_COMPILER_PROFILE:-debug}"
 scripts/tex-cache.sh
 echo "Linux dependencies ready."

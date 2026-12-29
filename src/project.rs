@@ -24,7 +24,7 @@ pub const BLANK_DOCUMENT: &str = r"\documentclass[12pt]{article}
 \end{document}
 ";
 pub const LARGE_FILE: u64 = 1024 * 1024;
-pub const GUIDE: &str = "# Prism LaTeX project\n\nAssist with academic writing and precise LaTeX edits. Preserve the author's intent and document language. Do not invent citations or results. Edit project files directly, preserving the preamble. Prism compiles with Tectonic. Save edits to disk and let the author stage, commit and publish them in Git. Use figures/ for images and attachments/ for references. Leave Git metadata and local configuration untouched.\n";
+pub const GUIDE: &str = "# Prism LaTeX project\n\nAssist with academic writing and precise LaTeX edits. Preserve the author's intent and document language. Do not invent citations or results. Edit project files directly, preserving the preamble. Prism compiles offline using the project's selected engine. Save edits to disk and let the author stage, commit and publish them in Git. Use figures/ for images and attachments/ for references. Leave Git metadata and local configuration untouched.\n";
 
 pub fn random_name() -> String {
     use rand::prelude::*;
@@ -414,8 +414,15 @@ pub fn read(root: &Path, rel: &str) -> Result<String> {
     Ok(s)
 }
 
-pub fn tex_root(root: &Path, files: &[Entry], active: &str) -> Option<String> {
-    tex_root_with(root, files, active, |file| read(root, &file.rel).ok())
+pub fn tex_root(
+    root: &Path,
+    files: &[Entry],
+    active: &str,
+    selected: Option<&str>,
+) -> Option<String> {
+    tex_root_with(root, files, active, selected, |file| {
+        read(root, &file.rel).ok()
+    })
 }
 
 /// Resolve a source reference lexically before looking it up in the inventory.
@@ -485,8 +492,18 @@ pub(crate) fn tex_root_with(
     root: &Path,
     files: &[Entry],
     active: &str,
+    selected: Option<&str>,
     mut source: impl FnMut(&Entry) -> Option<String>,
 ) -> Option<String> {
+    // A pinned document must be present in this caller's inventory. In
+    // particular, never resolve a filtered MCP file or silently publish
+    // another document after the selected source has been removed.
+    if let Some(path) = selected {
+        return files
+            .iter()
+            .find(|e| e.kind == Kind::Tex && e.rel == path)
+            .map(|e| e.rel.clone());
+    }
     let tex = files
         .iter()
         .filter(|e| e.kind == Kind::Tex)
@@ -607,10 +624,13 @@ mod tests {
         assert_eq!(read(&guided, "attachments/main.tex")?, BLANK_DOCUMENT);
         let files = scan(&guided)?;
         assert_eq!(initial(&files).as_deref(), Some("main.tex"));
-        assert_eq!(tex_root(&guided, &files, "").as_deref(), Some("main.tex"));
+        assert_eq!(
+            tex_root(&guided, &files, "", None).as_deref(),
+            Some("main.tex")
+        );
         let reference = Path::new("attachments").join("main.tex");
         assert_eq!(
-            tex_root(&guided, &files, "attachments/main.tex").as_deref(),
+            tex_root(&guided, &files, "attachments/main.tex", None).as_deref(),
             reference.to_str()
         );
         let prompt = prompt.unwrap();
@@ -662,7 +682,7 @@ mod tests {
         assert_eq!(files.len(), 3);
         assert_eq!(initial(&files).as_deref(), Some("main.tex"));
         assert_eq!(
-            tex_root(root, &files, "a/b.tex").as_deref(),
+            tex_root(root, &files, "a/b.tex", None).as_deref(),
             Some("main.tex")
         );
         let mut invalid = vec!["../x", "/etc/passwd", ".git/log", "x/.PRISM/a"];

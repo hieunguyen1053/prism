@@ -33,6 +33,8 @@ Equation~\ref{eq:snell} relates the two angles.
 2. Look for the title, a numbered section and equation (1) in the PDF pane. The last sentence should refer to equation 1.
 3. Change the title, save and recompile. The resulting `main.pdf` is in your project folder.
 
+**Unreleased.** The example uses bundled resources and builds offline. Other documents may require [approval for additional packages](/docs/compilation/offline-compilers).
+
 If you still see the previous title, check [compiler diagnostics](/docs/compilation/diagnostics). Prism keeps the last successful PDF visible after a build fails.
 
 ## Add another chapter

@@ -41,6 +41,47 @@ impl Driver<'_, SettingsWindow> {
         self.click(point.x.into(), point.y.into()).await
     }
 
+    pub(crate) async fn compiler_choices(&mut self) -> Result<()> {
+        self.shot("settings-compilation")?;
+        for (name, key) in [("Compiler", "compiler"), ("Main document", "main-tex")] {
+            // Select the second row and then restore the first. This also
+            // exercises cancelling a worker when the engine changes quickly.
+            for second in [true, false] {
+                self.setting(name).await?;
+                let (_, anchor) = self
+                    .read(|s, _| s.menu.filter(|(k, _)| *k == key))?
+                    .with_context(|| format!("Missing {name} choices"))?;
+                if second {
+                    self.shot(key)?;
+                }
+                let y = f32::from(anchor.y) + if second { 64. } else { 32. };
+                self.click(anchor.x.into(), y).await?;
+                ensure!(
+                    self.read(|s, cx| {
+                        let view = s.project.as_ref()?.view.upgrade()?;
+                        let workspace = view.read(cx);
+                        let mut expected = compiler::Options::default();
+                        if second {
+                            if key == "compiler" {
+                                expected.engine = compiler::CompilerEngine::PdfLatex;
+                            } else {
+                                expected.main = Some("main.tex".into());
+                            }
+                        }
+                        Some(
+                            s.menu.is_none()
+                                && workspace.compiler_options == expected
+                                && compiler::Options::load(&workspace.store, &workspace.root)
+                                    == expected,
+                        )
+                    })? == Some(true),
+                    "Failed to persist {name} selection"
+                );
+            }
+        }
+        Ok(())
+    }
+
     async fn check_integrations(&mut self) -> Result<()> {
         self.shot("integrations")?;
         // Show the connected states without writing accounts or accessing a keychain.

@@ -11,7 +11,9 @@ The installers are unsigned. [Verify your download](/docs/getting-started/instal
 
 ## The PDF did not change
 
-Check that you opened the folder containing the main document. Save the edited file, confirm it is included in the main source and choose **Recompile**. Look for a build error. The last good PDF remains visible after a failure. If a package is missing, check network access and retry.
+Check that you opened the folder containing the main document. Save the edited file, confirm it is included in the main source and choose **Recompile**. Look for a build error. The last good PDF remains visible after a failure. On released versions, check network access and retry if a package is missing.
+
+**Unreleased.** Check the compiler and main document in [Compilation & PDF](/docs/compilation/offline-compilers). Use **Manage packages** to review missing dependencies. If downloads are disabled, check **Strict offline mode**.
 
 ## Images or references are missing
 

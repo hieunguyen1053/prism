@@ -5866,6 +5866,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "pdf-inspector",
  "percent-encoding",
+ "prism-compiler-protocol",
  "rand 0.9.5",
  "regex",
  "reqwest",
@@ -5896,6 +5897,13 @@ dependencies = [
  "windows-sys 0.61.2",
  "zeroize",
  "zip",
+]
+
+[[package]]
+name = "prism-compiler-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

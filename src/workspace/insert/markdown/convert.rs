@@ -225,7 +225,7 @@ mod tests {
             "main.tex",
             &std::sync::atomic::AtomicBool::new(false),
             &tx,
-            false,
+            Default::default(),
         )?;
         assert!(pdf.data.len() > 300);
         Ok(())

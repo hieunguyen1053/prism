@@ -120,7 +120,7 @@ mod tests {
             "main.tex",
             &std::sync::atomic::AtomicBool::new(false),
             &tx,
-            false,
+            Default::default(),
         )?;
         assert!(built.data.starts_with(b"%PDF"));
         Ok(())

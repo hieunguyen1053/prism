@@ -60,6 +60,7 @@ impl Workspace {
         let root = self.root.clone();
         let files = self.files.clone();
         let links = self.links.clone();
+        let options = self.compiler_options.clone();
         let active = self.active_tab().map(|t| t.rel.clone()).unwrap_or_default();
         let access = &mut self.tools.access;
         access.starting = true;
@@ -69,7 +70,9 @@ impl Workspace {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let session = cx
-                .background_spawn(async move { Session::open(&root, &files, &active, links) })
+                .background_spawn(
+                    async move { Session::open(&root, &files, &active, links, &options) },
+                )
                 .await;
             let Ok(Some(events)) = this.update(cx, |s, cx| {
                 let access = &mut s.tools.access;

@@ -7,7 +7,9 @@ status: published
 
 ## Local work
 
-Prism stores project files on disk and uses SQLite for local application data. You can edit a manuscript without connecting an AI provider. TeX may download missing resources during compilation.
+Prism stores project files on disk and uses SQLite for local application data. You can edit a manuscript without connecting an AI provider. Released versions may download missing TeX resources during compilation.
+
+**Unreleased.** [Compiler settings](/docs/compilation/offline-compilers) are stored locally by project. A normal build uses local resources. **Download and recompile** allows a single build to contact package servers. Requests can reveal the resources needed by your document. The packages are cached locally for reuse. **Strict offline mode** blocks package downloads for the project and leaves other network settings unchanged.
 
 API keys and account tokens are stored in the operating system credential store. Prism uses Keychain on macOS, Credential Manager on Windows and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.
 

@@ -14,7 +14,8 @@ FIXED = (
     "assets/Prism.icns", "assets/logitropic.svg", "assets/palette.json", "assets/patterns.txt",
 )
 PATTERNS = (
-    "packaging/releases/*.md",
+    "packaging/releases/*.md", "crates/*/Cargo.toml", "crates/prism-compiler/Cargo.lock",
+    "crates/*/build.rs", "crates/*/src/**/*.rs", "crates/*/tests/**/*.rs", "crates/*/resources/*.tex",
     "locales/*.json", "src/**/*.rs", "src/agent/*.sb", "src/conversation/research/*.md", "patches/*.patch", "scripts/*.sh", "scripts/*.ps1", "scripts/*.py",
     "assets/fonts/*.ttf", "assets/mcp/*.svg", "assets/templates/*.pdf",
     "assets/templates/**/*.tex", "assets/templates/**/*.bib", "assets/templates/**/*.png",

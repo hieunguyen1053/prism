@@ -8,6 +8,15 @@ use std::{collections::HashMap, sync::LazyLock};
 /// The TeX file is part of the identity, even for roots with the same basename.
 /// Generated PDF and SyncTeX must not invalidate their own build.
 pub fn source_stamp(root: &Path, tex: &str, pdf: &str) -> Result<[u8; 32]> {
+    input_stamp(root, tex, pdf, None)
+}
+
+pub(super) fn input_stamp(
+    root: &Path,
+    tex: &str,
+    pdf: &str,
+    buffers: Option<&crate::bibliography::Files>,
+) -> Result<[u8; 32]> {
     let mut hash = Sha256::new();
     hash.update(tex);
     let sync = Path::new(pdf).with_extension("synctex.gz");
@@ -17,9 +26,17 @@ pub fn source_stamp(root: &Path, tex: &str, pdf: &str) -> Result<[u8; 32]> {
         if !entry.file_type().is_file() || rel == Path::new(pdf) || rel == sync {
             continue;
         }
-        let meta = entry.metadata()?;
         hash.update([0]);
         hash.update(rel.as_os_str().as_encoded_bytes());
+        // A draft reads these bytes from a frozen editor snapshot. An
+        // autosave may replace the underlying inode during compilation.
+        // Keep the path in the stamp so removal or a rename still matters.
+        if let Some(text) = rel.to_str().and_then(|key| buffers?.get(key)) {
+            hash.update([1]);
+            hash.update(Sha256::digest(text.as_bytes()));
+            continue;
+        }
+        let meta = entry.metadata()?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -67,6 +84,9 @@ fn limited(line: &str, n: usize) -> String {
 // compiler log keeps them, but they aren't additional problems to repair.
 fn failure_summary(text: &str) -> bool {
     text.starts_with("Error: Tectonic (")
+        || text.starts_with("Error: pdfLaTeX (ReTeX)")
+        || text.starts_with("Error: LuaLaTeX (ReTeX)")
+        || text.starts_with("error: the build failed: ")
         || text.starts_with("error: something bad happened inside XeTeX,")
         || text.starts_with("error: the XeTeX engine had an unrecoverable error")
         || text.starts_with("caused by: halted on potentially-recoverable error")

@@ -60,6 +60,10 @@ pub(super) enum Field {
     Keys,
     Spelling,
     Compile,
+    Engine,
+    MainDocument,
+    StrictOffline,
+    Packages,
     DarkPdf,
     Zoom,
     Hide,
@@ -145,7 +149,7 @@ impl Group {
             Self::Editing => &[Format, Equations],
             Self::Keys => &[Keys],
             Self::Spelling => &[Spelling],
-            Self::Compilation => &[Compile],
+            Self::Compilation => &[Engine, MainDocument, Compile, StrictOffline, Packages],
             Self::Viewer => &[DarkPdf],
             Self::Navigation => &[Zoom],
             Self::Explorer => &[Hide],
@@ -179,7 +183,16 @@ impl Service {
 
 impl Field {
     pub(super) fn visible(self, project: bool) -> bool {
-        project || !matches!(self, Self::GitHubSync | Self::Git)
+        project
+            || !matches!(
+                self,
+                Self::GitHubSync
+                    | Self::Git
+                    | Self::Engine
+                    | Self::MainDocument
+                    | Self::StrictOffline
+                    | Self::Packages
+            )
     }
 
     pub(super) fn labels(self, locale: &str) -> (&'static str, &'static str) {
@@ -196,6 +209,10 @@ impl Field {
             Keys => ("settings.keymap", "settings.keys_note"),
             Spelling => ("settings.spelling", "settings.spelling_note"),
             Compile => ("settings.compile", "settings.compile_note"),
+            Engine => ("compiler.engine", "compiler.engine_note"),
+            MainDocument => ("compiler.main", "compiler.main_note"),
+            StrictOffline => ("compiler.offline", "compiler.offline_note"),
+            Packages => ("compiler.packages", "compiler.packages_note"),
             DarkPdf => ("settings.dark_pdf", "settings.dark_pdf_note"),
             Zoom => ("settings.zoom", "settings.zoom_note"),
             Hide => ("settings.hide", "settings.hide_note"),
@@ -277,6 +294,7 @@ impl Field {
             _ => &[],
         };
         let mut terms = match self {
+            Self::Engine => "Tectonic XeLaTeX XeTeX pdfLaTeX LuaLaTeX ReTeX",
             Self::Keys => "Vim Emacs",
             Self::Account(Service::Api) => "Responses Chat Completions",
             Self::WebSearch => "web_search",

@@ -24,7 +24,7 @@ linked=$(
   cd "$stage"
   mkdir debian
   printf 'Source: prism-latex\n\nPackage: prism-latex\nArchitecture: amd64\n' > debian/control
-  dpkg-shlibdeps -O "$app/prism" "$app/resources/tectonic" "$app/resources/tex-fmt"
+  dpkg-shlibdeps -O "$app/prism" "$app/resources/prism-compiler" "$app/resources/tex-fmt"
 )
 [[ "$linked" == shlibs:Depends=?* ]]
 deps=${linked#shlibs:Depends=}
@@ -43,7 +43,7 @@ Depends: $deps
 Recommends: bubblewrap, libsecret-1-0, pkexec
 Homepage: https://prism.logitropic.com
 Description: Native LaTeX editor with live PDF preview
- Write, compile and review manuscripts in Prism. Includes Tectonic,
+ Write, compile and review manuscripts in Prism. Includes Tectonic, ReTeX,
  tex-fmt, offline templates and an optional AI assistant.
 CONTROL
 (cd "$root" && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums)

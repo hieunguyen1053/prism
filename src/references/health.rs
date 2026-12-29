@@ -229,6 +229,7 @@ mod tests {
         let mut p = Project {
             files: project::scan(&root)?,
             root,
+            selected: None,
             active: "main.tex".into(),
             buffers: Files::new(),
         };

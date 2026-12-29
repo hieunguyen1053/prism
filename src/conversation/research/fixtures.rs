@@ -25,7 +25,13 @@ Recall did not change. The observational cohort included 80 students who were te
     for (key, text) in papers {
         let source = format!(r"\documentclass{{article}}\begin{{document}}{text}\end{{document}}");
         fs::write(test.path().join("study.tex"), source)?;
-        let pdf = crate::compiler::compile(test.path(), "study.tex", &false.into(), &log, false)?;
+        let pdf = crate::compiler::compile(
+            test.path(),
+            "study.tex",
+            &false.into(),
+            &log,
+            Default::default(),
+        )?;
         fs::write(root.join(format!("{key}.pdf")), pdf.data)?;
     }
     fs::write(

@@ -27,6 +27,8 @@ The Vietnamese templates declare the document language with Babel. Chapter files
 
 Choose **New → Vietnamese**. Select **Báo cáo học phần** for a course report or **Lý lịch khoa học** for an academic CV. Leave the optional AI instructions empty to open the editable example. Both templates use UTF-8 and accept accents entered as separate combining marks.
 
+**Unreleased.** Keep [Tectonic selected](/docs/compilation/offline-compilers) for the Vietnamese templates. If pdfLaTeX reports an unsupported Unicode character such as `ạ`, switch the project back to Tectonic and recompile.
+
 For a minimal document in Tectonic, try the following source.
 
 ```tex
