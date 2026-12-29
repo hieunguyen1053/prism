@@ -11,6 +11,8 @@ Prism stores project files on disk and uses SQLite for local application data. Y
 
 **Unreleased.** [Compiler settings](/docs/compilation/offline-compilers) are stored locally by project. A normal build uses local resources. **Download and recompile** allows a single build to contact package servers. Requests can reveal the resources needed by your document. The packages are cached locally for reuse. **Strict offline mode** blocks package downloads for the project and leaves other network settings unchanged.
 
+**Unreleased.** [File → Submit…](/docs/compilation/academic-publishing) builds and verifies an archive locally. You choose where to save it and how to share it. Review source comments and entire bibliography files, including any linked library records, before sharing.
+
 API keys and account tokens are stored in the operating system credential store. Prism uses Keychain on macOS, Credential Manager on Windows and Secret Service on Linux. If the store is unavailable, a newly entered credential is kept in memory for the current session only.
 
 [Project History](/docs/collaboration/project-history) keeps local copies of eligible sources and figures, including earlier versions of files you later remove. Turning off recording keeps existing copies. **Delete All Local History…** clears both file and project history for the open project. ZIP files you downloaded remain where you saved them.

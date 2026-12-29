@@ -143,3 +143,75 @@ fn all_engines_compile_offline_and_leave_sources_untouched() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn submission_uses_the_current_bibliography_offline() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().canonicalize()?;
+    let cache = base.join("cache");
+    copy(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.work/vendor/tex-cache"),
+        &cache,
+    )?;
+    for engine in CompilerEngine::ALL {
+        let root = base.join(format!("{engine:?}"));
+        fs::create_dir(&root)?;
+        let input = root.join("study.tex");
+        fs::write(
+            &input,
+            r"\documentclass{article}
+\begin{document}
+Results \cite{light}.
+\bibliographystyle{ieeetr}
+\bibliography{sources}
+\end{document}",
+        )?;
+        fs::write(
+            root.join("sources.bib"),
+            "@book{light, title={Brightness}, author={White, Alice}, publisher={Prism}, year={2026}}",
+        )?;
+        let output = root.with_extension("out");
+        fs::create_dir(&output)?;
+        let mut request = CompileRequest {
+            engine,
+            mode: Mode::Preflight,
+            root: root.clone(),
+            input,
+            output,
+            cache: cache.clone(),
+            downloads: true,
+        };
+        assert!(!run(&request)?.status.success());
+        request.downloads = false;
+        let result = run(&request)?;
+        let log = String::from_utf8_lossy(&result.stderr);
+        let bbl = fs::read_to_string(request.output.join("study.bbl")).unwrap_or_default();
+        ensure!(
+            result.status.success() && bbl.contains("Brightness"),
+            "{engine:?}: {log}\n{bbl}"
+        );
+        assert!(!root.join("study.bbl").exists());
+        fs::remove_file(root.join("sources.bib"))?;
+        fs::write(root.join("study.bbl"), &bbl)?;
+        assert!(request.output.join("study.synctex.gz").is_file());
+        request.mode = Mode::Submission;
+        request.downloads = true;
+        assert!(!run(&request)?.status.success());
+        request.downloads = false;
+        request.output = root.with_extension("verify");
+        fs::create_dir(&request.output)?;
+        let result = run(&request)?;
+        let log = String::from_utf8_lossy(&result.stderr);
+        ensure!(
+            result.status.success()
+                && !log.contains("There were undefined citations")
+                && !log.contains("Empty `thebibliography")
+                && !log.contains("errors were issued by the BibTeX engine"),
+            "{engine:?} cannot rebuild from bbl: {log}"
+        );
+        assert!(fs::read(request.output.join("study.pdf"))?.starts_with(b"%PDF"));
+        assert_eq!(fs::read_to_string(root.join("study.bbl"))?, bbl);
+        assert!(!request.output.join("study.synctex.gz").exists());
+    }
+    Ok(())
+}

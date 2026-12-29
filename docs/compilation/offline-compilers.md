@@ -43,4 +43,4 @@ Without a directive, Prism considers a standalone active document and then searc
 
 A first ReTeX build can take longer while Prism unpacks its bundled files and prepares the format. A missing chapter, image, private class or bibliography may need to be restored from the original project. Check the [compilation log](/docs/compilation/diagnostics) for the first error. A failed build leaves the last successful PDF on disk.
 
-Strict offline mode controls package downloads for the current project. Formula previews and builds requested by assistants or MCP clients always run offline. Other features such as account connections and update checks have [separate settings](/docs/reference/privacy).
+Strict offline mode controls package downloads for the current project. Formula previews, [submission checks](/docs/compilation/academic-publishing) and builds requested by assistants or MCP clients always run offline. Other features such as account connections and update checks have [separate settings](/docs/reference/privacy).

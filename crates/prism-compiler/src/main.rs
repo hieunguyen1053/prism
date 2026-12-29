@@ -10,7 +10,7 @@ use std::{
 };
 use tectonic::{
     config::PersistentConfig,
-    driver::{OutputFormat, ProcessingSessionBuilder},
+    driver::{OutputFormat, PassSetting, ProcessingSessionBuilder},
     status::plain::PlainStatusBackend,
 };
 
@@ -23,34 +23,100 @@ trait LatexCompiler {
 struct Xe;
 struct Retex;
 
+// Expose exactly the job's own bibliography, never arbitrary auxiliary paths
+// supplied by TeX. Both engines hand us the bytes written by this run.
+fn bibliography(r: &CompileRequest, name: &str, bytes: &[u8]) -> Result<()> {
+    // BibTeX can write an empty .bbl and return success when the database
+    // or style is missing. Never advertise that output as a fresh bibliography.
+    if name.ends_with(".blg") {
+        let log = String::from_utf8_lossy(bytes);
+        if let Some(error) = log.lines().find(|line| {
+            line.contains("couldn't open style file")
+                || (r.mode.publishing() && line.contains("couldn't open database file"))
+        }) {
+            anyhow::bail!("{error}");
+        }
+    }
+    if r.mode == Mode::Preflight && !bytes.is_empty() {
+        let job = r.input.with_extension("bbl");
+        let leaf = job.file_name().context("Invalid job name")?;
+        if leaf == name {
+            fs::write(r.output.join(leaf), bytes)?;
+        }
+    }
+    Ok(())
+}
+
+fn tex_bundle(r: &CompileRequest) -> Result<Box<dyn tectonic_bundles::Bundle>> {
+    let config = PersistentConfig::default();
+    let url = config.default_bundle_loc();
+    let bundle: Box<dyn tectonic_bundles::Bundle> = if r.downloads {
+        tectonic_bundles::detect_bundle(url.into(), false, Some(r.cache.join("bundles")))?
+            .context("Unrecognized TeX bundle")?
+    } else {
+        // Even an only-cached HTTP bundle can revalidate a stale digest.
+        // Use the local directory directly for all ordinary builds.
+        let folder = r.cache.join("bundles");
+        let key = tectonic_io_base::app_dirs::sanitize(url);
+        let hash = fs::read_to_string(folder.join("hashes").join(key))
+            .context("Cannot open the local TeX bundle")?;
+        let hash = hash.trim();
+        ensure!(
+            hash.len() == 64 && hash.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid TeX bundle id"
+        );
+        let dir = folder.join("data").join(hash);
+        let stamp = dir.join("SHA256SUM");
+        if !stamp.is_file() {
+            fs::write(stamp, hash).context("Cannot initialize TeX bundle")?;
+        }
+        Box::new(tectonic_bundles::dir::DirBundle::new(dir))
+    };
+
+    Ok(bundle)
+}
+
+// Tectonic's default pass always runs BibTeX when the aux contains
+// \bibdata, replacing a supplied .bbl with an empty one if the database
+// wasn't included. Run XeTeX alone, preserving its cross-reference files,
+// then convert the in-memory XDV with the same read-only inputs.
+fn convert_xdv(
+    r: &CompileRequest,
+    status: &mut PlainStatusBackend,
+    files: tectonic::io::memory::MemoryFileCollection,
+) -> Result<()> {
+    use tectonic::io::{FilesystemIo, IoStack, MemoryIo};
+    use tectonic_bridge_core::{CoreBridgeLauncher, MinimalDriver};
+    let dir = r.input.parent().context("Invalid input parent")?;
+    let job = r
+        .input
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .context("Invalid input name")?;
+    let pdf = format!("{job}.pdf");
+    let mut memory = MemoryIo::new(true);
+    memory.files.replace(files);
+    let mut source = FilesystemIo::new(dir, false, false, Default::default());
+    let mut bundle = tex_bundle(r)?;
+    let mut driver = MinimalDriver::new(IoStack::new(vec![&mut memory, &mut source, &mut *bundle]));
+    let mut launcher = CoreBridgeLauncher::new(&mut driver, status);
+    tectonic::XdvipdfmxEngine::default()
+        .build_date(std::time::SystemTime::now())
+        .process(&mut launcher, &format!("{job}.xdv"), &pdf)?;
+    let files = memory.files.borrow();
+    fs::write(
+        r.output.join(&pdf),
+        &files.get(&pdf).context("No PDF output")?.data,
+    )?;
+    Ok(())
+}
+
 impl LatexCompiler for Xe {
     fn compile(&self, r: &CompileRequest) -> Result<()> {
-        let config = PersistentConfig::default();
         let mut status = PlainStatusBackend::default();
         status.always_stderr(true);
-        let url = config.default_bundle_loc();
-        let bundle: Box<dyn tectonic_bundles::Bundle> = if r.downloads {
-            tectonic_bundles::detect_bundle(url.into(), false, Some(r.cache.join("bundles")))?
-                .context("Unrecognized TeX bundle")?
-        } else {
-            // Even an only-cached HTTP bundle can revalidate a stale digest.
-            // Use the local directory directly for all ordinary builds.
-            let folder = r.cache.join("bundles");
-            let key = tectonic_io_base::app_dirs::sanitize(url);
-            let hash = fs::read_to_string(folder.join("hashes").join(key))
-                .context("Cannot open the local TeX bundle")?;
-            let hash = hash.trim();
-            ensure!(
-                hash.len() == 64 && hash.bytes().all(|c| c.is_ascii_hexdigit()),
-                "Invalid TeX bundle id"
-            );
-            let dir = folder.join("data").join(hash);
-            let stamp = dir.join("SHA256SUM");
-            if !stamp.is_file() {
-                fs::write(stamp, hash).context("Cannot initialize TeX bundle")?;
-            }
-            Box::new(tectonic_bundles::dir::DirBundle::new(dir))
-        };
+        let submission = r.mode.publishing();
+        let supplied = r.mode == Mode::Submission && r.input.with_extension("bbl").is_file();
         let mut builder = ProcessingSessionBuilder::default();
         builder
             .primary_input_path(&r.input)
@@ -63,27 +129,38 @@ impl LatexCompiler for Xe {
             .output_dir(&r.output)
             .format_name("latex")
             .format_cache_path(r.cache.join("formats"))
-            .bundle(bundle)
-            .print_stdout(r.mode != Mode::Formula)
+            .bundle(tex_bundle(r)?)
+            .print_stdout(r.mode != Mode::Formula && !submission)
             .shell_escape_disabled()
-            .synctex(r.mode == Mode::Full)
+            .synctex(r.mode.synctex())
             .output_format(OutputFormat::Pdf)
             .build_date_from_env(false);
         if r.mode == Mode::Formula {
             builder.reruns(0);
         }
+        if supplied {
+            builder.pass(PassSetting::Tex).do_not_write_output_files();
+        }
         let mut session = builder.create(&mut status)?;
-        session.run(&mut status)?;
-        // Tectonic can return success after BibTeX failed to load a style.
-        // Preserve the exact filename for an offline retry and don't publish
-        // the incomplete bibliography over the previous successful build.
-        for (name, file) in session.into_file_data() {
-            if name.ends_with(".blg") {
-                let log = String::from_utf8_lossy(&file.data);
-                if let Some(error) = log.lines().find(|l| l.contains("couldn't open style file")) {
-                    anyhow::bail!("{error}");
-                }
+        let result = (0..if supplied { 3 } else { 1 }).try_for_each(|_| session.run(&mut status));
+        let files = session.into_file_data();
+        if submission {
+            // Only the final pass is relevant. Citations are often undefined on the first.
+            let log_path = r.input.with_extension("log");
+            if let Some(log) = log_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| files.get(n))
+            {
+                io::stderr().write_all(&log.data)?;
             }
+        }
+        result?;
+        if supplied {
+            return convert_xdv(r, &mut status, files);
+        }
+        for (name, file) in files {
+            bibliography(r, &name, &file.data)?;
         }
         Ok(())
     }
@@ -120,7 +197,7 @@ impl LatexCompiler for Retex {
             CompilerEngine::LuaLatex => Identity::LuaLatex,
             CompilerEngine::Tectonic => unreachable!(),
         };
-        let engine = Retex::new()
+        let mut engine = Retex::new()
             .identity(identity)
             .shell(ShellEscape::Off)
             .downloads(if r.downloads {
@@ -128,8 +205,18 @@ impl LatexCompiler for Retex {
             } else {
                 Downloads::Never
             })
-            .synctex(r.mode == Mode::Full)
+            .synctex(r.mode.synctex())
             .keep_files(r.output.join("intermediates"));
+        // ReTeX only preserves a supplied bibliography in its build directory
+        // when the corresponding database is unavailable.
+        let supplied = r.input.with_extension("bbl");
+        if r.mode == Mode::Submission && supplied.is_file() {
+            let name = supplied
+                .file_name()
+                .and_then(|s| s.to_str())
+                .context("Invalid job name")?;
+            engine = engine.file(name, fs::read(&supplied)?);
+        }
         let doc = match engine.compile_file(&r.input) {
             Ok(doc) => doc,
             Err(e) => {
@@ -159,7 +246,12 @@ impl LatexCompiler for Retex {
             .output
             .join(r.input.file_name().context("Invalid input name")?);
         fs::write(name.with_extension("pdf"), doc.pdf())?;
-        if r.mode == Mode::Full {
+        if r.mode.publishing() {
+            for (name, bytes) in doc.outputs().written() {
+                bibliography(r, name, bytes)?;
+            }
+        }
+        if r.mode.synctex() {
             let file = fs::File::create(name.with_extension("synctex.gz"))?;
             let mut enc = GzEncoder::new(file, Compression::fast());
             enc.write_all(doc.synctex().context("No SyncTeX data")?)?;
@@ -187,6 +279,10 @@ fn execute() -> Result<()> {
     ensure!(
         r.mode != Mode::Formula || (!r.downloads && r.engine == CompilerEngine::Tectonic),
         "Invalid formula request"
+    );
+    ensure!(
+        !r.mode.publishing() || !r.downloads,
+        "Submission builds must run offline"
     );
     isolation::restrict(&r)?;
     // Both ReTeX modes share an extracted bundle. Never initialize it twice

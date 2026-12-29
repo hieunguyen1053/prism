@@ -2520,6 +2520,7 @@ dependencies = [
  "retex",
  "serde_json",
  "tectonic",
+ "tectonic_bridge_core",
  "tectonic_bundles",
  "tectonic_io_base",
  "tectonic_xetex_layout",

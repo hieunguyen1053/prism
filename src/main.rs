@@ -25,6 +25,7 @@ mod net;
 mod pdf;
 mod picker;
 mod project;
+mod publishing;
 mod reader;
 mod references;
 mod review;

@@ -30,6 +30,7 @@ Append the mode you need, for example `scripts/test-gui.sh target/debug/prism ve
 | `timeline` | File saves, unsaved safety copies, recovery of deleted files and Git history |
 | `problems` | Filters, source navigation, expandable explanations, offline error search and raw logs |
 | `manuscript` | Project word limits, section navigation, the separate PDF window, SyncTeX, draft builds and recovery after an error |
+| `publishing` | Offline arXiv and journal ZIPs, file selection, PDF preview, explicit confirmation after failure and project changes (unreleased) |
 | `skills` | File mentions, slash commands, custom skills and research workflows |
 | `chat` | Chat activity, approvals, stop controls and skills with a local model fixture |
 | `zotero` | Inline citations, library selection, linked references and assistant import approval |

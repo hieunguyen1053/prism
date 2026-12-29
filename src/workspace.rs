@@ -20,6 +20,7 @@ mod selection;
 pub(crate) mod settings;
 mod sidebar;
 mod snippets;
+mod submission;
 mod timeline;
 mod tools;
 mod versions;
@@ -116,6 +117,7 @@ enum Dialog {
     ProjectSearch,
     Search,
     Debug,
+    Submission,
     ErrorReference,
     GitTag(String),
     HistoryCreate(String),
@@ -191,6 +193,7 @@ pub struct Workspace {
     collaboration: collaboration::State,
     resize: Option<Resize>,
     commands: actions::Commands,
+    submission: submission::State,
     project_search: project_search::Search,
     menu: Option<(Popup, Point<Pixels>)>,
     dialog: Option<Dialog>,
@@ -374,6 +377,7 @@ impl Workspace {
             collaboration: collaboration::State::new(w, cx),
             resize: None,
             commands: actions::Commands::new(w, cx),
+            submission: Default::default(),
             project_search: project_search::Search::new(w, cx),
             menu: None,
             dialog: None,
@@ -612,6 +616,9 @@ impl Workspace {
         cx.notify()
     }
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(Dialog::Submission) {
+            self.submission.clear(cx);
+        }
         if self.dialog == Some(Dialog::HistorySearch) {
             self.close_history_search();
         }
@@ -639,12 +646,19 @@ impl Workspace {
         cx.notify()
     }
     fn modal(&mut self, d: Dialog, w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(Dialog::Submission) && d != Dialog::Submission {
+            self.submission.clear(cx);
+        }
         self.citations.close_inline();
         self.menu = None;
         self.project_search.stop();
         if matches!(
             d,
-            Dialog::Commands | Dialog::Search | Dialog::ProjectSearch | Dialog::ErrorReference
+            Dialog::Commands
+                | Dialog::Search
+                | Dialog::ProjectSearch
+                | Dialog::ErrorReference
+                | Dialog::Submission
         ) && self.dialog.is_none()
         {
             self.commands.previous = w.focused(cx);
@@ -678,6 +692,7 @@ impl Workspace {
             Dialog::McpSetup
             | Dialog::DeleteChat(_)
             | Dialog::Debug
+            | Dialog::Submission
             | Dialog::Restore(_)
             | Dialog::HistoryDelete(_)
             | Dialog::HistoryClear
@@ -724,6 +739,8 @@ impl Workspace {
         {
             self.run_command(crate::menus::Command::Draft, w, cx);
         } else if self.dialog.is_none() && self.count_key(key, w, cx) {
+        } else if self.dialog == Some(Dialog::Submission) && !m.modified() {
+            self.submission_key(key, w, cx);
         } else if self.snippet_key(e, w, cx) {
         } else if key == "escape" {
             if !self.pdf_window_menu() && self.menu.take().is_some() {

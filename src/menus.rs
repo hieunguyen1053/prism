@@ -69,6 +69,7 @@ commands! {
     CancelBuild => "command.cancel_build";
     Draft => "command.draft";
     ExportPdf => "command.export_pdf";
+    Submit => "submit.command";
     ProjectSearch => "command.project_search", "secondary-shift-f";
     ShowSettings => "command.show_settings", "secondary-,";
     OpenFile => "command.open_file", "secondary-p";
@@ -166,6 +167,7 @@ fn menus(mac: bool) -> Vec<Menu> {
         MenuItem::Separator,
         C::Save.item(),
         C::ExportPdf.item(),
+        C::Submit.item(),
         C::CloseTab.item(),
         MenuItem::action(tr!("menu.close_window"), CloseWindow),
     ];
