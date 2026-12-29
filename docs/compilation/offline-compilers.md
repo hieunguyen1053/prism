@@ -23,7 +23,7 @@ These modes produce PDFs. The classic LaTeX workflow that produces DVI is unavai
 
 ## Keep one main document
 
-Set **Main document** to a project file such as `paper.tex`. Editing a different document in the same folder now keeps the preview on `paper.tex`. If you move or delete that file, select its new path or switch back to **Automatic**.
+Set **Main document** to a project file such as `paper.tex`. The preview and the manuscript word count in **Tools → Project Info** follow `paper.tex` and its included chapters, even when you edit a separate draft. If you move or delete the main file, select its new path or switch back to **Automatic**.
 
 With **Automatic**, Prism checks the active source for a root directive near the top of the file. For example, add the following line to `chapters/results.tex` to point to the parent document.
 

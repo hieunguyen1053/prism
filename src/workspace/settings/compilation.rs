@@ -69,6 +69,7 @@ impl SettingsWindow {
                     s.preview.map = Default::default();
                     s.update_outline(cx);
                     s.schedule_check(cx);
+                    s.refresh_project_tools(cx);
                 }
                 // A settings edit must never implicitly save an unsaved buffer
                 // when automatic compilation is disabled.
