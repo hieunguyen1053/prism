@@ -262,6 +262,12 @@ impl Workspace {
             fs::read_to_string(&main)? == original,
             "Cancelling a rewrite changed the source"
         );
+        // A completed automatic build replaces the PDF and its selection.
+        // Exercise navigation against the settled output of the edits above.
+        d.until("automatic build before selecting PDF text", |s, _| {
+            s.build.job.is_none() && s.build.scheduled.is_none()
+        })
+        .await?;
         d.drag((1043., 286.), (1110., 286.)).await?;
         let (pos, label, source) = d
             .read(|s, _| s.preview.toolbar_anchor())?
@@ -278,6 +284,10 @@ impl Workspace {
                 && s.active_editor()
                     .is_some_and(|e| e.read(cx).cursor_position().line > 0))?,
             "Navigate selected PDF text to editor"
+        );
+        ensure!(
+            d.change(|s, w, _| s.focused_pdf(w).is_none())?,
+            "Return focus from PDF to source"
         );
         eprintln!("✓ Text and PDF selection → inline prompt → return to TeX source");
 
@@ -500,6 +510,16 @@ impl Workspace {
             prefs.read(|v, _| v.on_settings_page("settings.compilation_pdf"))?,
             "PDF Viewer settings tab"
         );
+        prefs.compiler_choices().await?;
+        for strict in [true, false] {
+            prefs.setting("Strict offline mode").await?;
+            d.until("local package policy", |s, _| {
+                s.compiler_options.strict_offline == strict
+                    && compiler::Options::load(&s.store, &s.root).strict_offline == strict
+            })
+            .await?;
+        }
+        prefs.setting("settings.pdf").await?;
         prefs.setting("PDF Dark Mode").await?;
         d.until("PDF dark mode in project", |s, _| s.settings.invert_pdf)
             .await?;

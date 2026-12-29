@@ -3,7 +3,7 @@ set -euo pipefail
 cd -P "$(dirname "$0")/.."
 [[ ! -L dist && ! -L .work && ! -L .work/staging ]] || exit 2
 command -v python3 >/dev/null || { echo "Python 3 is needed for development-time license reporting." >&2; exit 1; }
-scripts/bootstrap-linux.sh
+PRISM_COMPILER_PROFILE=release scripts/bootstrap-linux.sh
 mkdir -p .work/staging dist
 stage=$(mktemp -d "$PWD/.work/staging/package-linux-XXXXXXXX")
 trap 'rm -r -- "$stage"' EXIT
@@ -11,16 +11,19 @@ scripts/cargo.sh build --release --locked
 scripts/cargo.sh metadata --locked --offline --format-version 1 \
   --filter-platform x86_64-unknown-linux-gnu >"$stage/dependencies.json"
 
+scripts/cargo.sh metadata --manifest-path crates/prism-compiler/Cargo.toml --locked --offline --format-version 1 \
+  --filter-platform x86_64-unknown-linux-gnu >"$stage/compiler.json"
 version=$(awk -F '"' '/^version = /{print $2;exit}' Cargo.toml)
 app="$stage/Prism-Linux-x86_64"
 res="$app/resources"
 mkdir -p "$res/licenses"
 install -m 755 target/release/prism "$app/prism"
-install -m 755 .work/vendor/tectonic "$res/tectonic"
+install -m 755 .work/vendor/prism-compiler "$res/prism-compiler"
 install -m 755 .work/vendor/tex-fmt "$res/tex-fmt"
 cp LICENSE licenses/*.txt "$res/licenses/"
-python3 -I -B scripts/notices.py "$stage/dependencies.json" "$res/licenses/Dependencies.txt"
+python3 -I -B scripts/notices.py "$stage/dependencies.json" "$stage/compiler.json" "$res/licenses/Dependencies.txt"
 cp -a .work/vendor/tex-cache "$res/tex-cache"
+find "$res/tex-cache" -type f \( -name '*.lock' -o -name '*.prefetch' \) -delete
 # Tectonic writes owner-only format files. The installed copy belongs to root.
 chmod -R u=rwX,go=rX "$res/tex-cache"
 cp assets/logitropic.svg "$res/prism.svg"

@@ -243,7 +243,13 @@ mod tests {
         assert_eq!(existing.rel, asset.rel);
         project::atomic_write(&root.join("sections/chapter.tex"), source.as_bytes())?;
         let (tx, _rx) = async_channel::unbounded();
-        let pdf = compiler::compile(&root, "main.tex", &AtomicBool::new(false), &tx, false)?;
+        let pdf = compiler::compile(
+            &root,
+            "main.tex",
+            &AtomicBool::new(false),
+            &tx,
+            Default::default(),
+        )?;
         assert!(pdf.data.starts_with(b"%PDF"));
         let rendered = crate::pdf::render_page(&pdf.data, 0, 600, false)?;
         let text = rendered.glyphs.iter().map(|g| g.value).collect::<String>();

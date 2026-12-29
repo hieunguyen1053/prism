@@ -87,6 +87,7 @@ impl Worker {
         let project = references::Project {
             root: root.clone(),
             active: self.turn.active.clone(),
+            selected: self.turn.compiler.main.clone(),
             files: project::scan(root)?,
             buffers: Default::default(),
         };

@@ -48,6 +48,7 @@ pub struct Turn {
     pub allowed: Vec<String>,
     pub zotero: Option<crate::zotero::Scope>,
     pub main_bib: Option<String>,
+    pub compiler: compiler::Options,
     pub links: crate::zotero::Links,
 }
 

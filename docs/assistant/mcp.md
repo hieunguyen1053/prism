@@ -30,6 +30,8 @@ If the JSON already contains `mcpServers`, add or replace only the `prism` entry
 
 The client can use `list_sources` and `read_source` to inspect the snapshot. To propose one replacement, send `propose_edit` with the listed `path`, the returned `revision`, a unique `old_text` passage and its `new_text`. Review the diff in Project Info. **Decline** keeps the original. **Apply for Review** writes the change and opens the usual hunk controls for keeping or undoing it.
 
+**Unreleased.** Each session captures the project's [compiler and main file](/docs/compilation/offline-compilers) when you start sharing. The main file must be part of the shared snapshot. Start a new session after changing these settings.
+
 Use `compile` for offline diagnostics from a temporary copy of the snapshot. It leaves the project's published PDF alone. Choose **Off** under **Allow External Agents** or close the project window to disconnect the client and discard pending proposals. Enable access again and replace the client's configuration to share an updated snapshot.
 
 ## What is shared

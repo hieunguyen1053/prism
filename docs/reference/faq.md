@@ -17,6 +17,8 @@ Yes. Open the folder containing the main source and its chapters. Keep the bibli
 
 Prism packages Tectonic for compilation. Projects that depend on a particular external tool or engine may need adjustments. Try a full build while online so any missing resources can be downloaded before offline work.
 
+**Unreleased.** Prism also includes pdfLaTeX and LuaLaTeX compatibility through ReTeX. [Choose a compiler](/docs/compilation/offline-compilers) and approve any extra packages for one build. Classic DVI output is unavailable.
+
 ## Does saving publish my paper?
 
 Saving updates local files. A Git commit records a local revision. Pushing it or confirming a GitHub Sync sends commits to the remote repository. Chat and connected tools can transmit project context. See [privacy and data sharing](/docs/reference/privacy).

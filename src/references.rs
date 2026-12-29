@@ -20,6 +20,7 @@ pub struct Project {
     pub root: PathBuf,
     pub files: Vec<Entry>,
     pub active: String,
+    pub selected: Option<String>,
     pub buffers: Files,
 }
 
@@ -208,12 +209,21 @@ fn labels(path: &str, code: &str, out: &mut Vec<Label>) {
 
 impl Project {
     pub fn main_file(&self) -> Option<String> {
-        project::tex_root_with(&self.root, &self.files, &self.active, |e| {
-            self.buffers.get(&e.rel).cloned().or_else(|| {
-                crate::reader::text_prefix(&project::project_path(&self.root, &e.rel).ok()?, 65536)
+        project::tex_root_with(
+            &self.root,
+            &self.files,
+            &self.active,
+            self.selected.as_deref(),
+            |e| {
+                self.buffers.get(&e.rel).cloned().or_else(|| {
+                    crate::reader::text_prefix(
+                        &project::project_path(&self.root, &e.rel).ok()?,
+                        65536,
+                    )
                     .ok()
-            })
-        })
+                })
+            },
+        )
     }
     pub fn graph(&self) -> Graph {
         let mut graph = Graph::default();
@@ -309,6 +319,7 @@ mod tests {
         let mut p = Project {
             files: project::scan(&root)?,
             root,
+            selected: None,
             active: "parts/one.tex".into(),
             buffers: Files::from([("parts/one.tex".into(), source.into())]),
         };

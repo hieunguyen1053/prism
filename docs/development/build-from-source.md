@@ -15,6 +15,22 @@ status: published
 
 Install Git on all platforms. On macOS, open Xcode to finish installing its components and verify `xcrun --find metal`. On Windows, set `LIBCLANG_PATH` to the folder containing `libclang.dll` if it cannot be found.
 
+## Compiler build dependencies (unreleased)
+
+On Apple Silicon, install the native libraries used by the embedded compiler. The packaging script copies the required dynamic libraries into the application.
+
+```sh
+brew install pkgconf freetype graphite2 libpng icu4c zlib bzip2
+```
+
+On Windows, install Python 3.11 or later for build scripts and set `VCPKG_ROOT` to the directory containing the `vcpkg.exe` you use. Run the following command in Developer PowerShell.
+
+```powershell
+vcpkg install --triplet x64-windows-static-md fontconfig freetype graphite2 icu
+```
+
+The Windows wrapper checks the `retex-bib` archive against the compiler lockfile and unpacks it under `.work` with a Windows-safe name for `aux.rs`. Cargo uses this local copy for the compiler. The first build needs the crate in Cargo's download cache or an internet connection.
+
 On Ubuntu 24.04, install the system packages used by CI.
 
 ```sh
@@ -22,7 +38,8 @@ sudo apt update
 sudo apt install build-essential cmake pkg-config curl git unzip \
   libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev \
   libxkbcommon-x11-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libvulkan1 libdbus-1-dev bubblewrap
+  libvulkan1 libdbus-1-dev bubblewrap python3 \
+  libicu-dev libgraphite2-dev libfreetype-dev libpng-dev libssl-dev
 ```
 
 The optional assistant Bash tool uses `bubblewrap`. Linux builds enable both GPUI's Wayland and X11 backends.

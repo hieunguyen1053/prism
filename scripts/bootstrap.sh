@@ -27,10 +27,6 @@ install_helper() {
   chmod 755 "$tmp/$name"
   mv -f "$tmp/$name" "$dest"
 }
-install_helper tectonic \
-  b52b5a730e2b0b33087304f7720f649603953f270a6b1c88bb031e1ae01f7f9c \
-  a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667 \
-  'https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-apple-darwin.tar.gz'
 install_helper tex-fmt \
   e9512d4b6fe1123ee610203575f72b91ba666194d973fa6892aa191b969f45d3 \
   5e1e84eb040cf3b5ebfa3cda86b7fcbf7e76cc95d3ceef16646104df4c4290db \
@@ -49,5 +45,6 @@ if [[ ! -x .work/tools/env/bin/cmake ]]; then
   uv pip install --no-config --python .work/tools/env/bin/python --only-binary :all: 'cmake==4.5.1'
 fi
 scripts/prepare-gpui.sh
+scripts/build-compiler.sh "${PRISM_COMPILER_PROFILE:-debug}"
 scripts/tex-cache.sh
 echo "Prism dependencies ready."

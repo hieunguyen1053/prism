@@ -12,6 +12,8 @@ status: published
 3. Use **F8** and **Shift+F8** to move through the filtered list. Check **Warnings** and **Info** for other findings, including box warnings under **Info**. Select **All logs** to see the full list again.
 4. Fix the first cause and recompile. One missing brace can produce many later errors.
 
+**Unreleased.** If a package is missing, open **Manage packages** beside **Recompile** to review the missing names and [allow one download attempt](/docs/compilation/offline-compilers). Fix a missing local image or chapter in the project folder.
+
 Expand **Raw logs** to inspect the compiler output. Use **Copy raw logs** to copy it. Remove local paths and private text before sharing logs with others.
 
 Each problem has an icon for its severity. To share a report with known local paths shortened, [review the debug log](/docs/reference/troubleshooting#review-the-debug-log) first.

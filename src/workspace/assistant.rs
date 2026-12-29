@@ -255,6 +255,7 @@ impl Workspace {
             zotero: self.reference_options.scope(&self.settings, true),
             links: self.links.clone(),
             main_bib: self.reference_options.main.clone(),
+            compiler: self.compiler_options.clone(),
             allowed,
         };
         // The in-flight turn owns the rendered pages. Keep only the file

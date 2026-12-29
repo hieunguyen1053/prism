@@ -1,0 +1,13 @@
+% Exercise the Type 1 fonts used by pdfLaTeX in the letter and resume templates.
+\documentclass[11pt]{article}
+\usepackage[type1,default]{sourcesanspro}
+\begin{document}
+Prism \textbf{Bold} \textit{Italic} \textbf{\textit{Bold italic}}
+\textbullet\ \textcopyright
+\font\regular=ecrm1000
+\font\lettermetric=ecrm1095
+\newcommand{\icons}[1]{%
+  {\fontencoding{U}\fontfamily{fontawesome#1}\selectfont\char1}}
+\icons{one}\icons{two}\icons{three}
+\IfFileExists{fontawesomesymbols-pdftex.tex}{}{\errmessage{Missing Font Awesome symbols}}
+\end{document}

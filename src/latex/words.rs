@@ -475,6 +475,7 @@ mod tests {
             files: project::scan(&root).unwrap(),
             root,
             active: "main.tex".into(),
+            selected: None,
             buffers: Default::default(),
         };
         (dir, project)
@@ -577,6 +578,31 @@ Extra text";
             "% !TeX root = main.tex\nLocal draft".into(),
         );
         assert_eq!(count(&project).unwrap().main, "main.tex");
+    }
+
+    #[test]
+    fn word_count_follows_the_selected_main_document() {
+        let (_dir, mut project) = fixture(&[
+            (
+                "main.tex",
+                r"\documentclass{article}\begin{document}Main manuscript\end{document}",
+            ),
+            (
+                "draft.tex",
+                r"\documentclass{article}\begin{document}A separate draft\end{document}",
+            ),
+        ]);
+        let mut cache = Cache::default();
+        project.active = "draft.tex".into();
+        assert_eq!(analyze(&project, &mut cache).unwrap().words.body, 3);
+        project.selected = Some("main.tex".into());
+        let report = analyze(&project, &mut cache).unwrap();
+        assert_eq!(report.main, "main.tex");
+        assert_eq!(report.words.body, 2);
+        project.selected = Some("missing.tex".into());
+        assert!(analyze(&project, &mut cache).is_none());
+        project.selected = None;
+        assert_eq!(analyze(&project, &mut cache).unwrap().main, "draft.tex");
     }
 
     #[test]

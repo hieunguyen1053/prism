@@ -149,6 +149,7 @@ mod tests {
         let p = Project {
             files: project::scan(&root)?,
             root,
+            selected: None,
             active: "main.tex".into(),
             buffers: Files::from([
                 ("main.tex".into(), source.into()),

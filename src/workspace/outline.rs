@@ -174,8 +174,15 @@ impl Walk {
         self.sections.last().map(|&(_, i)| i)
     }
 
-    fn build(root: &Path, files: &[Entry], active: &str, open: Buffers, mut cache: Cache) -> Self {
-        let Some(main) = project::tex_root_with(root, files, active, |e| {
+    fn build(
+        root: &Path,
+        files: &[Entry],
+        active: &str,
+        selected: Option<&str>,
+        open: Buffers,
+        mut cache: Cache,
+    ) -> Self {
+        let Some(main) = project::tex_root_with(root, files, active, selected, |e| {
             open.get(&e.rel).map(|(head, _)| head.clone()).or_else(|| {
                 crate::reader::text_prefix(&project::project_path(root, &e.rel).ok()?, 65536).ok()
             })
@@ -340,7 +347,7 @@ impl Workspace {
             cx.background_executor()
                 .timer(Duration::from_millis(100))
                 .await;
-            let Ok((root, files, active, open, cache)) = this.read_with(cx, |s, _| {
+            let Ok((root, files, active, selected, open, cache)) = this.read_with(cx, |s, _| {
                 let open = s
                     .tabs
                     .iter()
@@ -360,6 +367,7 @@ impl Workspace {
                     s.root.clone(),
                     s.files.clone(),
                     s.active_tab().map(|t| t.rel.clone()).unwrap_or_default(),
+                    s.compiler_options.main.clone(),
                     open,
                     s.document_outline.cache.clone(),
                 )
@@ -367,7 +375,9 @@ impl Workspace {
                 return;
             };
             let result = cx
-                .background_spawn(async move { Walk::build(&root, &files, &active, open, cache) })
+                .background_spawn(async move {
+                    Walk::build(&root, &files, &active, selected.as_deref(), open, cache)
+                })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.document_outline.apply(result);
@@ -393,6 +403,7 @@ mod tests {
             root,
             &project::scan(root)?,
             "main.tex",
+            None,
             Buffers::new(),
             Cache::new(),
         ))
@@ -425,7 +436,14 @@ mod tests {
                 Arc::new(latex::Syntax::new(Kind::Tex, draft).outline),
             ),
         )]);
-        let result = Walk::build(root, &files, "chapters/two.tex", open, Default::default());
+        let result = Walk::build(
+            root,
+            &files,
+            "chapters/two.tex",
+            None,
+            open,
+            Default::default(),
+        );
         let titles = result
             .targets
             .iter()

@@ -24,6 +24,7 @@ const MAX_PROJECT: u64 = 128 * 1024 * 1024;
 pub(super) struct Scope {
     pub links: crate::zotero::Links,
     pub main: String,
+    run: compiler::Run,
     pub sources: BTreeMap<String, String>,
     assets: BTreeMap<String, Vec<u8>>,
     root: PathBuf,
@@ -140,7 +141,12 @@ pub(super) fn revision(text: &str) -> String {
 }
 
 impl Scope {
-    pub fn capture(root: &Path, inventory: &[Entry], active: &str) -> Result<Self> {
+    pub fn capture(
+        root: &Path,
+        inventory: &[Entry],
+        active: &str,
+        options: &compiler::Options,
+    ) -> Result<Self> {
         let root = root.canonicalize()?;
         ensure!(
             root.is_dir()
@@ -200,7 +206,7 @@ impl Scope {
             .filter(|e| e.kind == Kind::Tex && sources.contains_key(&relative(&e.rel)))
             .cloned()
             .collect::<Vec<_>>();
-        let main = project::tex_root_with(&root, &files, active, |e| {
+        let main = project::tex_root_with(&root, &files, active, options.main.as_deref(), |e| {
             sources.get(&relative(&e.rel)).cloned()
         })
         .context("Select a project with a shareable, saved LaTeX source.")?;
@@ -211,6 +217,7 @@ impl Scope {
         Ok(Self {
             links: Default::default(),
             main: relative(&main),
+            run: options.run(None),
             sources,
             assets,
             root,
@@ -281,9 +288,9 @@ impl Scope {
             fs::write(dest, bytes)?;
         }
         let (tx, rx) = async_channel::unbounded();
-        // Offline Tectonic writes only to this disposable project. No raw
+        // The offline compiler writes only to this disposable project. No raw
         // terminal output, PDF or local paths leave Prism.
-        let result = compiler::compile(root, &self.main, cancel, &tx, false);
+        let result = compiler::compile(root, &self.main, cancel, &tx, self.run);
         ensure!(!cancel.load(Ordering::Acquire), "Cancelled");
         let mut lines = Vec::new();
         while let Ok(event) = rx.try_recv() {

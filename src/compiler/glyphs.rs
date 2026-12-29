@@ -132,7 +132,7 @@ mod integration {
         let root = temp.path().canonicalize()?;
         fs::write(root.join("main.tex"), source)?;
         let (tx, rx) = async_channel::unbounded();
-        let result = compile(&root, "main.tex", &false.into(), &tx, false)?;
+        let result = compile(&root, "main.tex", &false.into(), &tx, Default::default())?;
         let mut lines = Vec::new();
         while let Ok(message) = rx.try_recv() {
             if let Message::Line(line) = message {

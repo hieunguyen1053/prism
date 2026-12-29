@@ -135,8 +135,8 @@ pub fn tex_cache() -> Result<PathBuf> {
     let journal_fonts = target.join(".journal-fonts-2");
     let mut refresh = seed.is_dir() && !journal_fonts.is_file();
     let _guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    // Refresh existing installations with the gallery's classes, fonts and bibliography styles.
-    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-4"));
+    // Include the shared gallery classes, fonts and hyphenation patterns.
+    let marker = target.join(concat!(".seed-", env!("CARGO_PKG_VERSION"), "-7"));
     if !marker.is_file() && seed.is_dir() {
         refresh = true;
     }
@@ -155,14 +155,11 @@ pub fn tex_cache() -> Result<PathBuf> {
     }
     Ok(target)
 }
-pub fn tectonic() -> Result<Command> {
-    let mut cmd = helper("tectonic")?;
-    cmd.env("TECTONIC_CACHE_DIR", tex_cache()?)
-        .arg("--untrusted")
-        .arg("--color")
-        .arg("never")
-        .stdin(Stdio::null());
-    Ok(cmd)
+pub fn compiler_worker() -> Result<Command> {
+    let worker = helper("prism-compiler")?;
+    Ok(prism_compiler_protocol::worker(Path::new(
+        worker.get_program(),
+    )))
 }
 
 pub fn format_tex(text: &str, root: &Path) -> Result<String> {
@@ -199,10 +196,18 @@ pub fn format_tex(text: &str, root: &Path) -> Result<String> {
 // against the versions pinned for this release, without contacting a server.
 pub fn check_versions() -> Result<()> {
     for (name, expected) in [
-        ("tectonic", "Tectonic 0.17.0"),
+        ("prism-compiler", prism_compiler_protocol::VERSION),
         ("tex-fmt", "tex-fmt 0.6.0"),
     ] {
-        let output = helper(name)?.arg("--version").output()?;
+        let mut command = if name == "prism-compiler" {
+            compiler_worker()?
+        } else {
+            helper(name)?
+        };
+        if name == "tex-fmt" {
+            command.arg("--version");
+        }
+        let output = command.stdin(Stdio::null()).output()?;
         ensure!(
             output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == expected,
             "Expected {expected}. Reinstall Prism or run scripts/prism bootstrap."
@@ -220,7 +225,7 @@ pub fn self_check() -> Result<()> {
     let text = format_tex(include_str!("../tests/tex-resources/basic.tex"), &root)?;
     project::atomic_write(&root.join("main.tex"), text.as_bytes())?;
     let (tx, _rx) = async_channel::unbounded();
-    let pdf = crate::compiler::compile(&root, "main.tex", &false.into(), &tx, false)?;
+    let pdf = crate::compiler::compile(&root, "main.tex", &false.into(), &tx, Default::default())?;
     let page = crate::pdf::thumbnail(&pdf.data, 0, 320.)?;
     ensure!(
         page.1 == 1 && !page.0.bytes().is_empty(),
@@ -245,7 +250,29 @@ pub fn self_check() -> Result<()> {
         matches!(csv,Document::Markdown(ref text) if text.contains("Prism")),
         "The installed document converter could not read CSV"
     );
-    println!("Tectonic, tex-fmt, MuPDF, SyncTeX, AnyDoc and PDF Inspector ready");
+    for engine in [
+        crate::compiler::CompilerEngine::PdfLatex,
+        crate::compiler::CompilerEngine::LuaLatex,
+    ] {
+        let options = crate::compiler::Options {
+            engine,
+            ..Default::default()
+        };
+        let built =
+            crate::compiler::compile(&root, "main.tex", &false.into(), &tx, options.run(None))?;
+        let pages = crate::pdf::dimensions(&built.data)?.len();
+        ensure!(
+            pages == 1,
+            "Expected one page from {}, got {pages}",
+            engine.label()
+        );
+        ensure!(
+            built.map.forward("main.tex", 4).is_some(),
+            "No SyncTeX position for main.tex from {}",
+            engine.label()
+        );
+    }
+    println!("Tectonic, ReTeX, tex-fmt, MuPDF, SyncTeX, AnyDoc and PDF Inspector ready");
     crate::agent::check_runtime()?;
     println!("Prism {}", env!("CARGO_PKG_VERSION"));
     Ok(())

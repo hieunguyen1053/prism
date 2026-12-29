@@ -441,29 +441,8 @@ pub fn formula(source: &str) -> Result<Arc<gpui::Image>> {
     );
     let tmp = tempfile::tempdir()?;
     std::fs::write(tmp.path().join("equation.tex"), data)?;
-    let mut child = crate::runtime::tectonic()?
-        .current_dir(tmp.path())
-        .args(["--only-cached", "--reruns", "0", "equation.tex"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let start = std::time::Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if start.elapsed().as_secs() > 4 {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!("Formula timed out");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(15));
-    };
-    ensure!(status.success(), "Cannot render formula");
-    let doc = Document::from_bytes(
-        &std::fs::read(tmp.path().join("equation.pdf"))?,
-        "application/pdf",
-    )?;
+    let data = crate::compiler::formula(tmp.path())?;
+    let doc = Document::from_bytes(&data, "application/pdf")?;
     let page = doc.load_page(0)?;
     let pixels = render_pixels(&page, 1050)?;
     let (mut l, mut t, mut r, mut b) = (pixels.width(), pixels.height(), 0, 0);

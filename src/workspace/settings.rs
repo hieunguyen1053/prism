@@ -1,4 +1,5 @@
 mod catalog;
+mod compilation;
 mod controls;
 #[cfg(feature = "visual-tests")]
 mod exercise;
@@ -409,6 +410,11 @@ impl SettingsWindow {
                 .map(|s| (s.clone(), s.clone()))
                 .collect(),
             "main-bib" => self.bibliography_choices(cx),
+            "main-tex" => self.main_choices(cx),
+            "compiler" => compiler::CompilerEngine::ALL
+                .into_iter()
+                .map(|e| (e.label().into(), e.label().into()))
+                .collect(),
             "plan-models" => self.settings.plan_models.clone(),
             "accounts" => self.settings.registrations.clone(),
             _ => ["Light", "Dark", "System"]
@@ -438,6 +444,21 @@ impl SettingsWindow {
                                 cx.notify();
                                 return;
                             }
+                            "compiler" | "main-tex" => {
+                                v.update_compiler(cx, |options| {
+                                    if key == "compiler" {
+                                        if let Some(engine) = compiler::CompilerEngine::ALL
+                                            .into_iter()
+                                            .find(|e| e.label() == id)
+                                        {
+                                            options.engine = engine;
+                                        }
+                                    } else {
+                                        options.main = (!id.is_empty()).then(|| id.clone());
+                                    }
+                                });
+                                return;
+                            }
                             "main-bib" => {
                                 v.update_references(cx, |o| {
                                     o.main = (!id.is_empty()).then(|| id.clone())
@@ -460,7 +481,10 @@ impl SettingsWindow {
         (
             menu,
             n.min(10),
-            if key.ends_with("models") || key == "accounts" || key == "main-bib" {
+            if key.ends_with("models")
+                || key == "accounts"
+                || matches!(key, "main-bib" | "main-tex" | "compiler")
+            {
                 280.
             } else {
                 176.

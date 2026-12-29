@@ -663,6 +663,7 @@ pub(super) enum PdfMenu {
     Compile {
         at: Point<Pixels>,
         draft: bool,
+        engine: compiler::CompilerEngine,
     },
     Zoom {
         at: Point<Pixels>,
@@ -678,6 +679,7 @@ impl Workspace {
             Popup::Compile => Some(PdfMenu::Compile {
                 at: *at,
                 draft: self.build.draft,
+                engine: self.compiler_options.engine,
             }),
             Popup::Zoom(inline) => Some(PdfMenu::Zoom {
                 at: *at,
@@ -693,7 +695,7 @@ impl PdfMenu {
     pub(super) fn draw(self, p: Palette, w: &Window, owner: &Entity<Workspace>) -> Div {
         let mut menu = menu_container(false, p, w, owner);
         match self {
-            Self::Compile { at, draft } => {
+            Self::Compile { at, draft, engine } => {
                 let name = tr!("dialog.draft");
                 let item = menu_item("draft-mode", "", name, p)
                     .icon(icon("check", 14.).when(!draft, |i| i.opacity(0.)))
@@ -704,12 +706,24 @@ impl PdfMenu {
                     .on_click(w.listener_for(owner, |s, _, w, cx| {
                         s.run_command(crate::menus::Command::Draft, w, cx);
                     }));
+                menu = menu.w(px(252.)).child(item);
+                for (id, symbol, label) in [
+                    ("compiler-settings", "settings", engine.label()),
+                    ("tex-packages", "download", tr!("compiler.packages")),
+                ] {
+                    menu = menu.child(menu_item(id, symbol, label, p).on_click(w.listener_for(
+                        owner,
+                        |s, _, w, cx| {
+                            s.in_project(w, cx, false, Workspace::open_compiler_settings);
+                        },
+                    )));
+                }
                 return div().absolute().inset_0().child(
                     anchored()
                         .attach(Bounds::new(at, Size::default()), Anchor::BottomLeft)
                         .offset(point(px(0.), px(4.)))
                         .snap_to_window_with_margin(px(6.))
-                        .child(menu.w(px(226.)).child(item)),
+                        .child(menu),
                 );
             }
             Self::Zoom {

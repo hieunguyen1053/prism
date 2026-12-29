@@ -336,8 +336,13 @@ impl Workspace {
                     include_str!("../../../tests/tex-resources/aligned.tex"),
                 )?;
                 let (tx, _rx) = async_channel::unbounded();
-                let build =
-                    crate::compiler::compile(&dir, "sample.tex", &false.into(), &tx, false)?;
+                let build = crate::compiler::compile(
+                    &dir,
+                    "sample.tex",
+                    &false.into(),
+                    &tx,
+                    Default::default(),
+                )?;
                 crate::pdf::capture_page(
                     &build.data,
                     0,

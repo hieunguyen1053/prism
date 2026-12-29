@@ -1,6 +1,6 @@
 [workspace]
-members = ["."]
-exclude = [".work/gpui-src/*"]
+members = [".", "crates/compiler-protocol"]
+exclude = ["crates/prism-compiler", ".work/gpui-src/*"]
 resolver = "3"
 
 [package]
@@ -12,6 +12,7 @@ license = "AGPL-3.0-only"
 publish = false
 
 [dependencies]
+prism-compiler-protocol = { path = "crates/compiler-protocol" }
 anyhow = "1"
 anydoc = "=0.2.5"
 async-channel = "2"

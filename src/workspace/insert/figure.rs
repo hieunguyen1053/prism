@@ -200,8 +200,14 @@ impl Workspace {
                 .or_else(|| project::read(&self.root, &file.rel).ok())
         };
         let active = self.active_tab().map_or("", |t| t.rel.as_str());
-        let main = project::tex_root_with(&self.root, &self.files, active, text)
-            .unwrap_or_else(|| active.into());
+        let main = project::tex_root_with(
+            &self.root,
+            &self.files,
+            active,
+            self.compiler_options.main.as_deref(),
+            text,
+        )
+        .unwrap_or_else(|| active.into());
         ContextInfo::new(
             main,
             self.files

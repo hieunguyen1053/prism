@@ -255,18 +255,24 @@ pub(super) fn snapshot(turn: &Turn) -> Result<serde_json::Value> {
     let mut headers = MAX_SOURCES;
     let mut outside = false;
     let main = if tools::permits(&turn.allowed, "Read") {
-        project::tex_root_with(&turn.root, &files, &turn.active, |file| {
-            headers = headers.checked_sub(1)?;
-            let text = prefix(turn, file, 16 * 1024)?;
-            if file.rel == turn.active
-                && let Some(target) = project::declared_root(&text)
-            {
-                let dir = Path::new(&file.rel).parent().unwrap_or(Path::new(""));
-                outside = !Path::new(target).starts_with(&turn.root)
-                    && project::source_reference(dir, target).is_none();
-            }
-            Some(text)
-        })
+        project::tex_root_with(
+            &turn.root,
+            &files,
+            &turn.active,
+            turn.compiler.main.as_deref(),
+            |file| {
+                headers = headers.checked_sub(1)?;
+                let text = prefix(turn, file, 16 * 1024)?;
+                if file.rel == turn.active
+                    && let Some(target) = project::declared_root(&text)
+                {
+                    let dir = Path::new(&file.rel).parent().unwrap_or(Path::new(""));
+                    outside = !Path::new(target).starts_with(&turn.root)
+                        && project::source_reference(dir, target).is_none();
+                }
+                Some(text)
+            },
+        )
     } else {
         None
     };
@@ -367,6 +373,7 @@ pub(super) fn snapshot(turn: &Turn) -> Result<serde_json::Value> {
     Ok(json!({
         "latex_check": latex,
         "main_tex": main,
+        "compiler": turn.compiler.engine.label(),
         "main_outside_project": outside,
         "active_file": active,
         "outline": outlines,
@@ -398,6 +405,12 @@ mod tests {
         assert_eq!(full["main_tex"], "book/main.tex");
         assert_eq!(full["main_outside_project"], false);
 
+        turn.compiler.main = Some("a/main.tex".into());
+        turn.compiler.engine = crate::compiler::CompilerEngine::PdfLatex;
+        let selected = snapshot(&turn)?;
+        assert_eq!(selected["main_tex"], "a/main.tex");
+        assert_eq!(selected["compiler"], "pdfLaTeX (ReTeX)");
+        turn.compiler = Default::default();
         turn.root = folder.join("chapters");
         turn.active = "intro.tex".into();
         let partial = snapshot(&turn)?;

@@ -3,15 +3,16 @@ from pathlib import Path
 import json
 import sys
 
-_, metadata_path, output_path = sys.argv
-packages = json.loads(Path(metadata_path).read_text())["packages"]
+_, *metadata_paths, output_path = sys.argv
+packages = {p["id"]: p for path in metadata_paths
+            for p in json.loads(Path(path).read_text(encoding="utf-8"))["packages"]}.values()
 grouped = {}
 out = Path(output_path).open("w", encoding="utf-8")
 print("Prism dependency notices\n", file=out)
 
 def record(label, root):
     for path in sorted(root.iterdir()):
-        if not path.name.lower().startswith(("copying", "copyright", "license", "licence", "notice")):
+        if not path.name.lower().startswith(("copying", "copyright", "license", "licence", "licensing", "notice")):
             continue
         if path.is_file():
             text = path.read_text(encoding="utf-8", errors="replace").strip()
@@ -20,7 +21,7 @@ def record(label, root):
 
 print("Rust crates, including build dependencies\n", file=out)
 for p in sorted(packages, key=lambda p: (p["name"].lower(), p["version"])):
-    if p["name"] == "prism":
+    if p["name"] in ("prism", "prism-compiler", "prism-compiler-protocol"):
         continue
     label = f"{p['name']} {p['version']}"
     print(label, p["license"] or "See distribution", p["repository"] or "", file=out)

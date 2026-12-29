@@ -328,7 +328,12 @@ impl Workspace {
             self.focus.focus(w, cx)
         }
         if self.tabs[i].kind == Kind::Tex && !self.build.root.is_empty() {
-            let root = project::tex_root(&self.root, &self.files, rel);
+            let root = project::tex_root(
+                &self.root,
+                &self.files,
+                rel,
+                self.compiler_options.main.as_deref(),
+            );
             if root.as_ref() != Some(&self.build.root) {
                 self.start_preview(w, cx)
             }
@@ -790,7 +795,12 @@ impl Workspace {
     }
     pub(super) fn start_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let name = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");
-        if let Some(root) = project::tex_root(&self.root, &self.files, name) {
+        if let Some(root) = project::tex_root(
+            &self.root,
+            &self.files,
+            name,
+            self.compiler_options.main.as_deref(),
+        ) {
             self.build.root = root.clone();
             let pdf = Path::new(basename(&root))
                 .with_extension("pdf")
@@ -808,10 +818,14 @@ impl Workspace {
                 );
             }
             self.compile(false, w, cx);
+        } else if let Some(rel) = &self.compiler_options.main {
+            self.build.recovery = Default::default();
+            self.build.error = Some(tr!("document.missing", rel = rel).to_string());
+            cx.notify();
         }
     }
     pub(super) fn compile(&mut self, manual: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if let Err(e) = self.begin_build(manual, None, w, cx) {
+        if let Err(e) = self.begin_build(manual, None, None, w, cx) {
             self.error(e, cx);
         }
     }
@@ -830,7 +844,14 @@ impl Workspace {
             .map(|t| t.rel.as_str())
             .unwrap_or_default();
         ensure!(
-            project::tex_root(&self.root, &self.files, active).as_deref() == Some(target),
+            project::tex_root(
+                &self.root,
+                &self.files,
+                active,
+                self.compiler_options.main.as_deref()
+            )
+            .as_deref()
+                == Some(target),
             "{}",
             tr!("document.return", target = target)
         );
@@ -839,7 +860,7 @@ impl Workspace {
             "{}",
             tr!("document.unsaved", target = target)
         );
-        self.begin_build(true, Some(reply), w, cx)
+        self.begin_build(true, Some(reply), None, w, cx)
     }
 
     pub(super) fn after_agent_edits(
@@ -855,8 +876,27 @@ impl Workspace {
             let _ = reply.send(Err(anyhow::anyhow!("{}", tr!("document.draft"))));
         } else if !self.settings.realtime {
             let _ = reply.send(Err(anyhow::anyhow!("{}", tr!("document.auto_off"))));
-        } else if let Err(err) = self.begin_build(false, Some(reply.clone()), w, cx) {
+        } else if let Err(err) = self.begin_build(false, Some(reply.clone()), None, w, cx) {
             let _ = reply.send(Err(err));
+        }
+    }
+
+    // This is the only entry point that can authorize a download. A menu
+    // click for an earlier document or build must never authorize a new one.
+    pub(super) fn download_packages(&mut self, seq: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let compiler::Recovery::Packages { revision, .. } = self.build.recovery else {
+            return;
+        };
+        if self.compiler_options.strict_offline || self.build.seq != seq || self.build.job.is_some()
+        {
+            return;
+        }
+        if self.reference_project().main_file().as_deref() != Some(self.build.root.as_str()) {
+            self.compile(false, w, cx);
+            return;
+        }
+        if let Err(e) = self.begin_build(true, None, Some(revision), w, cx) {
+            self.error(e, cx);
         }
     }
 
@@ -864,6 +904,7 @@ impl Workspace {
         &mut self,
         manual: bool,
         reply: Option<crate::agent::LatexReply>,
+        approval: Option<[u8; 32]>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
@@ -875,7 +916,7 @@ impl Workspace {
         if matches!(self.menu, Some((Popup::Compile, _))) {
             self.menu = None;
         }
-        if !draft && self.settings.auto_format && manual && reply.is_none() {
+        if !draft && approval.is_none() && self.settings.auto_format && manual && reply.is_none() {
             self.format(w, cx)
         }
         let root = if draft {
@@ -883,9 +924,17 @@ impl Workspace {
         } else {
             self.save_all(cx)?;
             let active = self.active_tab().map(|t| t.rel.as_str()).unwrap_or("");
-            project::tex_root(&self.root, &self.files, active)
+            project::tex_root(
+                &self.root,
+                &self.files,
+                active,
+                self.compiler_options.main.as_deref(),
+            )
         }
-        .context(tr!("document.no_tex"))?;
+        .with_context(|| match &self.compiler_options.main {
+            Some(rel) => tr!("document.missing", rel = rel).to_string(),
+            None => tr!("document.no_tex").to_string(),
+        })?;
         if let Some(old) = self.build.agent_reply.take() {
             let _ = old.send(Err(anyhow::anyhow!("{}", tr!("document.superseded"))));
         }
@@ -901,7 +950,9 @@ impl Workspace {
         self.build.job = None;
         self.build.error = None;
         self.build.logs.clear();
+        self.build.recovery = Default::default();
         self.build.root = root.clone();
+        let run = self.compiler_options.run(approval);
         let (job, rx) = if draft {
             let buffers = self
                 .tabs
@@ -909,10 +960,11 @@ impl Workspace {
                 .filter(|t| t.dirty && t.editor.is_some() && t.kind.is_text())
                 .map(|t| (t.rel.clone(), t.syntax.text.clone()))
                 .collect();
-            compiler::Job::draft(self.root.clone(), root, buffers)
+            compiler::Job::draft(self.root.clone(), root, buffers, run)
         } else {
-            compiler::Job::start(self.root.clone(), root)
+            compiler::Job::start(self.root.clone(), root, run)
         };
+        self.build.fetching = approval.is_some();
         self.build.job = Some(job);
         let mut stamp = None;
         cx.spawn_in(w, async move |this, cx| {
@@ -931,6 +983,7 @@ impl Workspace {
                                 compiler::Message::Line(line) => v.build.logs.push(line),
                                 compiler::Message::Done(result) => {
                                     v.build.job = None;
+                                    v.build.fetching = false;
                                     let mut pdf = None;
                                     let load = result.and_then(|output| {
                                         v.build.root = output.tex;
@@ -949,13 +1002,28 @@ impl Workspace {
                                         Ok(())
                                     });
                                     if let Err(e) = load {
-                                        v.build.error = Some(format!("{e:#}"));
+                                        v.build.recovery = compiler::Recovery::from_failure(
+                                            v.compiler_options.engine,
+                                            &v.build.logs,
+                                            stamp,
+                                        );
+                                        let message = if v.build.recovery
+                                            == compiler::Recovery::UnicodeEngine
+                                        {
+                                            tr!("compiler.unicode").to_string()
+                                        } else {
+                                            format!("{e:#}")
+                                        };
                                         v.build.logs.push(format!("Error: {e:#}"));
                                         if manual {
-                                            v.error(e, cx);
+                                            v.error(&message, cx);
                                         }
+                                        v.build.error = Some(message);
                                     } else if !draft {
                                         v.load_files(cx);
+                                    }
+                                    if let Some((_, settings)) = settings::current(cx) {
+                                        let _ = settings.update(cx, |_, cx| cx.notify());
                                     }
                                     // A draft cannot satisfy a build request, refresh the
                                     // published PDF or become the agent's validation report.
@@ -1000,11 +1068,13 @@ impl Workspace {
     }
     pub(super) fn interrupt_build(&mut self, cx: &mut Context<Self>) {
         self.build.job = None;
+        self.build.fetching = false;
         self.build.seq += 1;
         self.build.report = None;
         if let Some(tx) = self.build.agent_reply.take() {
             let _ = tx.send(Err(anyhow::anyhow!("{}", tr!("document.cancelled"))));
         }
+        self.build.recovery = Default::default();
         self.build.logs.push("Compilation cancelled".into());
         cx.notify()
     }

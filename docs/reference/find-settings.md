@@ -20,6 +20,7 @@ Click the arrow beside a category to show its groups. Select a group to scroll t
 | [Check spelling](/docs/reference/languages#check-vietnamese-spelling) | **Editor → Spell Check** |
 | Change text size or wrapping | **Editor → Font & Layout** |
 | Switch between Default, Vim and Emacs | **Editor → Keybindings** |
+| Choose a compiler, main file or package policy (**Unreleased**) | [Compilation & PDF → Compilation](/docs/compilation/offline-compilers) |
 | Compile after edits | **Compilation & PDF → Compilation** |
 | Invert PDF colors or use zoom shortcuts | **Compilation & PDF → PDF Viewer** or **Navigation** |
 | Hide generated files | **Files & History → File Explorer** and **Exclusion Patterns** |

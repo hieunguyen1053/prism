@@ -13,7 +13,7 @@ pub(super) fn preview(
     buffers: &Files,
     cancel: &AtomicBool,
     tx: &Sender<Message>,
-    allow_fetch: bool,
+    options: Run,
 ) -> Result<Build> {
     let started = Instant::now();
     let original = project::project_path(root, tex)?;
@@ -24,7 +24,8 @@ pub(super) fn preview(
         .to_string_lossy();
     let pdf = format!("{stem}.pdf");
     let sync = format!("{stem}.synctex.gz");
-    let stamp = report::source_stamp(root, tex, &pdf)?;
+    let stamp = report::input_stamp(root, tex, &pdf, Some(buffers))?;
+    let _ = tx.try_send(Message::Sources(stamp));
     let scratch = tempfile::Builder::new().prefix("prism-draft-").tempdir()?;
     let input = scratch.path().join("src");
     let out = scratch.path().join("out");
@@ -67,10 +68,11 @@ pub(super) fn preview(
         }
     }
     let path = project::project_path(&input, tex)?;
-    let data = typeset(&input, &path, &out, true, cancel, tx, allow_fetch)?;
+    let request = options.request(&input, &path, &out, Mode::Draft, Some(stamp))?;
+    let data = typeset(request, cancel, tx)?;
     ensure!(!cancel.load(Ordering::Acquire), "Compilation cancelled");
     ensure!(
-        report::source_stamp(root, tex, &pdf)? == stamp,
+        report::input_stamp(root, tex, &pdf, Some(buffers))? == stamp,
         "The project changed. Refresh the draft."
     );
     Ok(Build {
@@ -128,6 +130,28 @@ mod tests {
     }
 
     #[test]
+    fn autosave_does_not_invalidate_the_same_draft_input() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let file = root.join("main.tex");
+        fs::write(&file, "before")?;
+        fs::write(root.join("chapter.tex"), "one")?;
+        let buffers = Files::from([("main.tex".into(), "editor text".into())]);
+        let draft = || report::input_stamp(root, "main.tex", "main.pdf", Some(&buffers));
+        let original = draft()?;
+        let saved = report::source_stamp(root, "main.tex", "main.pdf")?;
+        project::atomic_write(&file, b"editor text")?;
+        assert_eq!(draft()?, original);
+        assert_ne!(report::source_stamp(root, "main.tex", "main.pdf")?, saved);
+        project::atomic_write(&root.join("chapter.tex"), b"two")?;
+        assert_ne!(draft()?, original);
+        let updated = draft()?;
+        fs::remove_file(file)?;
+        assert_ne!(draft()?, updated);
+        Ok(())
+    }
+
+    #[test]
     fn draft_placeholders_and_failures_keep_final_output() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().canonicalize()?;
@@ -136,14 +160,14 @@ mod tests {
         let saved = fs::read(root.join(file))?;
         let (tx, _rx) = async_channel::unbounded();
         let cancel = AtomicBool::new(false);
-        let full = compile(&root, file, &cancel, &tx, false)?;
+        let full = compile(&root, file, &cancel, &tx, Default::default())?;
         let map = fs::read(root.join("main.synctex.gz"))?;
         ensure!(
             shows_red(&full.data)?,
             "Normal preview did not contain the red images"
         );
         let mut buffers = Files::from([("intro.tex".to_owned(), "Unsaved text.".to_owned())]);
-        let draft = preview(&root, file, &buffers, &cancel, &tx, false)?;
+        let draft = preview(&root, file, &buffers, &cancel, &tx, Default::default())?;
         let letters: String = crate::pdf::render_page(&draft.data, 0, 640, false)?
             .glyphs
             .iter()
@@ -159,7 +183,7 @@ mod tests {
             file.into(),
             r"\documentclass{article}\begin{document}\prismUndefined\end{document}".into(),
         );
-        ensure!(preview(&root, file, &buffers, &cancel, &tx, false).is_err());
+        ensure!(preview(&root, file, &buffers, &cancel, &tx, Default::default()).is_err());
         ensure!(
             preview(
                 &root,
@@ -167,7 +191,7 @@ mod tests {
                 &Files::default(),
                 &AtomicBool::new(true),
                 &tx,
-                false
+                Default::default()
             )
             .is_err()
         );
@@ -175,7 +199,7 @@ mod tests {
         assert_eq!(fs::read(root.join("intro.tex"))?, b"Example.");
         assert_eq!(fs::read(root.join("main.pdf"))?, full.data);
         assert_eq!(fs::read(root.join("main.synctex.gz"))?, map);
-        let final_build = compile(&root, file, &cancel, &tx, false)?;
+        let final_build = compile(&root, file, &cancel, &tx, Default::default())?;
         ensure!(shows_red(&final_build.data)?);
         Ok(())
     }
@@ -192,9 +216,16 @@ mod tests {
         for i in 0..4 {
             for draft in [i % 2 == 0, i % 2 != 0] {
                 let build = if draft {
-                    preview(&root, "main.tex", &Files::default(), &cancel, &tx, false)?
+                    preview(
+                        &root,
+                        "main.tex",
+                        &Files::default(),
+                        &cancel,
+                        &tx,
+                        Default::default(),
+                    )?
                 } else {
-                    compile(&root, "main.tex", &cancel, &tx, false)?
+                    compile(&root, "main.tex", &cancel, &tx, Default::default())?
                 };
                 if i != 0 {
                     times[draft as usize].push(build.elapsed.as_millis());

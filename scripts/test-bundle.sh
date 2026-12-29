@@ -11,9 +11,10 @@ if find "$res/tex-cache" \( -type d ! -perm -005 -o -type f ! -perm -004 \) | gr
   echo "The TeX cache is not readable by other accounts." >&2
   exit 1
 fi
-for exe in "$bin" "$res/tectonic" "$res/tex-fmt"; do
+for exe in "$bin" "$res/prism-compiler" "$res/tex-fmt" "$app/Contents/Frameworks/"*.dylib; do
+  [[ -f "$exe" ]] || exit 1
   lipo "$exe" -verify_arch arm64
-  if otool -L "$exe" | tail -n +2 | grep -Ev '^[[:space:]]*(/System/Library/|/usr/lib/)'; then
+  if otool -L "$exe" | tail -n +2 | grep -Ev '^[[:space:]]*(/System/Library/|/usr/lib/|@loader_path/(\.\./Frameworks/)?[a-zA-Z0-9_.+-]+\.dylib )'; then
     echo "Unexpected non-system library in $exe" >&2; exit 1
   fi
 done

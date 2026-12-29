@@ -17,7 +17,7 @@ Prism brings your source files, references and PDF into one desktop application.
 
 - Start with one of 15 offline templates and choose from 19 interface languages.
 - Write LaTeX with a searchable project, a chapter outline and reference previews.
-- Compile with Tectonic and inspect pages rendered by MuPDF.
+- Compile with Tectonic and inspect pages rendered by MuPDF. The development build also includes pdfLaTeX and LuaLaTeX compatibility through ReTeX.
 - Organize sources with BibTeX and Zotero.
 - Recover a draft with [Project History](docs/collaboration/project-history.md) or review commits with [GitHub Sync](docs/collaboration/github-sync.md).
 - Connect an eligible ChatGPT account or an OpenAI-compatible API and review proposed edits before keeping them.
@@ -71,4 +71,4 @@ We welcome reproducible [bug reports](https://github.com/hieunguyen1053/prism/is
 
 ## License
 
-Prism is licensed under [AGPL-3.0-only](LICENSE). See [third-party notices](licenses/) and the licenses bundled in release packages for GPUI, MuPDF, Tectonic, tex-fmt and other dependencies.
+Prism is licensed under [AGPL-3.0-only](LICENSE). See [third-party notices](licenses/) and the licenses bundled in release packages for GPUI, MuPDF, Tectonic, ReTeX, tex-fmt and other dependencies.

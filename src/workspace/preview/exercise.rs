@@ -240,6 +240,32 @@ impl Workspace {
             "Compile options in viewer"
         );
         viewer.shot("pdf-options")?;
+        // Settings opened from the detached viewer must still target the
+        // project. Exercise the compiler and package rows below draft mode.
+        for offset in [56., 88.] {
+            let at = viewer.read(|s, _| s.menu.as_ref().unwrap().1)?;
+            viewer
+                .click(f32::from(at.x) + 80., f32::from(at.y) + offset)
+                .await?;
+            d.until("Compiler settings from the PDF window", |s, cx| {
+                s.menu.is_none() && s.pdf_window.is_some() && settings::current(cx).is_some()
+            })
+            .await?;
+            let (handle, view) = d.read(|_, cx| settings::current(cx))?.unwrap();
+            let mut settings_cx = handle.update(&mut *d.cx, |_, w, cx| w.to_async(cx))?;
+            let mut prefs = Driver::new(view, &mut settings_cx);
+            prefs
+                .until("Project compiler controls", |s, _| {
+                    s.has_control("Compiler") && s.has_control("Strict offline mode")
+                })
+                .await?;
+            prefs.dispatch_key("cmd-w")?;
+            d.until("Return to the detached PDF", |s, cx| {
+                settings::current(cx).is_none() && s.pdf_window.is_some()
+            })
+            .await?;
+            viewer.click(arrow.x.into(), arrow.y.into()).await?;
+        }
         viewer.key("enter").await?;
         d.until("Draft mode from viewer", |s, _| {
             s.build.draft && s.preview.draft && s.build.job.is_none()

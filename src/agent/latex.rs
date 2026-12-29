@@ -1,4 +1,4 @@
-//! The workspace owns Tectonic and PDF publication. This hook runs once per
+//! The workspace owns compilation and PDF publication. This hook runs once per
 //! batch of accepted source edits and attaches diagnostics to the edit result.
 use super::*;
 use crate::compiler::Report;
@@ -56,7 +56,7 @@ impl Hook {
         let (tx, rx) = mpsc::channel();
         worker.send(Event::AfterEdits(tx, manuscript.map(str::to_owned)))?;
         let checked = worker.reply(rx)?.and_then(|report| {
-            // Tectonic can report a syntax error even if another editor
+            // An engine can report a syntax error even if another editor
             // replaced the source while the compiler was running.
             if report.stamp.is_some() {
                 ensure!(

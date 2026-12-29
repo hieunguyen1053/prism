@@ -77,8 +77,9 @@ impl Session {
         files: &[Entry],
         active: &str,
         links: crate::zotero::Links,
+        options: &crate::compiler::Options,
     ) -> Result<(Self, async_channel::Receiver<()>)> {
-        let mut scope = Scope::capture(root, files, active)?;
+        let mut scope = Scope::capture(root, files, active, options)?;
         scope.links = links;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;

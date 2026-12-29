@@ -10,6 +10,24 @@ use std::{
 };
 
 const MAX_BYTES: u64 = 96 * 1024 * 1024;
+
+// ReTeX joins the current directory and a relative TeX name with '/'. A
+// verbatim Windows path treats both that slash and '.' literally. Restore
+// normal drive or UNC syntax before asking Windows to resolve the path.
+#[cfg(any(windows, test))]
+fn windows_input_name(name: &str) -> String {
+    let native = name.replace('/', r"\");
+    if let Some(share) = native.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{share}")
+    } else if let Some(drive) = native.strip_prefix(r"\\?\")
+        && drive.as_bytes().get(1..3) == Some(br":\")
+    {
+        drive.to_owned()
+    } else {
+        native
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct SyncMap {
     files: HashMap<u32, String>,
@@ -43,6 +61,7 @@ impl SyncMap {
         }
     }
     fn parse(r: impl Read, root: &Path, parent: &Path) -> Result<Self> {
+        let canonical_root = root.canonicalize()?;
         let mut out = Self::default();
         let (mut mag, mut unit, mut xoff, mut yoff, mut page) = (1000f32, 1f32, 0f32, 0f32, 0usize);
         for line in BufReader::new(r.take(MAX_BYTES)).lines() {
@@ -53,10 +72,12 @@ impl SyncMap {
                     && !name.is_empty()
                     && let Ok(tag) = tag.parse()
                 {
+                    #[cfg(windows)]
+                    let name = &windows_input_name(name);
                     let path = Path::new(name);
                     for candidate in [root.join(path), parent.join(path)] {
                         if let Ok(path) = candidate.canonicalize()
-                            && let Ok(rel) = path.strip_prefix(root)
+                            && let Ok(rel) = path.strip_prefix(&canonical_root)
                             && path.is_file()
                         {
                             out.files.insert(tag, rel.to_string_lossy().into_owned());
@@ -118,9 +139,10 @@ impl SyncMap {
         Some((self.files.get(&near.tag)?, near.line))
     }
     pub fn forward(&self, file: &str, line: usize) -> Option<Node> {
+        let file = Path::new(file);
         self.nodes
             .iter()
-            .filter(|n| self.files.get(&n.tag).is_some_and(|s| s == file))
+            .filter(|n| self.files.get(&n.tag).is_some_and(|s| Path::new(s) == file))
             .min_by_key(|n| n.line.abs_diff(line))
             .copied()
     }
@@ -128,6 +150,38 @@ impl SyncMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_retex_input_names_use_normal_path_syntax() {
+        assert_eq!(
+            windows_input_name(r"\\?\C:\Users\Writer\Dự án/./main.tex"),
+            r"C:\Users\Writer\Dự án\.\main.tex"
+        );
+        assert_eq!(
+            windows_input_name("//?/UNC/server/papers/chapter.tex"),
+            r"\\server\papers\chapter.tex"
+        );
+        assert_eq!(windows_input_name("./main.tex"), r".\main.tex");
+    }
+
+    #[test]
+    fn absolute_retex_inputs_resolve_inside_the_project() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("Dự án");
+        project::atomic_write(&root.join("main.tex"), b"")?;
+        project::atomic_write(&dir.path().join("outside.tex"), b"")?;
+        let cwd = root.canonicalize()?;
+        let data = format!(
+            "Input:1:{0}/./main.tex\nInput:2:{0}/../outside.tex\nContent:\n{{1\nx1,4:0,0\nx2,6:0,0\n}}\n",
+            cwd.display()
+        );
+        let map = SyncMap::parse(data.as_bytes(), &root, &root)?;
+        assert_eq!(map.nodes.len(), 1);
+        assert_eq!(map.forward("main.tex", 4).unwrap().page, 1);
+        assert_eq!(map.inverse(1, 0., 0.), Some(("main.tex", 4)));
+        Ok(())
+    }
+
     #[test]
     fn positions_are_bounded_to_the_project() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -136,7 +190,9 @@ mod tests {
         let data=b"Input:2:source/chapter.tex\nInput:3:/etc/hosts\nUnit:1\nX Offset:3\nY Offset:9\nContent:\n{2\n(2,13:65536,65536:1000\nx2,15:65536,196608\nx3,4:0,0\n}\n";
         let m = SyncMap::parse(&data[..], &root, &root)?;
         assert_eq!(m.nodes.len(), 2);
-        assert_eq!(m.inverse(2, 4., 12.), Some(("source/chapter.tex", 15)));
+        let (file, line) = m.inverse(2, 4., 12.).unwrap();
+        assert_eq!(Path::new(file), Path::new("source/chapter.tex"));
+        assert_eq!(line, 15);
         assert_eq!(m.inverse(1, 0., 0.), None);
         let node = m.forward("source/chapter.tex", 12).unwrap();
         assert!((node.x - 4.).abs() < 0.01 && (node.y - 10.).abs() < 0.01);

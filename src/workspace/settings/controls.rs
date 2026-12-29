@@ -153,6 +153,9 @@ impl SettingsWindow {
             }
             Field::Format => toggle!("autofmt", auto_format),
             Field::Compile => toggle!("autocompile", realtime),
+            Field::Engine | Field::MainDocument | Field::StrictOffline | Field::Packages => {
+                self.compiler_setting(field, name, note, p, cx)
+            }
             Field::Equations => toggle!("hover", hover),
             Field::Spelling => toggle!("spelling", spelling),
             Field::NoWrap => toggle!("wrap", nowrap),
