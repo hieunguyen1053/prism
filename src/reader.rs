@@ -15,7 +15,7 @@ pub const MAX_RESULT: usize = 96 * 1024;
 pub const MAX_IMAGES: usize = 24 * 1024 * 1024;
 pub const INLINE_PAGES: u32 = 10;
 const PAGE_LIMIT: u32 = 20;
-const FILE_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const FILE_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct PagesTooLarge;

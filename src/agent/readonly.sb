@@ -7,7 +7,7 @@
   (subpath "/usr/share") (subpath "/System") (subpath "/Library/Apple")
   (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone")
   (literal "/dev/null") (literal "/dev/urandom")
-  (subpath (param "PROJECT")))
+  (subpath (param "LINKED")) (subpath (param "PROJECT")))
 (allow file-read-metadata)
 (allow file-write-data (literal "/dev/null"))
 (allow sysctl-read)

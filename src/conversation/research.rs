@@ -150,6 +150,7 @@ impl Attachment {
     fn file_path(&self) -> Option<&str> {
         self.project_file
             .as_deref()
+            .or(self.external_file.as_deref())
             .or_else(|| self.reference.as_ref().map(|r| r.alias.as_str()))
     }
 }

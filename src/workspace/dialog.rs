@@ -341,7 +341,10 @@ impl Workspace {
             return self.symbols_card(p, cx);
         }
         if dialog == &Dialog::FullAccess {
-            let warning = if crate::agent::SHELL_SUPPORTED {
+            let linked = self.chat.extra_dirs.any();
+            let warning = if linked && crate::agent::SHELL_SUPPORTED {
+                tr!("folder.shell")
+            } else if crate::agent::SHELL_SUPPORTED {
                 tr!("dialog.warning")
             } else {
                 tr!("chat.allow_edits")
@@ -392,7 +395,7 @@ impl Workspace {
                                     ),
                             ),
                     )
-                    .when(crate::agent::SHELL_SUPPORTED, |card| {
+                    .when(crate::agent::SHELL_SUPPORTED && !linked, |card| {
                         card.child(
                             col()
                                 .gap(px(12.))
@@ -951,7 +954,12 @@ impl Workspace {
                 );
             }
             Popup::Editor => return self.editor_menu(menu, *at, p, w, cx),
-            Popup::Model | Popup::Effort | Popup::Permission | Popup::Chat(_) => {
+            Popup::Model
+            | Popup::Effort
+            | Popup::Permission
+            | Popup::Attachments
+            | Popup::LinkedFolders
+            | Popup::Chat(_) => {
                 (menu, count, width) = self.chat_menu(menu, popup, p, cx);
             }
         }

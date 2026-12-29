@@ -1228,7 +1228,7 @@ fn revoking_one_shared_folder_updates_reads_and_searches_for_the_next_turn() -> 
         let folder = tmp.path().join(name);
         fs::create_dir(&folder)?;
         fs::write(folder.join("notes.txt"), format!("Reading list for {name}"))?;
-        turn.extra_dirs.add(folder);
+        turn.extra_dirs.link(&root, &folder, true)?;
     }
     turn.extra_dirs.remove(1);
     let (sender, _rx) = async_channel::unbounded();
@@ -1266,7 +1266,7 @@ fn ordered_parallel_reads_observe_the_edit_before_one_latex_check() -> Result<()
     fs::write(root.join("main.tex"), "one one\n")?;
     fs::write(outside.join("note.txt"), "Reference")?;
     let mut turn = new_turn(&root, "http://localhost:1/v1", "local", true);
-    turn.extra_dirs.add(outside);
+    turn.extra_dirs.link(&root, &outside, true)?;
     let (sender, rx) = async_channel::unbounded();
     let worker = Worker {
         turn,
@@ -1365,5 +1365,138 @@ fn hook_discards_a_report_superseded_while_waiting() -> Result<()> {
     assert!(result.contains("Discarded the outdated result"));
     assert!(!result.contains("badprismcommand") && !result.contains("diagnostics"));
     assert!(matches!(rx.recv_blocking()?, Event::Action(_, msg) if msg.starts_with("Error:")));
+    Ok(())
+}
+
+#[test]
+fn linked_code_is_filtered_in_discovery_and_reads() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().canonicalize()?;
+    let paper = base.join("paper");
+    let repo = base.join("source");
+    fs::create_dir(&paper)?;
+    fs::create_dir_all(repo.join("src"))?;
+    fs::write(repo.join(".gitignore"), "generated.py\n")?;
+    fs::write(repo.join("src/.gitignore"), "scratch.cpp\n")?;
+    let blocked = [
+        ".env",
+        "credentials.txt",
+        "priv.key",
+        "generated.py",
+        "src/scratch.cpp",
+        "build/a.rs",
+        "node_modules/x.ts",
+        "target/x.rs",
+        "secret.py",
+    ];
+    for path in blocked {
+        let path = repo.join(path);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, "PRIVATE")?;
+    }
+    fs::write(repo.join("secret.py"), "password = 'PRIVATE_FAKE_VALUE'")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(repo.join("secret.py"), repo.join("alias.py"))?;
+    for path in ["src/net.py", "src/net.rs", "src/net.cpp"] {
+        fs::write(repo.join(path), "known_model")?;
+    }
+    let mut turn = new_turn(&paper, "http://localhost:1/v1", "local", true);
+    turn.permission_mode = PermissionMode::FullAccess;
+    turn.extra_dirs.link(&paper, &repo, false)?;
+    let (sender, _rx) = async_channel::unbounded();
+    let worker = Worker {
+        turn,
+        job: Arc::default(),
+        sender,
+    };
+    let run = |name, args: Value| worker.invoke(&Tool::parse(name, &args.to_string(), &[])?);
+    let list = run("Glob", json!({"pattern":"external_1/**/*"}))?.summary();
+    let hits = run("Grep", json!({"pattern":"known_model|PRIVATE"}))?.summary();
+    for path in blocked.into_iter().chain(["alias.py", "../paper/main.tex"]) {
+        assert!(!list.contains(path), "{list}");
+        assert!(
+            run("Read", json!({"file_path":format!("external_1/{path}")})).is_err(),
+            "{path}"
+        );
+    }
+    assert!(!hits.contains("PRIVATE"));
+    for path in ["src/net.py", "src/net.rs", "src/net.cpp"] {
+        assert!(list.contains(path) && hits.contains(path), "{list}\n{hits}");
+    }
+    let file = "external_1/src/net.py";
+    assert!(
+        run("Read", json!({"file_path":file}))?
+            .summary()
+            .contains("known_model")
+    );
+    fs::write(repo.join("src/net.py"), "latest")?;
+    assert!(
+        run("Read", json!({"file_path":file}))?
+            .summary()
+            .contains("latest")
+    );
+    assert!(
+        run(
+            "Edit",
+            json!({"file_path":file,"old_string":"latest","new_string":"changed"})
+        )
+        .is_err()
+    );
+    assert!(run("Write", json!({"file_path":file,"content":"changed"})).is_err());
+    assert_eq!(fs::read_to_string(repo.join("src/net.py"))?, "latest");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_shell_requires_approval_even_in_full_access() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().canonicalize()?;
+    let paper = base.join("paper");
+    let repo = base.join("project code");
+    fs::create_dir(&paper)?;
+    fs::create_dir(&repo)?;
+    fs::write(paper.join("main.tex"), "paper_data\n")?;
+    fs::write(repo.join("model.py"), "model_data\n")?;
+    fs::write(repo.join(".gitignore"), "ignore.py\n")?;
+    fs::write(repo.join("ignore.py"), "private_data")?;
+    let mut turn = new_turn(&paper, "http://localhost:1/v1", "local", true);
+    turn.permission_mode = PermissionMode::FullAccess;
+    turn.extra_dirs.link(&paper, &repo, false)?;
+    let (sender, rx) = async_channel::unbounded();
+    let worker = Worker {
+        turn,
+        job: Arc::default(),
+        sender,
+    };
+    let command = format!(
+        r#"cat "$PRISM_PROJECT/main.tex"
+find "$PRISM_EXTERNAL_1" -name '*.py'
+grep 'model_data' "$PRISM_EXTERNAL_1/model.py"
+wc -l "$PRISM_EXTERNAL_1/model.py"
+cat "$PRISM_EXTERNAL_1/ignore.py" 2>/dev/null || :
+cat "{}/ignore.py" 2>/dev/null || :
+if echo bad > "$PRISM_EXTERNAL_1/model.py" || rm "$PRISM_EXTERNAL_1/model.py" || touch "$PRISM_PROJECT/changed"; then echo writable; fi"#,
+        repo.display()
+    );
+    let task = std::thread::spawn(move || {
+        let tool = Tool::parse("Bash", &json!({"command":command}).to_string(), &[])?;
+        Ok::<_, anyhow::Error>(worker.invoke(&tool)?.summary())
+    });
+    let Event::Approval(request) = rx.recv_blocking()? else {
+        bail!("Expected shell approval")
+    };
+    assert!(matches!(request.action, ApprovalAction::Shell(_)));
+    request.reply.send(true).unwrap();
+    let output = task.join().unwrap()?;
+    assert!(
+        output.contains("model_data")
+            && output.contains("paper_data")
+            && !output.contains("private_data")
+            && !output.contains("writable"),
+        "{output}"
+    );
+    assert!(!paper.join("changed").exists());
+    assert_eq!(fs::read_to_string(repo.join("model.py"))?, "model_data\n");
     Ok(())
 }

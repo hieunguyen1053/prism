@@ -116,7 +116,7 @@ registry! {
     ZoteroImport { library_id: String, item_key: String }
         => "Propose adding the Zotero item to the project's main editable bibliography. Always requires the author's approval. Use the returned citation key only after success. Does not modify Zotero or the manuscript.";
     Bash { command: String }
-        => "Run a shell command in the project. Ask for approval mode requires one-time approval and uses a read-only sandbox. Full Access mode runs commands with system and network access.";
+        => "Run a shell command in the project. Ask for approval mode requires one-time approval and uses a read-only sandbox. With any additional folders, every command needs approval and runs read-only without network access, even in Full access. Use \"$PRISM_PROJECT\" and \"$PRISM_EXTERNAL_N\" for the paper and filtered folder copies. Without additional folders, Full access runs unrestricted commands.";
 }
 
 pub(super) fn permits(allowed: &[String], name: &str) -> bool {

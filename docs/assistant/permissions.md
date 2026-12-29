@@ -11,17 +11,29 @@ status: published
 | --- | --- | --- |
 | Read only | Questions and explanations | Disables file edits and shell commands |
 | Ask for approval | Supervised revisions | Prompts before edits or supported shell actions |
-| Full access | Trusted work in a backed-up project | Allows ordinary edits and unsandboxed shell commands without individual prompts |
+| Full access | Trusted work in a backed-up project | Allows ordinary edits without individual prompts. Shell commands run unrestricted unless [folder restrictions](#run-shell-commands-with-a-linked-folder) apply. |
 
 On macOS and Linux, **Ask for approval** runs approved Bash commands in a read-only project sandbox. Linux requires `bubblewrap` for this tool. Windows does not expose Bash.
 
 [Web search](/docs/assistant/providers#search-the-web) is available in regular chats, including **Read only**, without a separate approval prompt. To turn it off, open **Settings → Integrations** and disable **Web search**. This stops an active assistant reply. Tasks restricted to selected research material omit this tool.
 
+## Run shell commands with a linked folder
+
+**Unreleased.** When you [link a folder](/docs/assistant/attachments#link-a-code-folder-to-a-paper) or use `/add-dir`, **Full access** still permits ordinary edits to the manuscript. On macOS and Linux every Bash command now requires approval and runs in the same read-only sandbox as **Ask for approval**, without network access. **Read only** still disables Bash. Windows supports file search and reading without Bash.
+
+In a shell approval, `$PRISM_PROJECT` points to the paper. Each available folder gets a filtered, temporary copy for that command. For example, the assistant can search `external_1/` with the following command.
+
+```sh
+grep -rn "class Transformer" "$PRISM_EXTERNAL_1"
+```
+
+Check the folder number in **+ → Manage Linked Folders**. If a command cannot start, check that the linked folder is available and that the sandbox can run. For copies exceeding 50,000 files or 1 GiB in total, link a smaller folder or ask the assistant to use its search and read tools. Removing the last folder while in **Full access** returns the chat to **Ask for approval**.
+
 ## Check access when returning to a chat
 
 Hover over the shield in the composer to check the current mode. **Full access** requires confirmation and shows a warning while active. Press **Esc** at the prompt to keep your previous mode.
 
-On Windows the confirmation covers edits to project files. On macOS and Linux it also describes what shell commands can do, including sending data over the network.
+On Windows the confirmation covers edits to project files. On macOS and Linux, check the confirmation for the current shell permissions. Unrestricted commands can send data over the network.
 
 When you load a saved conversation that used **Full access**, it opens in **Ask for approval**. This also applies to conversations saved by older versions. **Read only** stays read-only. Expanding or collapsing the active chat keeps its current permissions. To stop full access now, stop any active reply and choose a more restrictive mode from the shield menu.
 

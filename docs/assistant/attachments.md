@@ -23,7 +23,22 @@ If a long read stops early, ask for the next range shown in the result. Request 
 2. Check the folder name above the message box. Hover over it to verify the full path. The assistant’s search and read tools can now return content from this folder to your provider.
 3. Once the assistant is idle, select **×** next to the folder to remove that grant. Stop an active request first if needed. Other folders and attachments stay in place.
 
-Loading a saved chat clears folder grants. Removing a grant leaves earlier messages and information already sent to the provider intact. An unsandboxed command in [Full access](/docs/assistant/permissions) can still read files elsewhere on your computer.
+Loading a saved chat clears temporary `/add-dir` grants. Removing a grant leaves earlier messages and information already sent to the provider intact. See [assistant permissions](/docs/assistant/permissions) for shell access.
+
+## Link a code folder to a paper
+
+**Unreleased.** Keep your manuscript and code in separate folders. For example, open `Research/paper` in Prism and link `Research/model-code` to it.
+
+1. In Chat, choose **+ → Add Folder…**. Select one or more folders outside the paper. Each folder must be separate from the others. **Add Files…** still attaches individual files.
+2. Check the lock beside the folder name. Hover over it to see the full path. All chats for this paper can read linked files, including after you restart Prism.
+3. Type `@training` and choose `model-code/src/training.py` under **Linked folders**. If two folders have the same name, match their `external_N/` identifiers under **+ → Manage Linked Folders**.
+4. Ask “Compare the loss function in this file with my Methods section. Cite the source lines and propose corrections to the paper.” You can also ask the assistant to locate the implementation itself.
+
+Prism gives the assistant a read-only reference. It reads saved code on demand. Your provider receives the content the assistant reads. The paper's compile inputs, history, Git repository and MCP snapshot stay separate from the linked folder.
+
+Use **Manage Linked Folders** to inspect paths or **Relink…** a missing folder. If you move the paper itself, link the folders again at its new location. Stop any active reply before changing access. Choose **×** to remove a link from the project and discard pending mentions of its files. Your files on disk remain in place.
+
+Prism skips hidden files, symbolic links, files excluded by local `.gitignore` rules, common build and dependency directories, files larger than 64 MiB and recognizable credentials. These filters cannot detect every secret. Choose the smallest suitable folder. If a file is missing, check the linked path, filters and file size first.
 
 ## Capture a table or equation
 
