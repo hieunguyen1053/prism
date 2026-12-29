@@ -260,10 +260,15 @@ pub fn self_check() -> Result<()> {
         };
         let built =
             crate::compiler::compile(&root, "main.tex", &false.into(), &tx, options.run(None))?;
+        let pages = crate::pdf::dimensions(&built.data)?.len();
         ensure!(
-            crate::pdf::dimensions(&built.data)?.len() == 1
-                && built.map.forward("main.tex", 4).is_some(),
-            "Invalid PDF or SyncTeX from {}",
+            pages == 1,
+            "Expected one page from {}, got {pages}",
+            engine.label()
+        );
+        ensure!(
+            built.map.forward("main.tex", 4).is_some(),
+            "No SyncTeX position for main.tex from {}",
             engine.label()
         );
     }

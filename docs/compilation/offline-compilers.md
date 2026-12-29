@@ -39,6 +39,7 @@ Without a directive, Prism considers a standalone active document and then searc
 2. If a package is missing, choose **Manage packages** in the error message or the menu beside **Recompile**. Check the main file and missing resource names. For example, a document containing `\usepackage{cancel}` may need `cancel.sty`.
 3. Choose **Download and recompile** to allow network access for this build. The compiler may retrieve an index, fonts and other dependencies along with the named package. The cache remains on this computer. If the source changed since the failed build, Prism checks it offline again. A later build needs fresh approval for additional downloads.
 4. Turn on **Strict offline mode** and recompile. Check the PDF, images and citations. Repeat this check after changing compiler since Tectonic and ReTeX use separate resources.
+5. To check [source and PDF navigation](/docs/compilation/pdf-preview), place the cursor in a paragraph and choose **View → Show in PDF**. Double-click the text in the preview to return to the source. All three compilers produce SyncTeX data during a full build.
 
 A first ReTeX build can take longer while Prism unpacks its bundled files and prepares the format. A missing chapter, image, private class or bibliography may need to be restored from the original project. Check the [compilation log](/docs/compilation/diagnostics) for the first error. A failed build leaves the last successful PDF on disk.
 
