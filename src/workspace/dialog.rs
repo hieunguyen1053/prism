@@ -331,6 +331,9 @@ impl Workspace {
         if dialog == &Dialog::RenameSymbol {
             return self.rename_card(card, p, cx);
         }
+        if dialog == &Dialog::ErrorReference {
+            return self.guide_card(card, p, cx);
+        }
         if dialog == &Dialog::Debug {
             return self.debug_card(card, p, cx);
         }
@@ -618,44 +621,125 @@ pub(super) fn menu_item(
         .when(!symbol.is_empty(), |s| s.icon(icon(symbol, 14.)))
         .child(label(name, 13., 18.).flex_1().truncate())
 }
+fn menu_container(selector_menu: bool, p: Palette, w: &Window, owner: &Entity<Workspace>) -> Div {
+    let shadow = if selector_menu {
+        vec![BoxShadow::new(px(0.), px(4.), rgba(0x0000000d).into()).blur_radius(px(8.))]
+    } else {
+        panel_shadows().to_vec()
+    };
+    col()
+        .occlude()
+        .rounded(px(if selector_menu { 16. } else { 13. }))
+        .bg(if selector_menu {
+            p.panel_control
+        } else {
+            p.card
+        })
+        .text_color(p.text)
+        .border_1()
+        .border_color(p.border)
+        .p(px(if selector_menu { 6. } else { 5. }))
+        .shadow(shadow)
+        .on_mouse_down_out(w.listener_for(owner, |v, e: &MouseDownEvent, _, cx| {
+            // The trigger's click toggles this menu on release.
+            let trigger = match v.menu {
+                Some((Popup::Compile, _)) => Some(v.preview.compile_buttons.get()[1]),
+                Some((Popup::OutlineFilter, _)) => Some(v.document_outline.filter_button.get()),
+                Some((Popup::TimelineFilter, _)) => Some(v.timeline.buttons.get()[0]),
+                Some((Popup::TimelineActions, _)) => Some(v.timeline.buttons.get()[1]),
+                Some((Popup::ProblemActions, _)) => Some(v.problem_menu_bounds()),
+                _ => None,
+            };
+            if trigger.is_some_and(|bounds| bounds.contains(&e.position)) {
+                return;
+            }
+            v.menu = None;
+            cx.notify()
+        }))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum PdfMenu {
+    Compile {
+        at: Point<Pixels>,
+        draft: bool,
+    },
+    Zoom {
+        at: Point<Pixels>,
+        inline: bool,
+        current: preview::Zoom,
+    },
+}
+
+impl Workspace {
+    pub(super) fn pdf_menu(&self) -> Option<PdfMenu> {
+        let (popup, at) = self.menu.as_ref()?;
+        match popup {
+            Popup::Compile => Some(PdfMenu::Compile {
+                at: *at,
+                draft: self.build.draft,
+            }),
+            Popup::Zoom(inline) => Some(PdfMenu::Zoom {
+                at: *at,
+                inline: *inline,
+                current: self.pdf_ref(*inline)?.zoom,
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl PdfMenu {
+    pub(super) fn draw(self, p: Palette, w: &Window, owner: &Entity<Workspace>) -> Div {
+        let mut menu = menu_container(false, p, w, owner);
+        match self {
+            Self::Compile { at, draft } => {
+                let name = tr!("dialog.draft");
+                let item = menu_item("draft-mode", "", name, p)
+                    .icon(icon("check", 14.).when(!draft, |i| i.opacity(0.)))
+                    .role(Role::MenuItemCheckBox)
+                    .accessibility_label(name)
+                    .toggled(draft)
+                    .tooltip(tr!("dialog.draft_note"))
+                    .on_click(w.listener_for(owner, |s, _, w, cx| {
+                        s.run_command(crate::menus::Command::Draft, w, cx);
+                    }));
+                return div().absolute().inset_0().child(
+                    anchored()
+                        .attach(Bounds::new(at, Size::default()), Anchor::BottomLeft)
+                        .offset(point(px(0.), px(4.)))
+                        .snap_to_window_with_margin(px(6.))
+                        .child(menu.w(px(226.)).child(item)),
+                );
+            }
+            Self::Zoom {
+                at,
+                inline,
+                current,
+            } => {
+                let zooms = preview::zooms();
+                for (i, (zoom, name)) in zooms.iter().copied().enumerate() {
+                    let active = current == zoom;
+                    menu = menu.child(
+                        menu_item(("zoom", i), if active { "check" } else { "" }, name, p)
+                            .when(!active, |s| s.pl(px(33.)))
+                            .on_click(w.listener_for(owner, move |s, _, _, cx| {
+                                s.menu = None;
+                                s.set_zoom(inline, zoom, cx)
+                            })),
+                    );
+                }
+                position_menu(menu, zooms.len(), 154., at, w)
+            }
+        }
+    }
+}
+
 impl Workspace {
     pub(super) fn render_menu(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let (popup, at) = self.menu.as_ref().unwrap();
         let selector_menu = matches!(popup, Popup::Model | Popup::Effort | Popup::Permission);
-        let shadow = if selector_menu {
-            vec![BoxShadow::new(px(0.), px(4.), rgba(0x0000000d).into()).blur_radius(px(8.))]
-        } else {
-            panel_shadows().to_vec()
-        };
-        let mut menu = col()
-            .occlude()
-            .rounded(px(if selector_menu { 16. } else { 13. }))
-            .bg(if selector_menu {
-                p.panel_control
-            } else {
-                p.card
-            })
-            .text_color(p.text)
-            .border_1()
-            .border_color(p.border)
-            .p(px(if selector_menu { 6. } else { 5. }))
-            .shadow(shadow)
-            .on_mouse_down_out(cx.listener(|v, e: &MouseDownEvent, _, cx| {
-                // The trigger's click toggles this menu on release.
-                let trigger = match v.menu {
-                    Some((Popup::Compile, _)) => Some(v.preview.compile_buttons.get()[1]),
-                    Some((Popup::OutlineFilter, _)) => Some(v.document_outline.filter_button.get()),
-                    Some((Popup::TimelineFilter, _)) => Some(v.timeline.buttons.get()[0]),
-                    Some((Popup::TimelineActions, _)) => Some(v.timeline.buttons.get()[1]),
-                    Some((Popup::ProblemActions, _)) => Some(v.problem_menu_bounds()),
-                    _ => None,
-                };
-                if trigger.is_some_and(|bounds| bounds.contains(&e.position)) {
-                    return;
-                }
-                v.menu = None;
-                cx.notify()
-            }));
+        let mut menu = menu_container(selector_menu, p, w, &cx.entity());
         let (mut count, mut width) = (3, 178.);
         match popup {
             Popup::TimelineFilter => return self.timeline_menu(menu, true, p, cx),
@@ -824,42 +908,10 @@ impl Workspace {
                 width = 216.;
                 menu = self.mcp_access_menu(menu, p, cx);
             }
-            Popup::Compile => {
-                let draft = self.build.draft;
-                let name = tr!("dialog.draft");
-                let item = menu_item("draft-mode", "", name, p)
-                    .icon(icon("check", 14.).when(!draft, |i| i.opacity(0.)))
-                    .role(Role::MenuItemCheckBox)
-                    .accessibility_label(name)
-                    .toggled(draft)
-                    .tooltip(tr!("dialog.draft_note"))
-                    .on_click(cx.listener(|s, _, w, cx| {
-                        s.run_command(crate::menus::Command::Draft, w, cx);
-                    }));
-                return div().absolute().inset_0().child(
-                    anchored()
-                        .attach(Bounds::new(*at, Size::default()), Anchor::BottomLeft)
-                        .offset(point(px(0.), px(4.)))
-                        .snap_to_window_with_margin(px(6.))
-                        .child(menu.w(px(226.)).child(item)),
-                );
-            }
-            Popup::Zoom(inline) => {
-                let inline = *inline;
-                let zooms = preview::zooms();
-                count = zooms.len();
-                width = 154.;
-                for (i, (zoom, name)) in zooms.iter().copied().enumerate() {
-                    let active = self.pdf_ref(inline).is_some_and(|v| v.zoom == zoom);
-                    menu = menu.child(
-                        menu_item(("zoom", i), if active { "check" } else { "" }, name, p)
-                            .when(!active, |s| s.pl(px(33.)))
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                s.menu = None;
-                                s.set_zoom(inline, zoom, cx)
-                            })),
-                    );
-                }
+            Popup::Compile | Popup::Zoom(_) => {
+                return self
+                    .pdf_menu()
+                    .map_or_else(div, |popup| popup.draw(p, w, &cx.entity()));
             }
             Popup::Spelling(word) => {
                 count = word.guesses.len().max(1) + 1;

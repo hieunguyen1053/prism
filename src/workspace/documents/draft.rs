@@ -10,7 +10,9 @@ impl Workspace {
         if !self.can_toggle_draft() {
             return;
         }
-        self.show_panel(Panel::Pdf, cx);
+        if self.pdf_window.is_none() {
+            self.show_panel(Panel::Pdf, cx);
+        }
         self.build.draft = !self.build.draft;
         self.compile(true, w, cx);
     }

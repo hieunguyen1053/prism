@@ -90,6 +90,14 @@ impl Workspace {
         if self.panel == Panel::CitationHealth && panel != self.panel {
             self.tools.citations.close();
         }
+        if self.panel != panel {
+            if self.panel == Panel::Info {
+                self.leave_info();
+            }
+            if panel == Panel::Info {
+                self.enter_info();
+            }
+        }
         self.panel = panel;
         self.menu = None;
         if panel != Panel::Version {
@@ -479,21 +487,6 @@ impl Workspace {
             .when(!self.tools.versions.is_empty(), |v| v.child(footer))
     }
 
-    fn metrics_view(&self, width: f32, p: Palette, cx: &mut Context<Self>) -> Div {
-        col().flex_1().child(
-            col()
-                .id("metrics")
-                .track_scroll(&self.tools.metrics_scroll)
-                .w_full()
-                .p(px(16.))
-                .pt(px(24.))
-                .overflow_y_scroll()
-                .gap(px(16.))
-                .child(label(tr!("tools.summary"), 20., 28.).flex_shrink_0())
-                .child(self.summary_cards(width, p))
-                .child(self.access_panel(width, p, cx)),
-        )
-    }
     pub(super) fn render_right(
         &mut self,
         p: Palette,
