@@ -67,6 +67,45 @@ fn manual_fields_match_the_json_and_mask_the_key_until_copy() -> Result<()> {
     Ok(())
 }
 
+// The loopback fixtures only need small, newline-delimited JSON-RPC replies.
+const MAX_REPLY_BYTES: usize = 1024 * 1024;
+
+fn read_reply(reader: impl BufRead) -> Result<Value> {
+    let mut frame = Vec::new();
+    reader
+        .take((MAX_REPLY_BYTES + 1) as u64)
+        .read_until(b'\n', &mut frame)?;
+    ensure!(frame.len() <= MAX_REPLY_BYTES, "Oversized MCP reply");
+    ensure!(frame.last() == Some(&b'\n'), "Incomplete MCP reply");
+    let reply: Value = serde_json::from_slice(&frame)?;
+    ensure!(
+        reply["jsonrpc"] == "2.0" && reply["id"] == 1,
+        "Unexpected MCP reply"
+    );
+    Ok(reply)
+}
+
+#[test]
+fn replies_must_fit_one_complete_frame() -> Result<()> {
+    let reply = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n";
+    let mut frame = vec![b' '; MAX_REPLY_BYTES - reply.len()];
+    frame.extend_from_slice(reply);
+    assert_eq!(read_reply(frame.as_slice())?["result"], json!({}));
+    frame.insert(0, b' ');
+    assert!(read_reply(frame.as_slice()).is_err());
+
+    // Stop reading even when the peer never sends a newline.
+    frame.fill(b' ');
+    frame.extend_from_slice(reply);
+    let mut stream = frame.as_slice();
+    assert!(read_reply(&mut stream).is_err());
+    assert_eq!(stream, reply);
+
+    assert!(read_reply(&reply[..reply.len() - 1]).is_err());
+    assert!(read_reply(&b"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n"[..]).is_err());
+    Ok(())
+}
+
 struct Client(BufReader<TcpStream>);
 impl Client {
     fn connect(grant: &str) -> Result<Self> {
@@ -79,9 +118,7 @@ impl Client {
         Ok(())
     }
     fn recv(&mut self) -> Result<Value> {
-        let mut line = String::new();
-        self.0.read_line(&mut line)?;
-        Ok(serde_json::from_str(&line)?)
+        read_reply(&mut self.0)
     }
     fn request(&mut self, method: &str, params: Value) -> Result<Value> {
         self.send(json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))?;

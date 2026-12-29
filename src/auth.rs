@@ -844,18 +844,30 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn openai_registration_and_scopes() -> Result<()> {
+    fn authorization_query(host: &str, previous: Option<&Session>) -> Result<net::Params> {
+        let state = net::random();
+        let nonce = net::random();
+        let verifier = net::random();
         let url = authorize_uri(
             "http://127.0.0.1:12345/auth/callback",
-            "urn:uuid:id",
-            None,
-            "X",
-            "N",
-            "not-sent-in-url",
+            host,
+            previous,
+            &state,
+            &nonce,
+            &verifier,
         )?;
-        assert!(!url.as_str().contains("not-sent-in-url"));
+        assert!(!url.as_str().contains(&verifier));
         let q = url.query_pairs().into_owned().collect::<net::Params>();
+        assert_eq!(q["state"], state);
+        assert_eq!(q["nonce"], nonce);
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["code_challenge"], net::urlsafe(Sha256::digest(&verifier)));
+        Ok(q)
+    }
+
+    #[test]
+    fn openai_registration_and_scopes() -> Result<()> {
+        let q = authorization_query("urn:uuid:id", None)?;
         assert_eq!(q["client_id"], DYNAMIC);
         assert_eq!(q["resource"], OPENAI);
         assert_eq!(q["agent_name_hint"], "Prism");
@@ -894,15 +906,7 @@ mod tests {
         let history = crate::conversation::scope(&config);
         config.chatgpt_account = Some(b.id());
         assert_ne!(history, crate::conversation::scope(&config));
-        let redirect = authorize_uri(
-            "http://127.0.0.1:9876/auth/callback",
-            &a.host_id,
-            Some(&a),
-            "new",
-            "fresh",
-            "private",
-        )?;
-        let query: std::collections::HashMap<_, _> = redirect.query_pairs().collect();
+        let query = authorization_query(&a.host_id, Some(&a))?;
         assert_eq!(query["client_id"], "one");
         assert_eq!(query["id_token_hint"], "hint");
         assert!(!query.contains_key("agent_name_hint"));
@@ -1123,15 +1127,7 @@ mod tests {
         save(&s)?;
         let saved = session(&id)?;
         assert!(!permitted(&saved.scope));
-        let url = authorize_uri(
-            "http://127.0.0.1:1234/auth/callback",
-            &s.host_id,
-            Some(&s),
-            "state",
-            "nonce",
-            "v",
-        )?;
-        let q = url.query_pairs().into_owned().collect::<net::Params>();
+        let q = authorization_query(&s.host_id, Some(&s))?;
         assert_eq!(q["prompt"], "consent");
         assert_eq!(q["client_id"], "issued");
         assert!(clear_tokens(&mut s)?);
