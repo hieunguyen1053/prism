@@ -12,6 +12,7 @@ flate2 = "1"
 retex = { version = "=2.14.4", default-features = false, features = ["bundled", "download"] }
 serde_json = "1"
 tectonic = "=0.17.0"
+tectonic_bridge_core = "=0.5.3"
 tectonic_bundles = "=0.4.2"
 tectonic_io_base = "=0.6.0"
 # Tectonic 0.17 uses the layout API introduced in 0.3, despite its broader dependency range.

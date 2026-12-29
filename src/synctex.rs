@@ -60,6 +60,47 @@ impl SyncMap {
             )
         }
     }
+    /// A preflight writes its own map outside the source tree. Its input
+    /// records supplement static analysis without retaining any page nodes.
+    pub(crate) fn inputs(root: &Path, tex: &str, map: &Path) -> Result<Vec<String>> {
+        ensure!(!map.is_symlink(), "Invalid input map");
+        let parent = Path::new(tex).parent().context("No parent directory")?;
+        let mut inputs = Vec::new();
+        let canonical = root.canonicalize()?;
+        let reader = GzDecoder::new(File::open(map)?);
+        for line in BufReader::new(reader.take(MAX_BYTES)).lines() {
+            let line = line?;
+            let Some((_, name)) = line.strip_prefix("Input:").and_then(|s| s.split_once(':'))
+            else {
+                continue;
+            };
+            if name.is_empty() || name.len() > 8192 {
+                continue;
+            }
+            #[cfg(windows)]
+            let name = &windows_input_name(name);
+            // Resolve lexically. No lookup on a path supplied by the map,
+            // even for external fonts or packages. The caller intersects
+            // these names with the already screened snapshot inventory.
+            let path = Path::new(name);
+            let base = if path.is_absolute() {
+                let Ok(rel) = path
+                    .strip_prefix(&canonical)
+                    .or_else(|_| path.strip_prefix(root))
+                else {
+                    continue;
+                };
+                project::source_reference(Path::new(""), &rel.to_string_lossy())
+            } else {
+                project::source_reference(parent, name)
+            };
+            if let Some(path) = base {
+                inputs.push(path.to_string_lossy().into_owned());
+            }
+        }
+        Ok(inputs)
+    }
+
     fn parse(r: impl Read, root: &Path, parent: &Path) -> Result<Self> {
         let canonical_root = root.canonicalize()?;
         let mut out = Self::default();
@@ -150,6 +191,36 @@ impl SyncMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preflight_maps_keep_only_project_relative_inputs() -> Result<()> {
+        use std::io::Write;
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?;
+        let map = root.join("recorded.gz");
+        let mut gz =
+            flate2::write::GzEncoder::new(File::create(&map)?, flate2::Compression::fast());
+        writeln!(gz, "Input:1:./chapters/section.tex")?;
+        writeln!(gz, "Input:2:../shared.sty")?;
+        writeln!(gz, "Input:3:../../outside.tex")?;
+        writeln!(gz, "Input:4:{}", root.join("paper/local.cls").display())?;
+        writeln!(
+            gz,
+            "Input:5:{}",
+            root.parent().unwrap().join("outside.cls").display()
+        )?;
+        gz.finish()?;
+        let inputs = SyncMap::inputs(&root, "paper/main.tex", &map)?;
+        assert_eq!(
+            inputs.iter().map(Path::new).collect::<Vec<_>>(),
+            [
+                Path::new("paper/chapters/section.tex"),
+                Path::new("shared.sty"),
+                Path::new("paper/local.cls")
+            ]
+        );
+        Ok(())
+    }
 
     #[test]
     fn windows_retex_input_names_use_normal_path_syntax() {

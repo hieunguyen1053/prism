@@ -468,6 +468,7 @@ impl Workspace {
             self.schedule_spelling(cx);
         }
         self.delayed_save(cx);
+        self.invalidate_submission(cx);
         self.refresh_project_tools(cx);
         if builds {
             self.update_outline(cx);
@@ -700,6 +701,7 @@ impl Workspace {
     fn update_files(&mut self, entries: Vec<Entry>, w: &mut Window, cx: &mut Context<Self>) {
         self.schedule_check(cx);
         let old = std::mem::replace(&mut self.files, entries);
+        self.check_submission_revision(cx);
         if self.files != old {
             self.index_commands(cx);
         }

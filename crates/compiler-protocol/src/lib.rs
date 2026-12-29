@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const VERSION: &str = "Prism compiler 1";
+pub const VERSION: &str = "Prism compiler 2";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,6 +30,21 @@ pub enum Mode {
     Full,
     Draft,
     Formula,
+    /// Full build of a private snapshot. Collect fresh references and the
+    /// inputs read by TeX, without publishing a workspace preview.
+    Preflight,
+    /// Check the extracted archive, including a supplied .bbl if present.
+    Submission,
+}
+
+impl Mode {
+    pub fn publishing(self) -> bool {
+        matches!(self, Self::Preflight | Self::Submission)
+    }
+
+    pub fn synctex(self) -> bool {
+        matches!(self, Self::Full | Self::Preflight)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -29,6 +29,7 @@ Prism opens ordinary folders of LaTeX files on macOS, Windows and Linux. You can
 | Look up a public source | [Search the web with the assistant](/docs/assistant/providers#search-the-web) |
 | Recover an earlier edit | [Restore a file in Timeline](/docs/collaboration/local-history) or [compare project versions](/docs/collaboration/project-history) |
 | Share a draft | [Export a PDF](/docs/compilation/export), [review a GitHub sync](/docs/collaboration/github-sync) or [work with Git](/docs/collaboration/git) |
+| Prepare a paper for submission | [Check and export a source ZIP](/docs/compilation/academic-publishing) (unreleased) |
 | Contribute to Prism | [Build from source](/docs/development/build-from-source) and [run tests](/docs/development/testing) |
 
 ## Which version do I have?

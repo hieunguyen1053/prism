@@ -6,8 +6,10 @@ mod report;
 use crate::{project, runtime, synctex::SyncMap};
 use anyhow::{Context, Result, bail, ensure};
 use async_channel::{Receiver, Sender};
+use prism_compiler_protocol::CompileRequest;
 pub use prism_compiler_protocol::CompilerEngine;
-use prism_compiler_protocol::{CompileRequest, Mode};
+pub(crate) use prism_compiler_protocol::Mode;
+pub(crate) use report::source_stamp;
 pub use report::{Diagnostic, Report, diagnostics};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -342,6 +344,76 @@ pub fn formula(dir: &Path) -> Result<Vec<u8>> {
     let request =
         Run::default().request(dir, &dir.join("equation.tex"), &output, Mode::Formula, None)?;
     typeset(request, &AtomicBool::new(false), &tx)
+}
+
+/// Run in the caller's private tree. In particular, never publish to the
+/// workspace or update the live preview's report, SyncTeX map or draft state.
+pub(crate) struct SubmissionOutput {
+    pub inputs: Vec<String>,
+    pub pdf: Option<Vec<u8>>,
+    pub bibliography: Option<Vec<u8>>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub(crate) fn submission(
+    root: &Path,
+    tex: &str,
+    engine: CompilerEngine,
+    mode: Mode,
+    cancel: &AtomicBool,
+) -> Result<SubmissionOutput> {
+    ensure!(mode.publishing(), "Invalid submission mode");
+    let input = project::project_path(root, tex)?;
+    let output = tempfile::Builder::new()
+        .prefix("prism-submit-out-")
+        .tempdir()?;
+    let (tx, rx) = async_channel::unbounded();
+    let result = Run {
+        engine,
+        approval: None,
+    }
+    .request(root, &input, output.path(), mode, None)
+    .and_then(|request| typeset(request, cancel, &tx));
+    ensure!(!cancel.load(Ordering::Acquire), "Compilation cancelled");
+    let logs: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|msg| match msg {
+            Message::Line(line) => Some(line),
+            _ => None,
+        })
+        .collect();
+    let mut diagnostics = diagnostics(&logs, tex, &project::scan(root)?);
+    if let Err(e) = &result
+        && !diagnostics.iter().any(|d| d.severity == "error")
+    {
+        diagnostics.push(Diagnostic {
+            severity: "error",
+            file: None,
+            line: None,
+            message: format!("{e:#}"),
+            context: String::new(),
+        });
+    }
+    let job = output
+        .path()
+        .join(input.file_name().context("Invalid main document")?);
+    let preflight = mode == Mode::Preflight && result.is_ok();
+    let inputs = if preflight {
+        SyncMap::inputs(root, tex, &job.with_extension("synctex.gz")).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let bbl = job.with_extension("bbl");
+    let bibliography = if preflight && bbl.is_file() && !bbl.is_symlink() {
+        Some(fs::read(bbl)?)
+    } else {
+        None
+    };
+    Ok(SubmissionOutput {
+        inputs,
+        pdf: result.ok(),
+        bibliography,
+        diagnostics,
+    })
 }
 
 static PUBLISH: Mutex<()> = Mutex::new(());

@@ -25,7 +25,7 @@ scripts/cargo.sh build --manifest-path "$manifest" --locked ${args[@]+"${args[@]
 tmp=$(mktemp .work/vendor/compiler-XXXXXXXX)
 trap 'rm -f -- "$tmp"' EXIT
 install -m 755 "target/$profile/prism-compiler" "$tmp"
-[[ "$("$tmp" </dev/null)" == "Prism compiler 1" ]]
+[[ "$("$tmp" </dev/null)" == "Prism compiler 2" ]]
 rm -f "$dest.debug"
 mv -f "$tmp" "$dest"
 if [[ "$profile" == debug ]]; then touch "$dest.debug"; fi

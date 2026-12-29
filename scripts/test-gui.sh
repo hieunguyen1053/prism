@@ -32,7 +32,7 @@ case "${2:-}" in
     export PRISM_TEST_MENU_BAR=1
     touch "$dir/menu-activity"
     ;;
-  design|chat|skills|git|menu|mcp|outline|manuscript|problems|timeline|versions|integrations|zotero|language|updates)
+  design|chat|skills|git|menu|mcp|outline|manuscript|publishing|problems|timeline|versions|integrations|zotero|language|updates)
     fixture=paper-standard
     if [[ "$2" == language ]]; then fixture=paper-vietnamese; fi
     mkdir -p "$dir/projects"

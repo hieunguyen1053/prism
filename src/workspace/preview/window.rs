@@ -349,6 +349,7 @@ impl Workspace {
             CancelBuild,
             Draft,
             ExportPdf,
+            Submit,
             ShowSettings,
             FocusEditor,
             FocusChat,

@@ -54,6 +54,9 @@ impl SettingsWindow {
             let rebuild = main_changed || options.engine != s.compiler_options.engine;
             let cancel_fetch = options.strict_offline && s.build.fetching;
             s.compiler_options = options;
+            if rebuild {
+                s.invalidate_submission(cx);
+            }
             if rebuild || cancel_fetch {
                 s.build.scheduled = None;
                 if s.build.job.is_some() {

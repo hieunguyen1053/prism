@@ -334,6 +334,9 @@ impl Workspace {
         if dialog == &Dialog::ErrorReference {
             return self.guide_card(card, p, cx);
         }
+        if dialog == &Dialog::Submission {
+            return self.submission_card(card, p, cx);
+        }
         if dialog == &Dialog::Debug {
             return self.debug_card(card, p, cx);
         }

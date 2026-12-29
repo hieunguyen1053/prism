@@ -29,7 +29,7 @@ impl Command {
         let kind = tab.map(|t| t.kind);
         let at_caret = |available| (editor && available).then_some(Target::Editor);
         let enabled = match self {
-            Self::Compile => s.files.iter().any(|f| f.kind == Kind::Tex),
+            Self::Compile | Self::Submit => s.files.iter().any(|f| f.kind == Kind::Tex),
             Self::CancelBuild => s.build.job.is_some(),
             Self::Draft => s.can_toggle_draft(),
             Self::ExportPdf => s.can_export_final(),
@@ -108,6 +108,7 @@ impl Command {
         let english = crate::i18n::text_in("en", self.label_key()).to_lowercase();
         // Keep searches for the longer command palette names working.
         let alias = match self {
+            Self::Submit => "academic publishing arxiv journal submission export zip",
             Self::ErrorReference => "latex error documentation troubleshooting help",
             Self::Metrics => "show word count wordcount and document information",
             Self::DetachPdf => "detach pop out preview",
@@ -222,6 +223,7 @@ impl Workspace {
             Command::CancelBuild => self.interrupt_build(cx),
             Command::Draft => self.toggle_draft(w, cx),
             Command::ExportPdf => self.export_final(cx),
+            Command::Submit => self.open_submission(w, cx),
             Command::ProjectSearch => self.modal(Dialog::ProjectSearch, w, cx),
             Command::ShowSettings => self.open_settings(None, w, cx),
             Command::OpenFile => self.modal(Dialog::Search, w, cx),
