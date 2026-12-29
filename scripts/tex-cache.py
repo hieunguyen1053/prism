@@ -18,8 +18,9 @@ templates = root / "assets/templates"
 def type_one_map(tree, bundle):
     """Keep the pinned ReTeX font map and add only our extra Type 1 fonts."""
     host = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
+    overrides = ["--config", str(work / "retex-bib.toml")] if os.name == "nt" else []
     metadata = json.loads(subprocess.check_output([
-        "cargo", "metadata", "--manifest-path", str(root / "crates/prism-compiler/Cargo.toml"),
+        "cargo", *overrides, "metadata", "--manifest-path", str(root / "crates/prism-compiler/Cargo.toml"),
         "--locked", "--offline", "--format-version", "1", "--filter-platform", host,
     ]))
     package = next(p for p in metadata["packages"] if p["name"] == "retex-data")

@@ -23,11 +23,13 @@ On Apple Silicon, install the native libraries used by the embedded compiler. Th
 brew install pkgconf freetype graphite2 libpng icu4c zlib bzip2
 ```
 
-On Windows, install Python for build scripts and set `VCPKG_ROOT` to your vcpkg checkout. Run the following command in Developer PowerShell.
+On Windows, install Python 3.11 or later for build scripts and set `VCPKG_ROOT` to the directory containing the `vcpkg.exe` you use. Run the following command in Developer PowerShell.
 
 ```powershell
-vcpkg install --triplet x64-windows-static-md fontconfig freetype "harfbuzz[graphite2]" icu
+vcpkg install --triplet x64-windows-static-md fontconfig freetype graphite2 icu
 ```
+
+The Windows wrapper checks the `retex-bib` archive against the compiler lockfile and unpacks it under `.work` with a Windows-safe name for `aux.rs`. Cargo uses this local copy for the compiler. The first build needs the crate in Cargo's download cache or an internet connection.
 
 On Ubuntu 24.04, install the system packages used by CI.
 

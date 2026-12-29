@@ -11,10 +11,17 @@ $env:CARGO_BUILD_BUILD_DIR = Join-Path $Root 'target'
 $env:TECTONIC_DEP_BACKEND = 'vcpkg'
 if (-not $env:VCPKGRS_TRIPLET) { $env:VCPKGRS_TRIPLET = 'x64-windows-static-md' }
 if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT }
-$env:CXXFLAGS_x86_64_pc_windows_msvc = "$env:CXXFLAGS_x86_64_pc_windows_msvc /std:c++17"
+# vcpkg's static-md triplet links static libraries against the dynamic CRT.
+# Tectonic only infers static Graphite from a static CRT.
+$env:CFLAGS_x86_64_pc_windows_msvc = "$env:CFLAGS_x86_64_pc_windows_msvc /DGRAPHITE2_STATIC /DU_STATIC_IMPLEMENTATION"
+$env:CXXFLAGS_x86_64_pc_windows_msvc = "$env:CXXFLAGS_x86_64_pc_windows_msvc /std:c++17 /DGRAPHITE2_STATIC /DU_STATIC_IMPLEMENTATION"
 
 function Invoke-Cargo([string[]]$CargoArgs) {
-    & cargo @CargoArgs
+    if ($CargoArgs -match 'prism-compiler[\\/]Cargo.toml') {
+        & cargo --config .work/retex-bib.toml @CargoArgs
+    } else {
+        & cargo @CargoArgs
+    }
     if ($LASTEXITCODE -ne 0) { throw "cargo $($CargoArgs -join ' ') failed with exit code $LASTEXITCODE" }
 }
 
@@ -35,6 +42,11 @@ try {
     New-Item -ItemType Directory $Active -ErrorAction Stop | Out-Null
     $OwnsActive = $true
     [IO.File]::WriteAllText((Join-Path $Active 'pid'), "$PID`n", [Text.UTF8Encoding]::new($false))
+    if ($Operation -in @('bootstrap', 'package', 'build', 'run', 'test', 'check', 'verify') -or
+        $Remaining -match 'prism-compiler[\\/]Cargo.toml') {
+        & python (Join-Path $PSScriptRoot 'prepare-windows-compiler.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Compiler dependency preparation failed.' }
+    }
     if ($Remaining -notcontains '--manifest-path') {
         if ($Operation -in @('build', 'run', 'test')) {
             & (Join-Path $PSScriptRoot 'build-compiler.ps1') -Release:($Remaining -contains '--release')

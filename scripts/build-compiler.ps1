@@ -6,7 +6,7 @@ if (-not (Test-Path '.work/active')) { throw 'Use scripts/prism.ps1 bootstrap.' 
 $Profile = if ($Release) { 'release' } else { 'debug' }
 $BuildArgs = @('build', '--manifest-path', 'crates/prism-compiler/Cargo.toml', '--locked')
 if ($Release) { $BuildArgs += '--release' }
-& cargo @BuildArgs
+& cargo --config .work/retex-bib.toml @BuildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Compiler worker build failed.' }
 foreach ($Path in @('.work/vendor', '.work/vendor/prism-compiler.exe')) {
     if ((Test-Path $Path) -and (Get-Item -Force $Path).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {

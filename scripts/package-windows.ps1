@@ -23,7 +23,7 @@ try {
     [IO.File]::WriteAllText($MetadataPath, ($MetadataOutput -join [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
 
     $CompilerPath = Join-Path $Stage 'compiler.json'
-    $CompilerOutput = & cargo metadata --manifest-path crates/prism-compiler/Cargo.toml --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc
+    $CompilerOutput = & cargo --config .work/retex-bib.toml metadata --manifest-path crates/prism-compiler/Cargo.toml --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc
     if ($LASTEXITCODE -ne 0) { throw 'Compiler metadata failed.' }
     [IO.File]::WriteAllText($CompilerPath, ($CompilerOutput -join [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
     $Version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value

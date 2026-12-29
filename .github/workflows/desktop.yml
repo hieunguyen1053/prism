@@ -50,7 +50,10 @@ jobs:
       - if: runner.os == 'Windows'
         run: |
           choco install llvm nsis --yes --no-progress
-          vcpkg install --triplet x64-windows-static-md fontconfig freetype "harfbuzz[graphite2]" icu
+          # Developer PowerShell can set VCPKG_ROOT to the separate Visual Studio copy.
+          $env:VCPKG_ROOT = Split-Path (Get-Command vcpkg.exe).Source
+          "VCPKG_ROOT=$env:VCPKG_ROOT" >> $env:GITHUB_ENV
+          vcpkg install --triplet x64-windows-static-md fontconfig freetype graphite2 icu
           if ($LASTEXITCODE -ne 0) { throw "Compiler dependencies failed" }
           "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
       - if: runner.os == 'macOS'
