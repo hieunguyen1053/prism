@@ -1,4 +1,4 @@
-"""Relocate the compiler's native dependencies in the staged macOS app."""
+"""Relocate shared native dependencies in the staged macOS app."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -51,5 +51,7 @@ def relocate(source, dest, library=False):
         subprocess.run(["install_name_tool", *changes, dest], check=True)
 
 
-worker = contents / "Resources/prism-compiler"
-relocate(worker, worker)
+# Both executables can link Homebrew zlib. Reuse one copy and its notices.
+for executable in ("MacOS/prism", "Resources/prism-compiler"):
+    path = contents / executable
+    relocate(path, path)
