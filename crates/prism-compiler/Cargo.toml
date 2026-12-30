@@ -26,6 +26,13 @@ windows-sys = { version = "=0.61.2", features = ["Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile = "3"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+
+# Both upstream manifests require zip 8. Remove these overrides and the
+# preparation step once both releases support zip 9.
+[patch.crates-io]
+tectonic = { path = "../../.work/tectonic-zip9/tectonic" }
+tectonic_bundles = { path = "../../.work/tectonic-zip9/tectonic_bundles" }
 
 # GPUI and Tectonic link fontconfig through incompatible -sys crates.
 # The two executables have independent dependency graphs and lockfiles.

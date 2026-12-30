@@ -1,0 +1,38 @@
+--- a/tectonic/Cargo.toml
++++ b/tectonic/Cargo.toml
+@@ -309,3 +309,3 @@
+ [dependencies.zip]
+-version = "8.0"
++version = "9.10.1"
+ features = ["deflate"]
+--- a/tectonic_bundles/Cargo.toml
++++ b/tectonic_bundles/Cargo.toml
+@@ -74,3 +74,3 @@
+ [dependencies.zip]
+-version = "8.0"
++version = "9.10.1"
+ features = ["deflate"]
+--- a/tectonic_bundles/src/zip.rs
++++ b/tectonic_bundles/src/zip.rs
+@@ -20,2 +20,3 @@
+     zip: ZipArchive<R>,
++    names: Vec<String>,
+ }
+@@ -25,5 +26,9 @@
+     pub fn new(reader: R) -> Result<ZipBundle<R>> {
+-        Ok(ZipBundle {
+-            zip: ZipArchive::new(reader)?,
+-        })
++        let zip = ZipArchive::new(reader)?;
++        // Bundle::all_files cannot return errors. Reject undecodable names at open.
++        let names = zip
++            .file_names()
++            .map(|name| name.map(std::borrow::Cow::into_owned))
++            .collect::<zip::result::ZipResult<_>>()?;
++        Ok(ZipBundle { zip, names })
+     }
+@@ -79,3 +84,3 @@
+     fn all_files(&self) -> Vec<String> {
+-        self.zip.file_names().map(|x| x.to_owned()).collect()
++        self.names.clone()
+     }

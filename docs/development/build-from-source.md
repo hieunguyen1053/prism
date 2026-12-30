@@ -17,6 +17,10 @@ Install Git on all platforms. On macOS, open Xcode to finish installing its comp
 
 ## Compiler build dependencies (unreleased)
 
+Use the Prism wrapper for the first compiler check or build on each platform. It verifies the SHA-256 checksums of `tectonic` and `tectonic_bundles`, then applies `patches/tectonic-zip9.patch` to copies under `.work`. This lets the compiler use the same `zip` 9 release as the desktop app. The wrapper leaves Cargo's registry unchanged.
+
+For an offline build, prepare these copies first or keep both original crate archives in Cargo's download cache. The wrapper honors `--offline` and `--frozen`.
+
 On Apple Silicon, install the native libraries used by the embedded compiler. The packaging script copies the required dynamic libraries into the application.
 
 ```sh

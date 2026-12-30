@@ -5,6 +5,9 @@ cd -P "$(dirname "$0")/.."
 if [[ " $* " == *" --offline "* || " $* " == *" --frozen "* ]]; then
   export CARGO_NET_OFFLINE=true
 fi
+if [[ "$*" == *prism-compiler/Cargo.toml* ]]; then
+  python3 -I -B scripts/prepare-compiler.py
+fi
 case "${1:-}" in
   check)
     if [[ "$*" != *--manifest-path* && "$*" != *prism-compiler-protocol* ]]; then
