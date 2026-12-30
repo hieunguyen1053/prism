@@ -18,7 +18,9 @@ esac
 # Local builds often run after maintenance has reclaimed target/. Reuse
 # the staged debug tool only while its inputs are unchanged.
 if [[ "$profile" == debug && -x "$dest" && -f "$dest.debug" ]] &&
-   [[ -z "$(find crates/compiler-protocol crates/prism-compiler scripts/build-compiler.sh scripts/cargo.sh -type f -newer "$dest.debug" -print -quit)" ]]; then
+   [[ -f .work/tectonic-zip9/.prism-build ]] &&
+   [[ -z "$(find crates/compiler-protocol crates/prism-compiler scripts/build-compiler.sh scripts/cargo.sh \
+      scripts/prepare-compiler.py patches/tectonic-zip9.patch -type f -newer "$dest.debug" -print -quit)" ]]; then
   exit 0
 fi
 scripts/cargo.sh build --manifest-path "$manifest" --locked ${args[@]+"${args[@]}"}

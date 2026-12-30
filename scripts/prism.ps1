@@ -44,7 +44,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $Active 'pid'), "$PID`n", [Text.UTF8Encoding]::new($false))
     if ($Operation -in @('bootstrap', 'package', 'build', 'run', 'test', 'check', 'verify') -or
         $Remaining -match 'prism-compiler[\\/]Cargo.toml') {
-        & python (Join-Path $PSScriptRoot 'prepare-windows-compiler.py')
+        & python -I -B (Join-Path $PSScriptRoot 'prepare-compiler.py')
         if ($LASTEXITCODE -ne 0) { throw 'Compiler dependency preparation failed.' }
     }
     if ($Remaining -notcontains '--manifest-path') {
