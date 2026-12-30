@@ -221,6 +221,8 @@ impl Workspace {
         d.shot("full-access")?;
         d.key("escape").await?;
         ensure!(d.read(|s, _| s.chat.request_permission() == PermissionMode::AskForApproval)?);
+        let notes = sandbox()?.join("notes");
+        fs::create_dir_all(&notes)?;
         d.change(|s, w, cx| {
             s.choose_permission_mode(PermissionMode::FullAccess, w, cx);
             s.confirm_full_access(w, cx);
@@ -228,7 +230,7 @@ impl Workspace {
             s.chat
                 .pins
                 .push(Attachment::text("Notes".into(), "Sample text".into()));
-            s.chat.extra_dirs.add(root.join("notes"));
+            s.change_folders(None, vec![notes.clone()], true, cx);
         })?;
         d.frame().await?;
         d.click(84., 140.).await?;
@@ -253,11 +255,13 @@ impl Workspace {
         let remove = d.read(|s, _| s.chat.layout.remove_folder.get())?;
         d.click(remove.x.into(), remove.y.into()).await?;
         ensure!(
-            d.read(|s, _| s.chat.extra_dirs.get(0).is_none() && s.chat.pins.len() == 1)?,
+            d.read(|s, _| s.chat.extra_dirs.get(0).is_none()
+                && s.chat.pins.len() == 1
+                && s.chat.permission_mode == PermissionMode::AskForApproval)?,
             "Revoke the folder grant without dropping attachments"
         );
         d.change(|s, w, cx| {
-            s.chat.extra_dirs.add(root.join("notes"));
+            s.change_folders(None, vec![notes.clone()], true, cx);
             s.new_chat(w, cx);
         })?;
         d.frame().await?;
@@ -269,6 +273,59 @@ impl Workspace {
             "Reopen without live grants"
         );
         eprintln!("✓ Chat drafts, confirmation, folder removal and saved chat permissions");
+        let repo = sandbox()?.join("model-code");
+        fs::create_dir_all(repo.join("src"))?;
+        fs::write(repo.join("src/training.py"), "def train(): pass")?;
+        fs::write(repo.join(".gitignore"), "training-private.py")?;
+        fs::write(repo.join("training-private.py"), "private")?;
+        d.change(|s, w, cx| {
+            s.settings.editor = 0.6;
+            s.change_folders(None, vec![repo.clone()], false, cx);
+            s.new_chat(w, cx);
+        })?;
+        d.until("linked folder survives new chat", |s, _| {
+            s.chat.extra_dirs.any() && !s.chat.animating()
+        })
+        .await?;
+        let add = d.read(|s, _| s.chat.layout.add_button.get())?;
+        d.click(add.x.into(), add.y.into()).await?;
+        ensure!(d.read(|s, _| matches!(s.menu, Some((Popup::Attachments, _))))?);
+        d.shot("linked-menu")?;
+        d.change(|s, _, cx| s.menu(Popup::LinkedFolders, add, cx))?;
+        d.frame().await?;
+        d.shot("linked-folders")?;
+        let old = d.read(|s, _| s.chat.extra_dirs.iter().next().unwrap().0)?;
+        let moved = sandbox()?.join("renamed-code");
+        fs::rename(&repo, &moved)?;
+        d.change(|_, _, cx| cx.notify())?;
+        d.frame().await?;
+        d.shot("linked-missing")?;
+        d.change(|s, w, cx| {
+            s.menu = None;
+            s.change_folders(Some(old), vec![moved.clone()], false, cx);
+            s.focus_chat(w, cx);
+        })?;
+        ensure!(d.read(|s, _| s.chat.extra_dirs.get(old).is_none()
+            && s.chat.extra_dirs.get(old + 1) == Some(&moved))?);
+        d.type_text("@training").await?;
+        d.until("linked file completion", |s, cx| {
+            s.linked_suggestions(cx) == 1
+        })
+        .await?;
+        d.shot("linked-file-completion")?;
+        d.key("tab").await?;
+        ensure!(d.read(|s, _| {
+            s.chat.pins.len() == 1
+                && s.chat.pins[0]
+                    .external_file
+                    .as_deref()
+                    .is_some_and(|f| f.ends_with("/src/training.py"))
+        })?);
+        let remove = d.read(|s, _| s.chat.layout.remove_folder.get())?;
+        d.click(remove.x.into(), remove.y.into()).await?;
+        ensure!(d.read(|s, _| !s.chat.extra_dirs.any() && s.chat.pins.is_empty())?);
+        ensure!(moved.join("src/training.py").exists());
+        eprintln!("✓ Persistent project links, @ filtering and revocation of pending mentions");
         Ok(())
     }
 }

@@ -99,6 +99,8 @@ enum Popup {
     Model,
     Effort,
     Permission,
+    Attachments,
+    LinkedFolders,
     McpAccess,
     Spelling(gpui_component::input::Misspelling),
     Editor,

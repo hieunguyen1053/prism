@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    conversation::folders,
     project::Kind,
     reader::{self, Document, MAX_RESULT},
 };
@@ -106,7 +107,9 @@ impl Worker {
                     "Provide one short command."
                 );
                 self.check()?;
-                if self.turn.permission_mode == PermissionMode::FullAccess {
+                if self.turn.permission_mode == PermissionMode::FullAccess
+                    && !self.turn.extra_dirs.any()
+                {
                     self.shell_full_access(command)?
                 } else {
                     ensure!(
@@ -169,7 +172,11 @@ impl Worker {
             self.turn.transcript.observed.lock().unwrap().remove(rel);
             bail!("{rel} no longer exists. Use Write only if the author wants it created.");
         }
-        let data = reader::bytes(&dest)?;
+        let data = if external.is_some() {
+            folders::read(root, path)?
+        } else {
+            reader::bytes(&dest)?
+        };
         let editable = external.is_none()
             && data.len() as u64 <= MAX_TEXT
             && Kind::from_name(rel).is_some_and(Kind::is_text);
@@ -373,18 +380,46 @@ impl Worker {
             } else {
                 String::new()
             };
-            for f in project::scan(dir)? {
+            let paths: Box<dyn Iterator<Item = String> + '_> = if i == 0 {
+                Box::new(
+                    project::scan(dir)?
+                        .into_iter()
+                        .filter(|f| f.kind != Kind::Folder)
+                        .map(|f| crate::vcs::relative(&f.rel)),
+                )
+            } else if folders::available(dir) {
+                Box::new(folders::files(dir, None))
+            } else {
+                out.push_str(&format!("{prefix} [unavailable]\n"));
+                continue;
+            };
+            for rel in paths {
                 self.check()?;
-                let name = format!("{prefix}{}", f.rel);
-                if valid_name(&name).is_err() || !matcher.is_match(&name) || f.kind == Kind::Folder
-                {
+                let name = format!("{prefix}{rel}");
+                if valid_name(&name).is_err() || !matcher.is_match(&name) {
                     continue;
                 }
                 if let Some(re) = &regex {
-                    if !f.kind.is_text() || f.size > MAX_TEXT {
+                    if !Kind::from_name(&rel).is_some_and(Kind::is_text) {
                         continue;
                     }
-                    let Ok(content) = project::read(dir, &f.rel) else {
+                    let Ok(path) = project::project_path(dir, &rel) else {
+                        continue;
+                    };
+                    if !path.metadata().is_ok_and(|m| m.len() <= MAX_TEXT) {
+                        continue;
+                    }
+                    let Ok(data) = (if i == 0 {
+                        reader::bytes(&path)
+                    } else {
+                        folders::contents(dir, &rel)
+                    }) else {
+                        continue;
+                    };
+                    if data.len() as u64 > MAX_TEXT || data.contains(&0) {
+                        continue;
+                    }
+                    let Ok(content) = std::str::from_utf8(&data) else {
                         continue;
                     };
                     for (line, text) in content.lines().enumerate() {
@@ -398,6 +433,9 @@ impl Worker {
                         }
                     }
                 } else {
+                    if i != 0 && folders::contents(dir, &rel).is_err() {
+                        continue;
+                    }
                     out.push_str(&name);
                     out.push('\n');
                     count += 1;
@@ -416,13 +454,15 @@ impl Worker {
     /// Ask mode runs one approved command in the read-only sandbox.
     #[cfg(target_os = "macos")]
     pub(super) fn shell(&self, command: &str) -> Result<String> {
+        let linked = folders::ShellSnapshot::prepare(&self.turn.extra_dirs, || self.check())?;
+        let linked_root = linked.dir.path().canonicalize()?;
+        let root = self.turn.root.canonicalize()?;
         let profile = include_str!("readonly.sb");
         let mut cmd = Command::new("/usr/bin/sandbox-exec");
         cmd.arg("-D")
-            .arg(format!(
-                "PROJECT={}",
-                self.turn.root.canonicalize()?.display()
-            ))
+            .arg(format!("LINKED={}", linked_root.display()))
+            .arg("-D")
+            .arg(format!("PROJECT={}", root.display()))
             .arg("-p")
             .arg(profile)
             .args(["/bin/bash", "--noprofile", "--norc", "-c", command])
@@ -433,6 +473,13 @@ impl Worker {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        cmd.env("PRISM_PROJECT", root);
+        for id in &linked.ids {
+            cmd.env(
+                format!("PRISM_EXTERNAL_{id}"),
+                linked_root.join(format!("external_{id}")),
+            );
+        }
         self.capture_shell(cmd)
     }
 
@@ -457,6 +504,7 @@ impl Worker {
     #[cfg(target_os = "linux")]
     pub(super) fn shell(&self, command: &str) -> Result<String> {
         let root = self.turn.root.canonicalize()?;
+        let linked = folders::ShellSnapshot::prepare(&self.turn.extra_dirs, || self.check())?;
         let mut cmd = Command::new("bwrap");
         cmd.args([
             "--die-with-parent",
@@ -466,6 +514,13 @@ impl Worker {
             "--ro-bind",
             "/usr",
             "/usr",
+            // The ELF interpreter for /usr/bin/bash lives under /lib or /lib64.
+            "--ro-bind-try",
+            "/lib",
+            "/lib",
+            "--ro-bind-try",
+            "/lib64",
+            "/lib64",
             "--ro-bind",
             "/etc",
             "/etc",
@@ -480,8 +535,11 @@ impl Worker {
             "--ro-bind",
         ])
         .arg(root)
+        .arg("/project")
+        .arg("--ro-bind")
+        .arg(linked.dir.path())
         .args([
-            "/project",
+            "/linked",
             "--chdir",
             "/project",
             "--",
@@ -497,6 +555,13 @@ impl Worker {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+        cmd.env("PRISM_PROJECT", "/project");
+        for id in &linked.ids {
+            cmd.env(
+                format!("PRISM_EXTERNAL_{id}"),
+                format!("/linked/external_{id}"),
+            );
+        }
         self.capture_shell(cmd)
     }
 

@@ -25,9 +25,11 @@ The assistant receives current LaTeX diagnostics, including locations and nearby
 
 Use [permissions](/docs/assistant/permissions) to control actions and inspect attachments separately. Check your provider’s data policy before sharing sensitive content.
 
-Reloading a saved chat clears [extra folder access](/docs/assistant/attachments#share-a-folder-for-reading) and resets **Full access** to **Ask for approval**. Previously shared excerpts may still appear in the conversation and in your provider’s records.
+Reloading a saved chat clears [temporary folder access](/docs/assistant/attachments#share-a-folder-for-reading) and resets **Full access** to **Ask for approval**. Previously shared excerpts may still appear in the conversation and in your provider’s records.
 
 [Web search](/docs/assistant/providers#search-the-web) is enabled by default. The model can form search terms from your conversation, and the provider may share those terms with search services. Queries and source links may appear in saved chat activity. Turn off **Settings → Integrations → Web search** before discussing sensitive material. This leaves normal requests to your selected provider enabled.
+
+**Unreleased.** [Add Folder](/docs/assistant/attachments#link-a-code-folder-to-a-paper) stores the folder path in local project settings. All chats for this project can use it until you remove the link. The assistant receives a folder name and a numbered alias. Searches and reads can send filenames and code excerpts to your provider. An approved sandboxed Bash command uses filtered copies of the linked folders. Review the command before sharing its output. Removing a link does not erase previous messages or content already shared.
 
 ## Application updates
 

@@ -54,37 +54,8 @@ impl PermissionMode {
     }
 }
 
-/// Read grants belong to the live chat. Keep empty slots so removing a
-/// folder can never redirect an earlier external_N/ reference to another one.
-#[derive(Clone, Default)]
-pub struct SharedFolders(Vec<Option<PathBuf>>);
-
-impl SharedFolders {
-    pub fn add(&mut self, path: PathBuf) -> bool {
-        if self.0.iter().flatten().any(|p| *p == path) {
-            return false;
-        }
-        self.0.push(Some(path));
-        true
-    }
-
-    pub fn remove(&mut self, index: usize) {
-        if let Some(slot) = self.0.get_mut(index) {
-            *slot = None;
-        }
-    }
-
-    pub fn get(&self, index: usize) -> Option<&PathBuf> {
-        self.0.get(index)?.as_ref()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (usize, &PathBuf)> {
-        self.0
-            .iter()
-            .enumerate()
-            .filter_map(|(i, slot)| Some((i, slot.as_ref()?)))
-    }
-}
+pub(crate) mod folders;
+pub use folders::SharedFolders;
 
 /// A chat can grant read access to one file, never to its containing folder.
 /// This capability and the rendered pages are deliberately absent from SQLite.
@@ -120,6 +91,8 @@ pub struct Attachment {
     pub builtin: Option<research::Builtin>,
     #[serde(skip)]
     pub project_file: Option<String>,
+    #[serde(skip)]
+    pub external_file: Option<String>,
     #[serde(skip)]
     pub unavailable: bool,
     #[serde(skip)]
@@ -536,7 +509,7 @@ fn add_scope(path: &Path, list: &mut Vec<Slash>) {
 }
 pub fn commands(root: &Path, home: Option<PathBuf>) -> Vec<Slash> {
     let mut list=vec![
-        Slash{name:"add-dir".into(),desc:"Add additional working directories".into(),body:String::new(),allowed:vec![]},
+        Slash{name:"add-dir".into(),desc:tr!("folder.temporary").into(),body:String::new(),allowed:vec![]},
         Slash{name:"init".into(),desc:"Initialize project with AGENTS.md guide".into(),body:"Inspect this LaTeX project. Create or update AGENTS.md with a concise project guide, build steps, files and writing conventions. Preserve existing guidance.".into(),allowed:vec![]},
         Slash{name:"review".into(),desc:"Request code review".into(),body:"Review this project for LaTeX errors, logical issues, citation problems, and inconsistencies. Report concrete findings with files and line numbers. Do not change any files.".into(),allowed:vec!["Read".into(),"Glob".into(),"Grep".into()]},
     ];
@@ -586,16 +559,26 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_shared_folder_does_not_reassign_its_alias() {
+    fn removing_a_shared_folder_does_not_reassign_its_alias() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?;
+        let paper = root.join("paper");
+        let articles = root.join("Articles");
+        let notes = root.join("Notes");
+        let data = root.join("Data");
+        for dir in [&paper, &articles, &notes, &data] {
+            fs::create_dir(dir)?;
+        }
         let mut folders = SharedFolders::default();
-        assert!(folders.add("Articles".into()));
-        assert!(!folders.add("Articles".into()));
-        assert!(folders.add("Notes".into()));
+        folders.link(&paper, &articles, true)?;
+        assert!(folders.link(&paper, &articles, true).is_err());
+        folders.link(&paper, &notes, true)?;
         folders.remove(0);
-        assert!(folders.add("Data".into()));
+        folders.link(&paper, &data, true)?;
         assert!(folders.get(0).is_none());
-        assert_eq!(folders.get(1).unwrap(), Path::new("Notes"));
+        assert_eq!(folders.get(1), Some(&notes));
         assert_eq!(folders.iter().map(|(i, _)| i).collect::<Vec<_>>(), [1, 2]);
+        Ok(())
     }
 
     #[test]

@@ -1,6 +1,7 @@
 mod activity;
 #[cfg(feature = "visual-tests")]
 mod exercise;
+mod folders;
 mod form;
 mod research;
 mod transcribe;
@@ -139,6 +140,8 @@ pub(super) struct ChatLayout {
     #[cfg(feature = "visual-tests")]
     pub remove_folder: Cell<Point<Pixels>>,
     #[cfg(feature = "visual-tests")]
+    pub add_button: Cell<Point<Pixels>>,
+    #[cfg(feature = "visual-tests")]
     pub frame: Cell<Bounds<Pixels>>,
     #[cfg(feature = "visual-tests")]
     pub prose_controls: Cell<[Point<Pixels>; 3]>,
@@ -169,6 +172,7 @@ pub(super) struct Chat {
     pub commands: Vec<Slash>,
     pub skills: Vec<conversation::Skill>,
     pub extra_dirs: conversation::SharedFolders,
+    matches: folders::Matches,
     pub scroll: ScrollHandle,
     pub open_tool: HashSet<usize>,
     pub open_groups: HashSet<usize>,
@@ -211,6 +215,12 @@ impl Chat {
                 s.chat.suggest_scroll.set_offset(Default::default());
                 // An exact skill name wins over a match in a command description.
                 let draft = input.read(cx).value();
+                let query = draft
+                    .get(..input.read(cx).cursor())
+                    .and_then(|before| before.rsplit(char::is_whitespace).next())
+                    .and_then(|t| t.strip_prefix('@'))
+                    .map(str::to_lowercase);
+                s.search_folders(query, cx);
                 if draft.starts_with('/') && draft.len() > 1 && !draft.contains(char::is_whitespace)
                 {
                     let choices = s.completions(cx);
@@ -220,6 +230,12 @@ impl Chat {
                 }
             }
             cx.notify();
+        })
+        .detach();
+        cx.observe_global::<folders::FolderChange>(|s, cx| {
+            if cx.global::<folders::FolderChange>().0 == s.root {
+                s.sync_folders(cx)
+            }
         })
         .detach();
         let commands = conversation::commands(root, dirs::home_dir());
@@ -238,7 +254,8 @@ impl Chat {
             resolution_id: 0,
             commands,
             skills,
-            extra_dirs: Default::default(),
+            extra_dirs: conversation::SharedFolders::load(store, root),
+            matches: Default::default(),
             scroll: Default::default(),
             open_tool: Default::default(),
             open_groups: Default::default(),
@@ -332,7 +349,8 @@ impl Chat {
     pub fn clear(&mut self, w: &mut Window, cx: &mut App) {
         self.current = Conversation::default();
         self.permission_mode = conversation::PermissionMode::AskForApproval;
-        self.extra_dirs = Default::default();
+        self.extra_dirs.clear_temporary();
+        self.matches = Default::default();
         self.open_tool.clear();
         self.open_groups.clear();
         self.pending_tools.clear();
@@ -376,6 +394,7 @@ struct Completion {
 enum CompletionKind {
     Command,
     File,
+    Linked,
     Skill,
 }
 impl Workspace {
@@ -694,6 +713,13 @@ impl Workspace {
             self.submit_chat(w, cx);
         }
     }
+    #[cfg(feature = "visual-tests")]
+    pub(in crate::workspace) fn linked_suggestions(&self, cx: &App) -> usize {
+        self.completions(cx)
+            .iter()
+            .filter(|c| c.kind == CompletionKind::Linked)
+            .count()
+    }
     fn completions(&self, cx: &App) -> Vec<Completion> {
         if !self.chat.suggest {
             return vec![];
@@ -760,6 +786,7 @@ impl Workspace {
                 replace: replace.clone(),
                 kind: CompletionKind::File,
             })
+            .chain(self.folder_completions(&query, replace.clone()))
             .collect()
     }
 
@@ -804,6 +831,15 @@ impl Workspace {
             match item.kind {
                 CompletionKind::Command => {
                     draft = format!("{} {}", item.label, draft[item.replace.end..].trim_start());
+                }
+                CompletionKind::Linked => {
+                    let mut pin = Attachment::text(
+                        format!("${}", item.label),
+                        format!("Read this linked file using file_path={:?}.", item.desc),
+                    );
+                    pin.external_file = Some(item.desc);
+                    self.chat.pins.push(pin);
+                    draft.replace_range(item.replace, "");
                 }
                 CompletionKind::File => {
                     let name = format!("${}", item.label);
@@ -894,6 +930,15 @@ impl Workspace {
                     "escape" => self.chat.suggest = false,
                     _ => return false,
                 }
+                return true;
+            }
+            // Enter must not send an unfinished mention during a background search.
+            if self.chat.suggest
+                && self.chat.matches.task.is_some()
+                && matches!(key, "enter" | "tab")
+                && !m.shift
+                && !m.alt
+            {
                 return true;
             }
             if key == "enter" && !m.shift && !m.alt {
@@ -1023,6 +1068,9 @@ impl Workspace {
             return (menu, 2, 154.);
         }
         match kind {
+            Popup::Attachments | Popup::LinkedFolders => {
+                self.attachment_menu(menu, matches!(kind, Popup::LinkedFolders), p, cx)
+            }
             Popup::Model => {
                 let models = self.chat.models(&self.settings);
                 menu = menu.child(
@@ -1157,7 +1205,14 @@ impl Workspace {
                 {
                     let selected = self.chat.permission_mode == mode;
                     let title = permission_label(mode);
-                    let description = permission_description(mode);
+                    let description = if mode == conversation::PermissionMode::FullAccess
+                        && crate::agent::SHELL_SUPPORTED
+                        && self.chat.extra_dirs.any()
+                    {
+                        tr!("folder.shell")
+                    } else {
+                        permission_description(mode)
+                    };
                     let color = if mode == conversation::PermissionMode::FullAccess {
                         p.danger
                     } else if selected {
@@ -1223,7 +1278,13 @@ impl Workspace {
                 .flex_shrink_0();
             for (i, dir) in self.chat.extra_dirs.iter() {
                 let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
-                let details = format!("{} · {}", tr!("chat.folder"), dir.display());
+                let temporary = self.chat.extra_dirs.temporary(i);
+                let scope = if temporary {
+                    tr!("folder.temporary")
+                } else {
+                    tr!("folder.title")
+                };
+                let details = format!("{scope} · {} · {}", tr!("chat.readonly"), dir.display());
                 let remove = format!("{} · {name}", tr!("common.remove_item"));
                 let folder = row()
                     .gap(px(5.))
@@ -1235,7 +1296,7 @@ impl Workspace {
                     .h(px(26.))
                     .max_w(px(226.))
                     .flex_shrink_0()
-                    .child(icon("folder-open", 14.))
+                    .child(icon(if temporary { "folder-open" } else { "lock" }, 14.))
                     .child(label(name.into_owned(), 12., 16.).truncate())
                     .child(
                         icon_btn(("remove-folder", i), "x", p)
@@ -1249,8 +1310,7 @@ impl Workspace {
                             })
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 if !s.chat.busy() {
-                                    s.chat.extra_dirs.remove(i);
-                                    cx.notify();
+                                    s.change_folders(Some(i), vec![], false, cx);
                                 }
                             })),
                     );
@@ -1379,13 +1439,22 @@ impl Workspace {
                 tr!("chat.limited")
             }
         );
-        let model_width = (self.editor_width - if plan { 429. } else { 335. }).clamp(72., 205.);
+        let model_width = (self.editor_width - if plan { 459. } else { 365. }).clamp(72., 205.);
         let mut footer = row()
             .px(px(12.))
             .w_full()
             .h(px(44.))
             .flex_shrink_0()
             .gap(px(2.))
+            .child(
+                icon_btn("chat-attachments", "plus", p)
+                    .size(px(28.))
+                    .accessibility_label(tr!("folder.menu"))
+                    .tooltip(tr!("folder.menu"))
+                    .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
+                        s.menu(Popup::Attachments, e.position(), cx)
+                    })),
+            )
             .child(
                 button("model-picker")
                     .h(px(28.))
@@ -1528,7 +1597,8 @@ impl Workspace {
             let layout = self.chat.layout.clone();
             move |bounds, _, _| {
                 let mut controls = layout.controls.get();
-                controls[1] = bounds[0];
+                layout.add_button.set(bounds[0].center());
+                controls[1] = bounds[1];
                 controls[2] = *bounds.last().unwrap();
                 layout.controls.set(controls);
             }
@@ -1683,6 +1753,7 @@ impl Workspace {
                 if last_kind != Some(choice.kind) {
                     let heading = match choice.kind {
                         CompletionKind::File => tr!("command.files"),
+                        CompletionKind::Linked => tr!("folder.title"),
                         CompletionKind::Skill => tr!("chat.skills"),
                         CompletionKind::Command => tr!("chat.commands"),
                     };
@@ -1698,6 +1769,7 @@ impl Workspace {
                 let symbol = match choice.kind {
                     CompletionKind::Command | CompletionKind::Skill => "terminal",
                     CompletionKind::File => "file-text",
+                    CompletionKind::Linked => "lock",
                 };
                 list = list.child(
                     menu_item(("complete", i), symbol, choice.label.clone(), p)

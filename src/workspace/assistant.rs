@@ -98,6 +98,7 @@ impl Workspace {
         if self.chat.busy() || self.chat.pending_pins > 0 {
             return;
         }
+        self.sync_folders(cx);
         let mut expanded = String::new();
         let mut allowed = vec![];
         if let Some(body) = prompt.strip_prefix('/')
@@ -115,14 +116,7 @@ impl Workspace {
                     if generation != s.chat.pin_generation || s.chat.busy() {
                         return;
                     }
-                    for dir in dirs {
-                        if let Ok(d) = dir.canonicalize()
-                            && d.is_dir()
-                            && s.chat.extra_dirs.add(d)
-                        {
-                            s.msg(tr!("chat.folder"), false, cx);
-                        }
-                    }
+                    s.change_folders(None, dirs, true, cx);
                     if s.chat.draft(cx).trim() == prompt {
                         s.chat.set(String::new(), w, cx);
                     }
@@ -268,6 +262,7 @@ impl Workspace {
                 pin.builtin = None;
                 pin.journal = None;
                 pin.project_file = None;
+                pin.external_file = None;
                 pin.instruction = None;
             }
         }
